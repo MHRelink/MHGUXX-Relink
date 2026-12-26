@@ -65,6 +65,10 @@ extern "C" {
 typedef struct RmCallHandle RmCallHandle;
 typedef struct RmHostApi RmHostApi;
 
+// rm_native_shared_key_v1: index -1 refreshes the list and returns its count (<=256).
+// Otherwise copy a zero-based key including NUL, returning length or -1.
+typedef int (*RmNativeSharedKeyV1)(const RmHostApi *, int index, char *out, uint32_t cap);
+
 // Optional rm_native_call_arm: synchronous ARM entry in an AROUND hook.
 #define RM_ARM_ENTRY_VERSION 1u
 typedef struct { uint32_t size, version, entry; } RmArmEntry;

@@ -22,8 +22,9 @@ const PARALYZED: u32 = 1 << 4;
 const STUNNED: u32 = 1 << 5;
 const HUNTER_RESTRAINED: u32 = 1 << 6;
 const SHOCK_TRAP: u32 = 1 << 7;
+const HUNTER_HIT: u32 = 1 << 8;
 
-// V2 is an opt-in native callback. The host still offers the exact 104-byte
+// V2 is an opt-in callback. The host still offers the exact 104-byte
 // v1 prefix to existing callbacks. No live guest address is exposed.
 #[derive(Default)]
 #[repr(C)]
@@ -228,13 +229,16 @@ impl Exchange {
     }
 }
 
-pub(super) fn notify_state(mut s: State, flags: u32) {
+pub(super) fn notify_state(s: &State, flags: u32) {
     if s.owner != 0 {
-        s.frame.flags = flags;
-        s.frame.markers = 0;
-        s.frame.open_channels = 0;
-        s.frame.damage = 0;
-        crate::host::monster(s.owner, &mut Exchange::new(s.frame));
+        let frame = Frame {
+            flags,
+            markers: 0,
+            open_channels: 0,
+            damage: 0,
+            ..s.frame
+        };
+        crate::host::monster(s.owner, &mut Exchange::new(frame));
     }
 }
 
@@ -262,16 +266,28 @@ impl Controller {
         if s.shock {
             exchange.view.signals |= SHOCK_TRAP;
         }
+        let hit = core::mem::take(&mut s.hit_hunter);
+        let confirmed = hit != 0
+            && ctx
+                .primary_hunter_actor()
+                .is_some_and(|h| h.actor_address() == hit);
+        if confirmed {
+            exchange.view.signals |= HUNTER_HIT;
+        }
+        exchange.view.signals |= s.field.signals();
         let next = crate::host::monster(s.owner, &mut exchange);
         let c = &exchange.control;
         let v = &exchange.view;
+        let anchor = |watch: Option<u8>| match watch {
+            Some(i) if v.joint_mask & (1 << i) != 0 => Some(v.joint[i as usize]),
+            None => Some(f.position),
+            _ => None,
+        };
+        s.field
+            .update(self, f.area as u8, if dead { 0 } else { c.flags }, anchor);
         // Only a real local hit in one of this actor's open windows can
         // start a grip. Never keep a pointer or force a damage action.
-        let hit = core::mem::take(&mut s.hit_hunter);
-        if hit != 0
-            && ctx
-                .primary_hunter_actor()
-                .is_some_and(|h| h.actor_address() == hit)
+        if confirmed
             && s.last_hunter_hp > v.hunter_hp
             && v.hunter_hp != 0
             && (f.open_channels | prev.open_channels) != 0

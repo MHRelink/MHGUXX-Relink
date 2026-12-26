@@ -70,6 +70,25 @@ RM_IMPORT("rm_ui_page") extern int rm_ui_page(const char *title, int tl, const c
 // Startup only, copied UTF-8 JSON (1..65536 bytes, no NUL). 0 = queued, -1 = rejected.
 RM_IMPORT("rm_register_content") extern int rm_register_content(const char *json, int len);
 RM_IMPORT("rm_forge_content") extern int rm_forge_content(const char *json, int len);
+// Optional value APIs. Add -Iruntime and include mod_native_content.h (monster/catalog),
+// mod_native_pcm.h (audio) and mod_native.h (scene). No native library or SDK service required.
+struct RmMonsterExchangeV2;
+struct RmGuestArenaStats; // mod_native_resources.h
+struct RmCatalogV1;
+struct RmPcmV1;
+struct RmSceneVertexV1;
+// Use a static exchange buffer, and export uint32_t rmod_monster_think_v2(RmMonsterExchangeV2 *).
+RM_IMPORT("rm_register_monsters_v2") extern int rm_register_monsters_v2(const char *json, int len, struct RmMonsterExchangeV2 *exchange);
+RM_IMPORT("rm_guest_arena_stats") extern int rm_guest_arena_stats(struct RmGuestArenaStats *out);
+RM_IMPORT("rm_catalog_v1") extern int rm_catalog_v1(struct RmCatalogV1 *row);
+RM_IMPORT("rm_pcm_v1") extern int rm_pcm_v1(const struct RmPcmV1 *cmd);
+RM_IMPORT("rm_scene_atlas_v1") extern int rm_scene_atlas_v1(int width, int height, const void *rgba, int bytes);
+RM_IMPORT("rm_scene_submit_v1") extern int rm_scene_submit_v1(int flags, const struct RmSceneVertexV1 *vertices, int count, float depth_span);
+RM_IMPORT("rm_ui_panel_focus") extern int rm_ui_panel_focus(int handle, int focus);
+RM_IMPORT("rm_config_get_choice") extern int rm_config_get_choice(const char *key, int kl, char *out, int out_len);
+RM_IMPORT("rm_api_version") extern int rm_api_version(void);
+RM_IMPORT("rm_shared_list_count") extern int rm_shared_list_count(void);
+RM_IMPORT("rm_shared_list_at") extern int rm_shared_list_at(int index, char *out, int cap);
 // P5 M3: host-mediated shared state (runtime_mods/shared/<key>; same as Lua rm.shared_*).
 // rm_shared_get copies the value into out (max bytes) and returns its length, or -1 if missing/too large.
 RM_IMPORT("rm_shared_set") extern int rm_shared_set(const char *key, int kl, const void *data, int dl);
@@ -190,6 +209,6 @@ RM_IMPORT("rm_point_addr") extern int rm_point_addr(const char *name, int nl);
 #define RM_AROUND 2
 #define RM_AFTER 3
 #define RM_REPLACE 4
-#define RM_HOOK_OVERRIDE 1
+#define RM_HOOK_OVERRIDE 1u
 #define RM_STR(s) s, (int)(sizeof(s) - 1)
 #endif

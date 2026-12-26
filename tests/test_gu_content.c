@@ -22,6 +22,8 @@ uint8_t g_fnhook[HLE_BASE >> 5];
 static uint32_t outer, heap = HEAP_BASE;
 static HostFn callbacks[16], monster_service;
 static uint32_t reward_lookup;
+static uint32_t queue_hit, capture_health, hit_original, capture_original;
+static unsigned gather_hooks, ground_hooks;
 static unsigned enemy_updates, enemy_destroys, reward_hooks;
 static int count, hooks, prev, continued, weapons, levels;
 static bool full, mixed, collision, shared, invalid;
@@ -63,12 +65,18 @@ bool fnhook_set(uint32_t a, uint32_t to) {
     if (to && a == MAIN_BASE + 0xadb3c) ++enemy_updates;
     if (to && a == MAIN_BASE + 0xc9d98) ++enemy_destroys;
     if (to && a == MAIN_BASE + 0x3a3874) { ++reward_hooks; reward_lookup = to; }
+    if (a == MAIN_BASE + 0x9d8b4) queue_hit = to;
+    if (a == MAIN_BASE + 0x81b2c) capture_health = to;
+    if (to && a == MAIN_BASE + 0x31b6e0) ++gather_hooks;
+    if (to && a == MAIN_BASE + 0x2e846c) ++ground_hooks;
     hooks += to ? 1 : -1;
     return true;
 }
 bool fnhook_set_outer(uint32_t a, uint32_t to) { assert(a == RUN); outer = to; return true; }
 bool fnhook_add_trampoline(uint32_t slot, uint32_t target, bool original) {
     assert(original && slot >= GU_CONTENT_TRAMP && slot < GU_CONTENT_END && !interp_owns(slot));
+    if (target == MAIN_BASE + 0x9d8b4) hit_original = slot;
+    if (target == MAIN_BASE + 0x81b2c) capture_original = slot;
     ++prev;
     return true;
 }
@@ -147,6 +155,11 @@ uint32_t loader_find_symbol(const char *name) {
 }
 void rt_dispatch(Cpu *c) {
     if (interp_owns(c->pc)) interp_run(c);
+    else if (c->pc == hit_original) {
+        assert(c->r[3] == 81 && LD32(c->r[13]+4) == 42);
+        c->r[0] = LD32(c->r[13]);
+    }
+    else if (c->pc == capture_original) c->r[0] = 1;
     else if (c->pc == THREAD) c->r[0] = 42;
     else if (c->pc == MAIN_BASE + 0x7cbdb4) c->r[0] &= 0x7fffffff; // stand-in ID: address of the static name
     else if (c->pc == MAIN_BASE + 0x7aef68) c->r[0] = collision ? 4 : 0;
@@ -213,6 +226,33 @@ static void monster_exchange(void) {
     assert(probe.r[0] == 127 && control.flags == RM_CONTROL_SPEED && control.speed == 1.5f);
     assert(!memcmp(G2H(addr), &view, sizeof view));
 }
+static void monster_ailments(Cpu *c) {
+    assert(queue_hit && capture_health && hit_original && capture_original);
+    assert(gather_hooks == 1 && ground_hooks == 1);
+    const uint32_t actor = HEAP_BASE + 0xec0000;
+    static const int cases[][3] = {
+        {11, 9, 4}, {11, 1, 1}, {12, 3, 0}, {13, 8, 8}, {14, 5, 5},
+        {15, 5, 10}, {15, 20000, 32767}, {12, -3, -3}, {10, 8, 8}
+    };
+    for (int id = 180; id <= 181; ++id) {
+        ST32(actor+46576, id);
+        Cpu probe = *c;
+        probe.r[0] = actor;
+        guest_call(&probe, capture_health);
+        assert(probe.r[0] == (id != 180));
+        for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+            probe = *c;
+            probe.r[0] = actor;
+            probe.r[2] = cases[i][0];
+            probe.r[3] = 81;
+            probe.r[13] -= 32;
+            ST32(probe.r[13], (uint32_t)cases[i][1]);
+            ST32(probe.r[13]+4, 42);
+            guest_call(&probe, queue_hit);
+            assert((int32_t)probe.r[0] == cases[i][id == 180 ? 2 : 1]);
+        }
+    }
+}
 #define CONTENT(x) "{\"monsters\":[" x "]}"
 #define COMMON "{\"id\":180,\"name\":\"Creature\",\"actor\":\"common\",\"resource_template\":43,"
 #define CONTROL "\"controller\":{\"initial\":0,\"slain\":1,"
@@ -229,6 +269,11 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         CONTENT("{\"id\":180,\"name\":\"bad\",\"actor\":\"common\"}"),
         CONTENT("{\"id\":180,\"name\":\"bad\",\"actor\":\"common\"," GRAPH),
         CONTENT(COMMON GRAPH "," COMMON GRAPH),
+        BAD("\"ailments\":{\"buildup_percent\":[100,100,100,100]}," GRAPH),
+        BAD("\"ailments\":{\"buildup_percent\":[0,0,0,0,1001]}," GRAPH),
+        BAD("\"ailments\":{\"first_poison_tick\":32768}," GRAPH),
+        BAD(CONTROL "\"platform\":{\"radius\":40}," MOVES FINISH),
+        BAD(CONTROL "\"carry\":{\"radius\":40}," MOVES FINISH),
         BAD("\"behavior\":true," GRAPH),
         BAD("\"template\":43," GRAPH),
         BAD("\"no_terrain\":true," GRAPH),
@@ -282,8 +327,24 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     ST32(methods+4*38,base+0xafbbc);
     ST32(methods+4*209,base+0x6c18c);
     ST32(base+0x1839618,base+0x1800000);
+#define GATHER "\"gather\":{\"kind\":\"bug_net\",\"radius\":55,\"height\":30,\"count\":3,"
+    test_owner=7;
+    static const char *bad_callback[] = {
+        BAD(CONTROL "\"native\":true,\"callback\":true," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"platform\":{\"radius\":0}," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"platform\":{\"radius\":50,\"watch\":0}," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true," GATHER "\"items\":[[99,1,43]]}," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true," GATHER "\"items\":[[100,1,32000]]}," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true," GATHER "\"watch\":1,\"items\":[[100,1,43]]}," MOVES FINISH),
+    };
+    for (size_t i=0;i<sizeof bad_callback/sizeof bad_callback[0];++i) {
+        assert(send(c,bad_callback[i],(uint32_t)strlen(bad_callback[i]))==2);
+        assert(hooks==before && prev==originals);
+    }
     const char good[] = CONTENT(COMMON "\"resources\":[{\"slot\":35,\"path\":\"enemy\\\\demo\"}],"
-                CONTROL "\"native\":true,\"attack_rows\":2,\"preserve_area\":true,"
+                "\"ailments\":{\"buildup_percent\":[50,0,100,100,200],\"allow_capture\":false},"
+                CONTROL "\"callback\":true,\"attack_rows\":2,\"preserve_area\":true,"
+                GATHER "\"watch\":1,\"items\":[[100,1,43]]},\"platform\":{\"watch\":0,\"radius\":48},"
                 "\"watch_joints\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],"
                 "\"captured\":[254,254],\"rewards\":[{\"slot\":1,\"parts\":1,\"items\":[[60,1,17],[40,2,9]]}],"
                 "\"encounter\":{\"attack\":7,\"defense\":1,\"riding\":[50,100,550],\"flash\":[1200,960,720,480],"
@@ -293,7 +354,6 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
                 "{\"row\":0,\"channel\":1,\"start\":7,\"stop\":9}]},"
                 "{\"id\":127,\"clip\":3,\"next\":0,\"sustain\":[4,10],\"hits\":[{\"row\":1,\"start\":12,\"stop\":15}]},"
                 "{\"id\":254,\"clip\":4,\"next\":0" FINISH);
-    test_owner=7;
     const char declarative[] = CONTENT(COMMON GRAPH);
     assert(send(c,declarative,sizeof declarative-1)==2 && hooks==before);
     assert(send(c,good,sizeof good-1)==0 && hooks>before);
@@ -310,6 +370,7 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     assert(send(c, plain, sizeof plain - 1) == 0);
     assert(enemy_updates == 1 && enemy_destroys == 1 && reward_hooks == 1);
     monster_exchange();
+    monster_ailments(c);
     // Fixed-rank shorthand shares the ordinary GU result lookup on all five ranks.
     const uint32_t quest = HEAP_BASE + 0xef1000, desc = quest + 512;
     ST32(quest + 164, desc);

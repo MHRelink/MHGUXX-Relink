@@ -145,6 +145,8 @@ before = some-other-mod
 ABI 在 [`runtime/mod_native.h`](../../runtime/mod_native.h)，示例 [`examples/native-hello`](examples/native-hello)。
 原生 Mod 接口发现（`rm_native_query_interface` / `rmod_query_interface`）和客机内存统计（`rm_native_guest_arena_stats`）见 [RUNTIME-MODS-API.md §9](../../docs/RUNTIME-MODS-API.md#9-optional-runtime-mods-host-exports-native-resource-interfaces-panel-focus--scoped-forge-companions)。
 
+三端共用场景绘制与图集。Lua 使用 `rm.scene_atlas_v1(w,h,rgba)`、`rm.scene_submit_v1(flags,vertices,depth_span)`，WASM 使用 `rm_scene_atlas_v1`、`rm_scene_submit_v1`，参数见 [WASM 头文件](wasm/rmod_wasm.h)。以下容量和绘制限制适用于三端。
+
 原生 MOD 可按需动态查找 [`rm_native_scene_submit_v1`](../../docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md#optional-depth-tested-scene-geometry-v1)。在游戏线程把三维位置投影到齐次裁剪空间，按帧提交带逐顶点颜色和透明度的三角形，可用于粒子或动态轨迹。宿主在场景内做深度测试，保留原深度和目标透明度。未提供导出或返回负值时沿用旧效果或跳过增强。返回 0 只表示数据已复制，未命中场景时本帧数据自动丢弃。此接口不改变 v17 函数表。
 
 带贴图的批次需要同时查找 `rm_native_scene_atlas_v1`。在首次绘制前，用 `RmSceneAtlasV1` 注册本 MOD 独享的一张 RGBA8 图集。每行连续排列，使用直通透明度，单边不超过 2048 像素。成功后宿主已复制像素，后续帧直接提交 `RM_SCENE_TEXTURED_V1` 和归一化 UV。采用线性过滤并乘以顶点颜色，可以叠加加法混合，不能同时启用径向衰减。运行期间图集不可替换，不能访问其他 MOD 的贴图。所有 MOD 合计最多 16 张、16,777,216 像素。
@@ -201,7 +203,10 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 | WASM | 从 `rm` 导入 [`rm_register_content`](wasm/rmod_wasm.h)，传入 JSON 地址和字节数。 |
 
 - 武器、风格、道具、防具、狩技、怪物、奖励、任务、地图、图标、装备交易、护石及效果预设见[注册协议](../../docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm)。同一示例的三种实现使用相同 ID，只启用其中一个。
-- `resources` 预加载资源，`monsters[].behavior` 和 `bgm` 指定怪物行为与战斗音乐。资源须由作者提供。异常状态规则、动态采集点和猎人交互需要兼容插件提供规则或回调，不是独立的 JSON 注册字段。
+- `resources` 预加载资源，`monsters[].behavior` 和 `bgm` 指定怪物行为与战斗音乐。资源须由作者提供。`monsters[].ailments` 可直接配置异常规则。
+- [逐帧决策、动态采集、站立平台与搬运](../../docs/RUNTIME-MODS-MONSTERS.md)：为对应的怪物设 `controller.callback=true`，用 `mhgu.native_rows(rows, think)` 或 `rm.register_monsters_v2`、`rm_register_monsters_v2`、`rm_native_register_monsters_v2` 替代普通入口。WASM 需导出 `rmod_monster_think_v2` 并保留一个静态交换区。`carry` 让单人猎人按 A 拾取或放下模组绘制的场景物件，不是平台搬运猎人。
+- 独立音效可直接调用 `rm.pcm_v1`、`rm_pcm_v1` 或 `rm_native_pcm_v1`，不要求注册怪物。初始化时复制采样页，激活后才可播放。
+- [RM 内容目录和实例](../../docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm)使用 `rm.content_*` / `rm.instance_*`、`rm_catalog_v1` 或 `rm_native_catalog_v1`。这些 ID 不替你占用 GU 表里的行。
 - `moves` 和 `hunter_arts` 支持空中派生、远程弹道与 SP 狩技。`styles[].sync` 只在版本匹配时回放动作，不同步完整战斗状态。
 - 返回成功只表示入队。重启后在日志中确认 `[rm] register_content <id>: registered (rc=0)`。如出现 `rejected`，检查 `[gu]` 日志，先不要保存，修正后重启。
 - 混用时仅在该角色的 `relink-content-<slot>.json` 不存在时读取 `mhgu-sdk-<slot>.json`。只写新版扩展档；切回旧版不会看到新版进度。详见[存档和共存说明](../../runtime/gu/README.md#coexistence-with-mhgu-sdk)。

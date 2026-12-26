@@ -42,8 +42,13 @@ RM_EXPORT("on_frame") void on_frame(int kind) {
     }
 }
 
+// Wrong signature must be rejected without consuming the startup batch.
+RM_EXPORT("rmod_monster_think_v2") int wrong_signature(void) { return 0; }
+
 RM_EXPORT("rmod_init") int rmod_init(void) {
     if (!rm_mod_loaded(RM_STR("dep-lib"))) return 2;
+    static unsigned exchange[125];
+    if (rm_register_monsters_v2(RM_STR("{}"), (void *)exchange) != -1) return 31;
     if (rm_setting_bool(RM_STR("flag"), RM_STR("mods"), RM_STR("flag"), RM_STR("Wasm flag"), RM_STR("Set by a wasm module"), 1) < 1) return 3;
     if (rm_setting_int(RM_STR("count"), RM_STR("mods"), RM_STR("count"), RM_STR("Wasm count"), RM_STR("Wasm int setting"), 7) < 1) return 4;
     if (rm_setting_text(RM_STR("note"), RM_STR("mods"), RM_STR("note"), RM_STR("Wasm note"), RM_STR("Wasm text setting"), RM_STR("Hunter")) < 1) return 14;
@@ -57,6 +62,7 @@ RM_EXPORT("rmod_init") int rmod_init(void) {
     if (rm_guest_scan(RM_STR("MGHU"), 0x10000000, 0x1000, scanout, 4) < 0) return 24;
     if (rm_game_base() != 0x200000) return 25;
     char tb[32];
+    if (rm_config_get_choice(RM_STR("mode"), tb, 32) != 4 || tb[0] != 'H') return 32;
     if (rm_config_get_text(RM_STR("note"), tb, 32) != 6 || tb[0] != 'H') return 17;
     if (rm_config_get_float(RM_STR("rate")) != 1.5) return 18;
     char gb[4];

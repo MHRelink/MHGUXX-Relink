@@ -1,5 +1,6 @@
 //! Bounded monster motion graph for the common GU large actor.
 //! State is per spawn. No registry lock is held across a GU or host call.
+mod field;
 mod manifest;
 mod native;
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
@@ -25,7 +26,7 @@ pub(crate) struct Controller {
     initial: u8,
     slain: u8,
     reaction: Option<u8>,
-    #[serde(default)]
+    #[serde(default, alias = "callback")]
     pub(crate) native: bool,
     #[serde(default)]
     trace: bool,
@@ -33,6 +34,9 @@ pub(crate) struct Controller {
     attack_rows: u16,
     #[serde(default)]
     watch_joints: Vec<u8>,
+    gather: Option<field::Gather>,
+    platform: Option<field::Zone>,
+    carry: Option<field::Zone>,
     #[serde(default)]
     detachable_tail: bool,
     // Optional V2 lifecycle. A hunter returning from camp can see the
@@ -255,7 +259,7 @@ const SEEK: u32 = 2048;
 const CAPTURED: u32 = 4096;
 const RIDING: u32 = 8192;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 struct State {
     owner: u32,
     invalid: bool,
@@ -279,6 +283,7 @@ struct State {
     hit_hunter: u32,
     last_hunter_hp: u32,
     grip: f32,
+    field: field::Active,
 }
 static CONTROLLERS: Shared<BTreeMap<MonsterKind, (&'static Controller, u32)>> =
     Shared::new(BTreeMap::new());
@@ -286,7 +291,7 @@ static ACTORS: Shared<BTreeMap<u32, State>> = Shared::new(BTreeMap::new());
 static SERIAL: AtomicU32 = AtomicU32::new(1);
 
 impl Controller {
-    pub(crate) fn install(self, species: SpeciesDefinition, owner: u32) -> Result<(), String> {
+    pub(crate) fn install(mut self, species: SpeciesDefinition, owner: u32) -> Result<(), String> {
         static TICKS: BehaviorHooks = BehaviorHooks {
             on_action_tick: Some(update_controller),
             ..BehaviorHooks::EMPTY
@@ -303,6 +308,7 @@ impl Controller {
         // Reuse the existing exact-species dispatch, shared hit acceptance
         // and destruction observer. No second hooks on the GU update path.
         let id = species.id;
+        self.install_field()?;
         let mut entity = MonsterEntity::new(Box::leak(Box::new(species)));
         entity.hooks = Some(&TICKS);
         entity.combat = Some(&CONTACTS);
@@ -361,8 +367,9 @@ impl Link {
     }
 }
 
-fn retire_state(s: State) {
-    notify_state(s, RETIRED);
+fn retire_state(mut s: State) {
+    s.field.clear();
+    notify_state(&s, RETIRED);
 }
 
 extern "C" fn retire(actor: u32) {
@@ -393,7 +400,10 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
     let Some((c, owner)) = CONTROLLERS.with(|list| list.get(&kind).copied()) else {
         return;
     };
-    let mut s = ACTORS.with(|a| a.get(&actor).copied()).unwrap_or_default();
+    // Move the carry token out of the map: its destructor can call GU.
+    let mut s = ACTORS
+        .with(|a| a.get_mut(&actor).map(core::mem::take))
+        .unwrap_or_default();
     let status = unsafe { crate::gu::read::<u32>(actor, 0x1428) };
     if (s.frame.instance != 0 || s.invalid)
         && (s.frame.species != u32::from(kind.0) || s.status != status)
@@ -414,10 +424,11 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
             s.grip = 0.;
             s.hit_hunter = 0;
             s.last_hunter_hp = 0;
+            s.field.clear();
             s.suspended = true;
-            notify_state(s, SUSPEND);
-            ACTORS.with(|a| a.insert(actor, s));
+            notify_state(&s, SUSPEND);
         }
+        ACTORS.with(|a| a.insert(actor, s));
         return;
     }
     if !available || !ctx.locally_owned() {
@@ -434,6 +445,7 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
         return;
     }
     if s.invalid && s.frame.species == u32::from(kind.0) {
+        ACTORS.with(|a| a.insert(actor, s));
         return;
     }
     if s.frame.instance == 0
@@ -450,7 +462,11 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
         return;
     }
     s.owner = owner;
+    s.field.updated = false;
     c.tick(ctx, &mut s);
+    if !s.field.updated {
+        s.field.clear();
+    }
     if s.frame.instance != 0 {
         ACTORS.with(|a| a.insert(actor, s));
     }
@@ -484,6 +500,9 @@ impl Controller {
         let area = ctx.character().area() as u32;
         let spawn = prev.instance == 0;
         let moved = !spawn && (s.suspended || area != prev.area);
+        if moved {
+            s.field.clear();
+        }
         s.suspended = false;
         let mut action = ctx.current_action();
         if action.group != 11 && hp == 0 {

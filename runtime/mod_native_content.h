@@ -2,7 +2,7 @@
 #define MOD_NATIVE_CONTENT_H
 // P2.1 independent native export: read-only query over the global Runtime Mods content catalog
 // (weapon_piece / style_id / icon_slot / model_id / item / equipment / trait / monster / quest / map / recipe).
-// The catalog is filled by Runtime Mods (Lua mhgu / native) at finalize/claim time and freed on mod unload/shutdown.
+// Lua, WASM and Native share the catalog. Claims are freed on mod rollback/unload/shutdown.
 // Versioned structure: check size >= sizeof and version == 1 before calling. All strings are UTF-8, NUL-terminated and
 // truncated to the caller's buffer; meta_get/meta_at return the number of bytes written (excluding NUL), or <= 0 when
 // not found / invalid. meta_count returns the number of catalog entries with metadata for kind (0 for unknown kind).
@@ -19,8 +19,8 @@ typedef int (*RmNativeRegisterContentFn)(const struct RmHostApi *api, const char
 typedef RmNativeRegisterContentFn RmNativeForgeContentFn;  // old symbol remains an alias
 
 // Optional, independent "rm_native_register_monsters_v1" export. Same once-at-init
-// batch as register_content. Requires a controller with native=true in this
-// batch. Only this mod's controlled species reach its handler.
+// batch as register_content. Requires controller.callback=true (legacy: native=true).
+// Only this mod's controlled species reach its handler.
 // Called synchronously on the GU simulation thread. Copy values, do not retain the
 // frame or reenter GU. All fields are 32-bit, positions and distances are GU units.
 typedef struct RmMonsterFrameV1 {
@@ -69,7 +69,9 @@ enum {
     RM_CONTROL_SPEED = 1, RM_CONTROL_TURN = 2, RM_CONTROL_RAGE = 4,
     RM_CONTROL_ZONES = 8, RM_CONTROL_DETACH = 16, RM_CONTROL_REACTION = 32,
     RM_CONTROL_SPAWN_HP = 64, RM_CONTROL_TRAVEL = 128,
-    RM_CONTROL_DROP = 256, RM_CONTROL_SHAKE = 512, RM_CONTROL_GRIP = 1024
+    RM_CONTROL_DROP = 256, RM_CONTROL_SHAKE = 512, RM_CONTROL_GRIP = 1024,
+    // Keep enabled each tick. CARRY only offers offline, player-initiated pickup.
+    RM_CONTROL_GATHER = 2048, RM_CONTROL_PLATFORM = 4096, RM_CONTROL_CARRY = 8192
 };
 typedef struct RmMonsterControlV2 {
     uint32_t flags, draw_mask, draw_visible, gate_mask, gate_set;
@@ -85,7 +87,9 @@ enum {
     RM_HUNTER_ACTIVE = 1, RM_HUNTER_AIRBORNE = 2,
     RM_MONSTER_BLIND = 4, RM_MONSTER_ASLEEP = 8,
     RM_MONSTER_PARALYZED = 16, RM_MONSTER_STUNNED = 32,
-    RM_HUNTER_RESTRAINED = 64, RM_MONSTER_SHOCK_TRAP = 128
+    RM_HUNTER_RESTRAINED = 64, RM_MONSTER_SHOCK_TRAP = 128,
+    RM_HUNTER_HIT = 256, RM_GATHER_ACTIVE = 512, RM_GATHER_SPENT = 1024,
+    RM_CARRY_ACTIVE = 2048, RM_CARRY_RELEASING = 4096, RM_CARRY_RELEASED = 8192
 };
 // Only writes under draw_mask and gate_mask are applied. alt_zones bit i
 // selects slot i in the second DTT table. A zero rage_frames requests exit.
@@ -93,6 +97,26 @@ enum {
 typedef uint32_t (*RmMonsterThinkV2)(const RmMonsterViewV2 *, RmMonsterControlV2 *);
 typedef int (*RmNativeRegisterMonstersV2)(const struct RmHostApi *, const char *,
                                          uint32_t len, RmMonsterThinkV2 think);
+
+// The WASM module supplies one persistent exchange buffer. Offset only, never a host pointer.
+typedef struct RmMonsterExchangeV2 {
+    RmMonsterViewV2 view;
+    RmMonsterControlV2 control;
+} RmMonsterExchangeV2;
+
+// Value-only catalog for rm_native_catalog_v1 and the rm_catalog_v1 WASM import.
+// NUL-terminated strings, zero-based index. 0 = success, -1 = rejected/missing.
+// ALLOC uses inclusive first..last. COUNT returns count. GET/AT return the whole row.
+// An empty kind selects all kinds for INSTANCE_COUNT and INSTANCE_AT only.
+enum {
+    RM_CONTENT_CLAIM = 1, RM_CONTENT_ALLOC, RM_CONTENT_META, RM_CONTENT_GET, RM_CONTENT_COUNT, RM_CONTENT_AT,
+    RM_INSTANCE_CREATE, RM_INSTANCE_UPDATE, RM_INSTANCE_DELETE, RM_INSTANCE_GET, RM_INSTANCE_COUNT, RM_INSTANCE_AT
+};
+typedef struct RmCatalogV1 {
+    uint32_t size, op, id, content_id, level, first, last, index, count;
+    char kind[32], owner[32], json[8193];
+} RmCatalogV1;
+typedef int (*RmNativeCatalogFnV1)(const struct RmHostApi *, RmCatalogV1 *);
 
 typedef struct RmNativeContentQueryV1 {
     uint32_t size;    // sizeof(RmNativeContentQueryV1)

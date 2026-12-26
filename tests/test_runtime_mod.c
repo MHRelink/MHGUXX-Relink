@@ -33,6 +33,7 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #include "runtime_mod.h"
 #include <pthread.h>
 #include "runtime_mod_internal.h"
+#include "runtime_mod_wasm.h"
 #include "runtime_mod_pcm.h"
 #include "runtime_mod_ui.h"
 #include "mod_native_scoped.h"
@@ -3168,14 +3169,81 @@ static void test_content_c(const char *backend, const char *ini) {
     CHECK(batches == 2);
     printf("register_content %s: %d batches\n", backend, batches);
 }
-static uint32_t monster_owners[2], monster_result;
+static uint32_t monster_owners[3], monster_result;
 static int monster_count;
 static uint32_t accept_monster_batch(Cpu *cpu, const char *json, uint32_t len) {
     (void)cpu;
-    CHECK(monster_count < 2 && len == strlen(json) && strstr(json, "\"monsters\""));
+    CHECK(monster_count < 3 && len == strlen(json) && strstr(json, "\"monsters\""));
     CHECK(rm_monster_batch_owner() != 0);
+    if (!monster_result) {
+        static const char *files[] = {"monster-native.json", "monster-lua.json", "monster-wasm.json"};
+        put(files[monster_count], json);
+    }
     monster_owners[monster_count++] = rm_monster_batch_owner();
     return monster_result;
+}
+
+static void test_script_monsters(void) {
+    const char *ids[] = {"native-monster2", "lua-monster", "wasm-monster"};
+    mod(ids[1], "", "");
+    put_file("lua-monster/main.lua", "tests/lua_monster_mod.lua");
+    put_file("lua-monster/lib/registry.lua", "sdk/runtime-mod/lib/registry.lua");
+    put_file("lua-monster/lib/mhgu.lua", "sdk/runtime-mod/lib/mhgu.lua");
+    put_file("lua-monster/lib/content.lua", "sdk/runtime-mod/lib/content.lua");
+    mod(ids[2], "kind=wasm\nwasm=mod.wasm\n", "");
+    rm_scene_enable();
+    for (monster_result = 0; monster_result <= 1; ++monster_result) {
+        monster_count = 0;
+        start(ids, 3);
+        CHECK(runtime_mods_loaded_count() == 3);
+        runtime_mods_content_drain(NULL, accept_monster_batch);
+        CHECK(monster_count == 3);
+        RmMonsterViewV2 v = {.base = {.size = sizeof v.base, .version = 1, .instance = 7, .hp = 20,
+            .target = {0,16}, .move = 5, .flags = RM_MONSTER_SPAWN}, .size = sizeof v, .version = 2,
+            .joint_mask = 1, .joint = {{24.f}}, .lanes[2][7] = -3, .break_remaining[7] = -1};
+        for (int i = 0; i < 3; ++i) {
+            CHECK(runtime_mods_monster_ready(ids[i]) == !monster_result);
+            RmMonsterControlV2 out = {0};
+            uint32_t move = rm_monster_think(monster_owners[i], &v, &out);
+            if (move != (monster_result ? RM_MONSTER_DEFAULT : 7u + i))
+                printf("monster client %s returned %u\n", ids[i], move);
+            CHECK(move == (monster_result ? RM_MONSTER_DEFAULT : 7u + i) && v.base.hp == 20);
+            if (!monster_result && i == 1) CHECK(out.flags == (RM_CONTROL_SPEED | RM_CONTROL_PLATFORM) && out.speed == 2);
+            if (!monster_result && i == 2) CHECK(out.flags == (RM_CONTROL_TURN | RM_CONTROL_GATHER) && out.turn_degrees == 24);
+        }
+        float sink[6] = {0};
+        rm_pcm_mix(sink, 1, 48000, NULL);
+        const RmSceneFrame *f = rm_scene_take();
+        if (!monster_result) {
+            CHECK(f && f->count == 2 && f->images == 2 && f->draws[0].atlas != f->draws[1].atlas);
+            CHECK(f && f->draws[1].depth_span == .25f);
+            // The mix bus applies a sinc filter; check the contribution of all three voices.
+            CHECK(sink[0] > .58f && sink[0] < .68f && sink[1] == .5f * sink[0]);
+            for (int i = 1; i <= 2; ++i) {
+                RmMonsterControlV2 out = {0};
+                v.base.flags = 0;
+                v.base.hp = 0;
+                CHECK(rm_monster_think(monster_owners[i], &v, &out) == RM_MONSTER_DEFAULT && !out.flags);
+                CHECK(runtime_mods_error_count(ids[i]) == 1);
+                v.base.hp = 20;
+                CHECK(rm_monster_think(monster_owners[i], &v, &out) == 7u + i);
+                v.base.flags = RM_MONSTER_RETIRED;
+                CHECK(rm_monster_think(monster_owners[i], &v, &out) == RM_MONSTER_DEFAULT && !out.flags);
+                v.base.hp = 0;
+                for (int j = 0; j < 2; ++j)
+                    CHECK(rm_monster_think(monster_owners[i], &v, &out) == RM_MONSTER_DEFAULT && !out.flags);
+                CHECK(runtime_mods_error_count(ids[i]) == 3 && !runtime_mods_monster_ready(ids[i]));
+                CHECK(runtime_mods_monster_ready(ids[0]));
+                if (i == 1) CHECK(runtime_mods_monster_ready(ids[2]));
+            }
+        } else CHECK(!f && !sink[0]);
+        stop();
+        rm_scene_present();
+        memset(sink, 0, sizeof sink);
+        rm_pcm_mix(sink, 1, 48000, NULL);
+        CHECK(!sink[0] && !runtime_mods_monster_ready(ids[2]));
+    }
+    puts("Native/Lua/WASM catalog, monster frames, traps, scene, voices and rollback tested");
 }
 
 static void test_monster_dispatch(void) {
@@ -4806,6 +4874,8 @@ int main(int argc, char **argv) {
     test_mhgu_on_damage_settle();
     test_content_batch();
     test_monster_dispatch();
+    if (rm_wasm_available() && !(getenv("RM_TEST_SKIP_WASM") && *getenv("RM_TEST_SKIP_WASM") == '1'))
+        test_script_monsters();
     test_mhgu_art_capacity();
     test_mhgu_arts_list();
     test_mhgu_commands();

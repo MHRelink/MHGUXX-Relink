@@ -53,6 +53,12 @@ RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
         RmNativeContentClaimV1 cd = {sizeof cd, 1, "weapon_piece", 0x7f71u, NULL, &did};
         rc3 = claim(api, &cd); ok = ok && rc3 != 0;  // duplicate claim rejected
         if (!ok) why = "claim-dup";
+        char large[8194];
+        memset(large, 'x', sizeof large - 1); large[sizeof large - 1] = 0;
+        cd.id = 0x7f72u; cd.json = large;
+        ok = ok && claim(api, &cd) != 0 && setmeta(api, "weapon_piece", cd.id, "{}") != 0;
+        ok = ok && setmeta(api, "weapon_piece", 0x17f71u, "{}") != 0;
+        if (!ok) why = "claim-rollback";
         ok = ok && setmeta(api, "weapon_piece", 0x7f71u, "{\"id\":\"native:blade\",\"updated\":true}") == 0;
         if (!ok) why = "meta-set";
         n2 = q->meta_count("weapon_piece");
