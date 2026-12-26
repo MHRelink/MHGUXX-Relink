@@ -627,6 +627,10 @@ static napi_value SetWakeup(napi_env env, napi_callback_info info) {
     LOGE("create threadsafe function failed");
     g_wakeup = nullptr;
   }
+  // A hook without a live threadsafe function swallows every request silently: forwarder no-ops, yet the shell
+  // is told "pushed" and drops its fallback timer. Only wire the hook when the function exists; otherwise answer
+  // false so the shell keeps its 200 ms poll, which drains the queue just fine.
+  if (!g_wakeup) { napi_value out; napi_get_boolean(env, false, &out); return out; }
   // Wire the core's hook (once), then start the 250 ms proxy thread only when there is no hook: a core that
   // pushes wakes the shell exactly once per real request, so polling there would be pure overhead. The answer
   // tells the shell whether it still needs its own fallback timer.

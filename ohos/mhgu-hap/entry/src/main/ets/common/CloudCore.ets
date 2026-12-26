@@ -138,7 +138,7 @@ export function fail(home: string, reason: string): void {
     const stamp: string = '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-'
       + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '-'
       + d.getMilliseconds().toString().padStart(3, '0');
-    writeAtomic(dir + '/failed-' + stamp + '.txt', ENC.encodeInto(reason));
+    writeAtomic(dir + '/failed-' + stamp + '.txt', ENC.encode(reason));
   } catch (e) { /* ignore */ }
   // 安卓 CloudCore.fail 同款：拒绝即销毁待应用的暂存，只留 failed 记录 ——
   // 否则 hasPending 永久为真、每次启动重复失败、recover 页一直显示「已暂存」。
@@ -178,9 +178,9 @@ export function stage(home: string, slot: string, save: Uint8Array): void {
   writeAtomic(pendingSavePath(home), save);
   const live: Uint8Array | null = readIfExists(slot + '/' + SYSTEM);
   const hash: string = live === null ? '-' : sha256(live);
-  const slotB64: string = B64.encodeToStringSync(ENC.encodeInto(slot));
+  const slotB64: string = B64.encodeToStringSync(ENC.encode(slot));
   const text: string = 'version=1\nslot=' + slotB64 + '\nsha256=' + hash + '\n';
-  writeAtomic(journalPath(home), ENC.encodeInto(text));
+  writeAtomic(journalPath(home), ENC.encode(text));
 }
 
 function valueOf(text: string, prefix: string): string | null {

@@ -22,6 +22,7 @@
 #include "romfs.h"
 #ifdef __OHOS__
 #include "platform/ohos_perf.h"
+#include "platform/ohos_xengine.h"
 #endif
 #ifdef __ANDROID__
 #include <SDL3/SDL_main.h>  // (main becomes SDL_main: SDL's Java activity calls it in libmain.so)
@@ -301,6 +302,9 @@ int main(int argc, char **argv) {
 #ifdef __OHOS__
     // (Game Service Kit's GamePerformance: the system schedules by the game's config and scene; no-op without it)
     ohos_perf_init("com.mhgu.relink.ohos", MHGU_VERSION);
+    // (which GPU accelerators this image carries: logs one line each; the Vulkan-side answer comes later,
+    // from device.c once the device exists)
+    ohos_accel_probe();
 #endif
     { void fnprof_init(void); fnprof_init(); }
     crash_handler_install();

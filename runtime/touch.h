@@ -124,6 +124,8 @@ void touch_finger_cancel(int finger);           // release without a tap or auto
 // hysteresis); the lock appears while the stick is dragged, shows pressed while the thumb is on it, and latches
 // forward-only auto-run when the thumb is lifted there. A latched lock is turned off by a new touch of the stick, a
 // tap on the lock, a drawn weapon, the Prowler or an inactive frame.
+void touch_set_pad_active(int on);  // OHOS: hardware pad in use - only Home stays tappable
+int touch_pad_active(void);
 unsigned touch_input(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int weapon, bool drawn, bool active, bool menu_stick);
 
 // Drawing (runtime/touch_hud.cpp, overlay frame on the game thread). A control's circle on a display of this size in

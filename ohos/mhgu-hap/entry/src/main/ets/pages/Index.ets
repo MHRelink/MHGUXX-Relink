@@ -159,10 +159,15 @@ struct Index {
       fps = v >= 30 && v <= 240 ? v : 60;
       if (tier >= 30 && tier < fps) fps = tier;
     } catch (e) { try { fps = mhgu.getPowerTier(); } catch (e2) { fps = 60; } }
+    // displaySync 的范围不能超过屏幕刷新率：ini 的 FPS 可以是 240（游戏自己不限屏），上报 240 在 120Hz
+    // 屏上抛 401（Parameter error），曾在 beginPlay 里炸断存档目录设置——这里夹到 120 并整体 try 住。
+    if (fps > 120) fps = 120;
     const mn = fps >= 60 ? 45 : (fps >= 30 ? 24 : 30);
-    if (this.rateSync === undefined) this.rateSync = displaySync.create();
-    this.rateSync.setExpectedFrameRateRange({ min: mn, expected: fps, max: fps });
-    this.rateSync.start();   // 只 start：手册实测无帧回调也能生效
+    try {
+      if (this.rateSync === undefined) this.rateSync = displaySync.create();
+      this.rateSync.setExpectedFrameRateRange({ min: mn, expected: fps, max: fps });
+      this.rateSync.start();   // 只 start：手册实测无帧回调也能生效
+    } catch (e) { /* 超出面板范围等：跳过本次上报，下次变档再试 */ }
   }
 
   private stopFrameRate(): void {
@@ -208,8 +213,11 @@ struct Index {
   private drainCloud(): void {
     try {
         const path: string = mhgu.takeCloudRequest();
+        hilog.info(DOMAIN, TAG, 'drainCloud: path=%{public}s saveDir=%{public}s', path, this.saveDir);
         if (path.length > 0) {
-          router.pushUrl({ url: 'pages/Cloud', params: { system: path, saveDir: this.saveDir } });
+          router.pushUrl({ url: 'pages/Cloud', params: { system: path, saveDir: this.saveDir } })
+            .then(() => { hilog.info(DOMAIN, TAG, 'pushUrl Cloud ok'); })
+            .catch((e: BusinessError) => { hilog.error(DOMAIN, TAG, 'pushUrl Cloud fail: %{public}s', JSON.stringify(e)); });
         }
         // 设置面板的导入/导出/文件夹选择请求（Android ImportActivity 对应物）
         const raw: string = mhgu.takeUiRequest();
@@ -611,7 +619,9 @@ private startThermalPoll(): void {
         return;
       }
       this.ensureFilePerm();  // 恢复路径也要申请：重装后这条权限会被收回
-      this.beginPlay();
+      // 不自动进游戏：停在启动器，玩家可重新选文件夹，点「进入游戏」再开始。
+      this.needPick = false;   // (路径已恢复并可用：进入游戏按钮可点)
+      this.status = '已恢复上次设置，可重新选择文件夹后点「进入游戏」';
     } catch (e) {
       hilog.error(DOMAIN, TAG, 'restore failed: %{public}s', this.err(e));
     }
@@ -809,12 +819,14 @@ private startThermalPoll(): void {
       mhgu.setHome(home);
       mhgu.setEnv('MHGU_GAME_DIR', this.gameDir);
       this.errTimer = setInterval(() => this.pollError(), 1500);
+      mhgu.setEnv('MHGU_SAVE_DIR', this.saveDir);   // 存档目录先落地：后面任何一步抛错都不许丢它
       this.startThermalPoll();
-      this.reportFrameRate();   // LTPO 期望帧率（手册 P2）：ini 已加载，之后改设置重进游戏会重新上报
+      try {
+        this.reportFrameRate();   // LTPO 期望帧率（手册 P2）：ini 已加载，之后改设置重进游戏会重新上报
+      } catch (e) { /* ini 的 FPS 超屏等情况：跳过上报，不影响启动 */ }
       try {
         mhgu.setPowerTierNotify(() => { this.reportFrameRate(); });  // 功耗档位变化 → 同步上报
       } catch (e) { /* 老 core 没有这个入口 */ }
-      mhgu.setEnv('MHGU_SAVE_DIR', this.saveDir);
       hilog.info(DOMAIN, TAG, 'direct home=%{public}s game=%{public}s', home, this.gameDir);
     } catch (e) {
       this.startError = '设置启动参数失败: ' + this.err(e);

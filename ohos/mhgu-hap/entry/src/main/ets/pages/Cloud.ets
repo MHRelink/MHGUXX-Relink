@@ -359,7 +359,14 @@ struct Cloud {
     try { client = this.client(); } catch (e) { this.status = errText(e); return; }
     this.task(apply ? '下载并覆盖' : '仅下载', async (flag: CancelFlag): Promise<string> => {
       const raw: Uint8Array = new Uint8Array((await client.download(folder, item.name, flag)).body);
-      let save: Uint8Array = SaveArchive.parse(raw, 'system');
+      let save: Uint8Array;
+      if (SaveArchive.hasDeflateEntry(raw)) {
+        const tmpDir: string = getContext(this).cacheDir + '/cloud-dl';
+        try { fs.accessSync(tmpDir); } catch (e2) { fs.mkdirSync(tmpDir, true); }
+        save = await SaveArchive.extractSystemViaKit(raw, tmpDir);
+      } else {
+        save = SaveArchive.parse(raw, 'system');
+      }
       const xx: boolean = isMhxx(save);
       const problem: string = checkSave(save, xx);
       if (problem.length > 0) throw new Error('云端存档未通过校验：' + problem);

@@ -55,6 +55,7 @@
 #include "fsr.h"
 #include "shaders.h"
 #include "sgsr2.h"
+#include "xeg_upscale.h"
 
 bool g_fsr_on;
 
@@ -167,6 +168,8 @@ static const char PREP_GLSL[] =
 static VkDescriptorSetLayout prep_set_layout;
 static VkPipelineLayout prep_layout;
 static VkPipeline prep_pipe;
+static bool prep_ready;  // prep_init finished: run_fsr may dispatch it (false with MHGU_UPSCALER=xeg, see vk_fsr_init)
+static bool fsr_capable;  // this GPU can run FSR 3.1 (or SGSR 2): what a fallback from XEngine is allowed to use
 static TexBackend img_depth, img_mv;  // R32F depth, RG32F motion vectors (render size)
 
 static TexBackend img_mvf;     // the motion vectors FSR gets (RG32F): object vectors over the camera's
@@ -577,6 +580,7 @@ static bool prep_init(void) {
             LOG("[fsr] motion vector check on (MHGU_FSR_MVCHECK)\n");
         }
     }
+    prep_ready = true;
     return true;
 }
 
@@ -1305,6 +1309,31 @@ static bool frame_camera(CamRecord *c) {
     return camjit_latest(c) && c->present + 1 >= g_present_count;  // (the camera was computed this frame or the last)
 }
 
+// framegen.c's per-frame inputs (see fsr.h). The matrices: CamRecord stores the guest's row-major view and
+// projection; view*proj and its inverse are computed in double here (mat_inv is this file's own), then
+// transposed into FG_Mat4x4's column-major float layout.
+bool vk_fsr_framegen_depth(void **image, uint32_t *w, uint32_t *h, int *fmt) {
+    uint32_t dn;
+    NvnTexture *d = scene_depth(&dn);
+    TexBackend *db = d ? (TexBackend *)d->backend : NULL;
+    if (!db || !db->image) return false;
+    *image = (void *)db->image;
+    *w = db->width, *h = db->height, *fmt = (int)db->format;
+    return true;
+}
+
+bool vk_fsr_framegen_camera(float *vp, float *ivp) {
+    CamRecord c;
+    if (!frame_camera(&c)) return false;
+    double v[16], p[16], vpd[16], inv[16];
+    for (int i = 0; i < 16; i++) v[i] = c.view[i], p[i] = c.proj[i];
+    mat_mul(v, p, vpd);
+    if (!mat_inv(vpd, inv)) return false;
+    for (int r = 0; r < 4; r++)
+        for (int k = 0; k < 4; k++) vp[r * 4 + k] = (float)vpd[k * 4 + r], ivp[r * 4 + k] = (float)inv[k * 4 + r];
+    return true;
+}
+
 // The capture whose jittered m[8] / m[9] a scene draw's vertex uniform buffers hold (row-major: adjacent; column-major:
 // 16 bytes apart).
 static void camera_match(const FsrDraw *d) {
@@ -1432,6 +1461,11 @@ static void scale_to_stand(NvnTexture *h, NvnTexture *hs) {
 // prep + FSR: H -> H'. false: not done (H' untouched).
 static bool run_fsr(NvnTexture *h, NvnTexture *hs, NvnTexture *depth, NvnTexture *mask, const CamRecord *cam) {
     bool sgsr2 = g_config.upscaler_method == UPSCALER_SGSR2;
+    // With MHGU_UPSCALER=xeg, vk_fsr_init skips prep_init (FSR's prerequisites are not XEngine's), so prep's layouts
+    // and images may not exist. XEngine failing later drops back to here, and this is what makes that fallback scale
+    // the picture instead of handing zero handles to the prep dispatch.
+    if (!sgsr2 && !prep_ready) return false;
+    if (!fsr_capable) return false;  // (a fallback from XEngine on a GPU without FSR's prerequisites: scale instead)
     if (!sgsr2 && !ctx_make()) return false;  // SGSR 2 needs no FFX context (and no FFX device capabilities)
     TexBackend *hb = vk_tex(h, true), *db = vk_tex(depth, true), *ob = hs->backend;
     if (hb->width != rw || hb->height != rh || db->width != rw || db->height != rh) {
@@ -1606,7 +1640,13 @@ static void hud_start(const char *why) {
     bool have_cam = frame_camera(&cam);
     // (a HUD that waited for a menu's 3D models: they are the scene, however few)
     bool scene = depth && (dn >= 16 || (dn && (menu_models_late || menu_cams_late))) && have_cam;
-    frame_fsr = scene && run_fsr(g_h, hs, depth, frame_mask(), &cam);
+    // XEngine spatial upscale (xeg_upscale.c, MHGU_UPSCALER=xeg): it fills H' from H and nothing else - no depth, no
+    // camera, no motion vectors - so it also covers the frames FSR leaves to plain scaling, and it is asked first.
+    // frame_fsr still means "H' was upscaled", which is what the per-frame log below and the jitter gate key off.
+    // With every other MHGU_UPSCALER value (or none) sr is XEG_SR_FSR and the next two lines are the original ones.
+    int sr = xeg_sr_mode();  // (XEG_SR_FSR for every value of MHGU_UPSCALER but xeg / off, i.e. no change at all)
+    frame_fsr = sr == XEG_SR_XEG && xeg_sr_run(g_h, hs, config_live_fsr_sharpness());
+    if (!frame_fsr && sr != XEG_SR_OFF && scene) frame_fsr = run_fsr(g_h, hs, depth, frame_mask(), &cam);
     if (!frame_fsr) scale_to_stand(g_h, hs);
     {  // every change between FSR and plain scaling, with the reason (always logged; at most 500 lines)
         static int last = -1, nlog;
@@ -1705,7 +1745,12 @@ NvnTexture *vk_fsr_present(NvnTexture *t) {
     // jitter: on while frames are scene frames, off after 3 that are not
     if (frame_fsr) not_scene = 0;
     else if (not_scene < 1000) not_scene++;
-    bool want = not_scene < 3;
+    // With MHGU_UPSCALER=xeg the jitter must stay off: it shifts the game's projection so that FSR can undo the shift
+    // while accumulating history (run_fsr passes cam->jitter to the dispatch). XEngine's spatial upscale has no such
+    // compensation - it only scales the image - so a jittered picture would come out shaken, by up to a render pixel
+    // every frame. Turning it off here rather than in camjit keeps FSR's own state machine untouched: this is the
+    // existing "not a scene frame" answer, which is what the code already does when FSR does not run.
+    bool want = xeg_sr_mode() != XEG_SR_XEG && not_scene < 3;
     if (want != jitter_on) {
         jitter_on = want;
         uint32_t phases = (uint32_t)(8.0f * ((float)ow / rw) * ((float)ow / rw));
@@ -1799,18 +1844,35 @@ void vk_fsr_init(void) {
     if (!g_config.fsr || !g_fsr_output[0]) return;
     rw = g_render_size[0], rh = g_render_size[1], ow = g_fsr_output[0], oh = g_fsr_output[1];
     logging = getenv("MHGU_FSR_LOG") != NULL;
+    // XEngine spatial upscale (MHGU_UPSCALER=xeg) rides on this file's output-size stand-ins and redirect, so it is
+    // settled here, at start-up, where its one log line belongs: "absent (...), falling back to FSR" says before the
+    // first frame what the run will do. Every other value leaves the mode alone (xeg_upscale.c owns only xeg / off).
+    int sr = xeg_sr_mode();
     bool sgsr2 = g_config.upscaler_method == UPSCALER_SGSR2;
+    // FSR 3.1's own prerequisites (subgroups, storage formats...) are not XEngine's, and the value that records them
+    // (fsr_capable) gates the fallback path. Asking for the spatial upscale must not fail on a GPU that runs it fine
+    // but lacks FSR's compute features, so under XEG these checks only decide whether a fallback to FSR is possible.
+    fsr_capable = sgsr2;  // (SGSR 2 needs no FFX context and no FFX device capabilities)
     if (!sgsr2) {
-        if (g_vk.api11) { LOG("[fsr] FSR 3.1 needs Vulkan 1.2: FSR off, the picture is scaled from %ux%u\n", rw, rh); return; }
-        FfxVkPortableDeviceCapabilities caps = {.structSize = sizeof caps};
-        if (ffxVkPortableQueryDeviceCapabilities(g_vk.phys, &caps) != FFX_VK_PORTABLE_OK || !caps.fsr3ComputePrerequisites ||
-            !g_vk.fsr_storage_wo_format) {
-            LOG("[fsr] this GPU lacks what FSR 3.1 needs (subgroup operations, storage formats, storage writes without a "
-                "format): FSR off, the picture is scaled from %ux%u\n", rw, rh);
-            return;
+        if (g_vk.api11) {
+            LOG("[fsr] FSR 3.1 needs Vulkan 1.2: FSR off, the picture is scaled from %ux%u\n", rw, rh);
+            if (sr != XEG_SR_XEG) return;
+        } else {
+            FfxVkPortableDeviceCapabilities caps = {.structSize = sizeof caps};
+            if (ffxVkPortableQueryDeviceCapabilities(g_vk.phys, &caps) != FFX_VK_PORTABLE_OK || !caps.fsr3ComputePrerequisites ||
+                !g_vk.fsr_storage_wo_format) {
+                LOG("[fsr] this GPU lacks what FSR 3.1 needs (subgroup operations, storage formats, storage writes without a "
+                    "format): FSR off, the picture is scaled from %ux%u\n", rw, rh);
+                if (sr != XEG_SR_XEG) return;
+            } else {
+                fsr_capable = true;
+            }
         }
     }
-    if (g_config.fsr_objmotion) {  // (device.c enables both where the GPU has them)
+    // Object motion (exec.c's per-draw vertex capture, g_fsr_objvel) builds run_fsr's moving-object motion vectors and
+    // costs a capture for every depth-writing draw. XEngine never reads them, so it must not pay for them: leave the
+    // flag false. Only FSR's own paths ask for it.
+    if (g_config.fsr_objmotion && sr != XEG_SR_XEG) {  // (device.c enables both where the GPU has them)
         VkPhysicalDeviceFeatures f;
         vkGetPhysicalDeviceFeatures(g_vk.phys, &f);
         g_fsr_objvel = f.vertexPipelineStoresAndAtomics && f.fragmentStoresAndAtomics;
@@ -1818,7 +1880,14 @@ void vk_fsr_init(void) {
             LOG("[fsr] object motion needs vertexPipelineStoresAndAtomics and fragmentStoresAndAtomics, which this GPU lacks: "
                 "camera motion only (the reactive mask still covers moving objects)\n");
     }
-    if (!prep_init()) { LOG("[fsr] the prep shader could not be built: FSR off\n"); g_fsr_objvel = false; return; }
+    // The prep shader builds run_fsr's motion vectors, which XEG never reads - but a required fallback is "the kit
+    // refused, run FSR instead", and FSR cannot run without it. So it is built either way; under XEG a failure is only
+    // logged, since the spatial upscale does not depend on it, and prep_ready is what run_fsr checks (it scales
+    // instead of dispatching zero handles).
+    if (!prep_init()) {
+        if (sr == XEG_SR_XEG) LOG("[fsr] the prep shader could not be built: the fallback to FSR would only scale\n");
+        else { LOG("[fsr] the prep shader could not be built: FSR off\n"); g_fsr_objvel = false; return; }
+    }
     if (sgsr2 && !vk_sgsr2_init(rw, rh, ow, oh)) {
         LOG("[sgsr2] SGSR 2 could not be set up: the picture is scaled\n");
         return;
@@ -1826,6 +1895,7 @@ void vk_fsr_init(void) {
     g_fsr_on = true;
     camjit_set(false, rw, rh, 8);
     LOG("[fsr] on (%s): %ux%u -> %ux%u, sharpness %.2f, fp16 %d, object motion %s, reactive %.2f\n",
-        sgsr2 ? "SGSR 2" : "FSR 3.1", rw, rh, ow, oh, g_config.fsr_sharpness, g_vk.fsr_fp16,
-        g_fsr_objvel ? "on" : "off", g_config.fsr_reactive);
+        sr == XEG_SR_XEG ? "XEngine spatial upscale" : sgsr2 ? "SGSR 2" : "FSR 3.1", rw, rh, ow, oh, g_config.fsr_sharpness,
+        g_vk.fsr_fp16, g_fsr_objvel ? "on" : "off", g_config.fsr_reactive);
+    if (sr == XEG_SR_XEG) LOG("[fsr] FSR 3.1 is replaced by the XEngine spatial upscale (MHGU_UPSCALER=xeg)\n");
 }

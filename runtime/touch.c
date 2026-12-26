@@ -645,11 +645,18 @@ static bool inside_control(float x, float y, float aspect, const TouchLayoutEntr
 }
 
 // The visible control whose circle holds (x, y), nearest centre if several; -1 none.
+// OHOS: a hardware controller being used hides every touch control but the Home/menu one (overlay keeps the
+// settings reachable). host_input pushes the state here; hit-testing and drawing both consult it.
+static int s_pad_active;
+void touch_set_pad_active(int on) { s_pad_active = on != 0; }
+int touch_pad_active(void) { return s_pad_active; }
+
 int touch_control_at(float x, float y, float aspect) {
     float a = effective_aspect(aspect);
     int best = -1;
     float best_d2 = 0.0f;
     for (int i = 0; i < TOUCH_CTL_COUNT; i++) {
+        if (s_pad_active && i != TOUCH_CTL_HOME) continue;
         // A floating base and its slide target must not block a second finger's buttons, menu rows or HUD.
         if (s_float.enabled && (i == TOUCH_CTL_STICK_L || (i == TOUCH_CTL_AUTORUN && !s_autorun))) continue;
         if (!ctl_shown(i)) continue;

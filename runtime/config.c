@@ -81,6 +81,7 @@
     .fsr_reactive = 0.9f,                                                                           \
     .fsr_animsurf = 1,                                                                              \
     .upscaler_method = UPSCALER_FSR3,                                                               \
+    .accel_preset = ACCEL_BALANCED,                                                                 \
     /* [Graphics] */                                                                                \
     .draw_distance = 1.0f,                                                                          \
     .aniso = 1,                                                                                     \
@@ -292,6 +293,11 @@ static const char DEFAULT_INI[] =
     "AnimSurf = On\n"
     "\n"
     "[Graphics]\n"
+    "; Graphics acceleration on HarmonyOS (a single choice, not a set of technical switches)\n"
+    "; Off: plain scaling; Balanced: XEngine spatial upscale; Quality: XEngine AI upscale. Adaptive VRS on for Balanced/Quality\n"
+    "; Default: Balanced\n"
+    "AccelPreset = Balanced\n"
+    "\n"
     "; How far away people in the villages and the Hubs are still drawn: 1 is the game's distance, 2 twice as far,\n"
     "; 0.5 half as far, 0 no limit\n"
     "; Between 0 and 10\n"
@@ -1036,6 +1042,7 @@ static bool parse_aspect(const char *v, float *out) {
 #define ERR_VSYNC "VSync must be Off, On or Smooth."
 #define ERR_FSR "Invalid FSR quality, sharpness or reactive mask."
 #define ERR_UPSCALER "Invalid upscaler method."
+#define ERR_ACCEL "Invalid graphics acceleration preset."
 #define ERR_NET "Invalid port or Join address list (no newlines, ';' or '#')."
 #define ERR_SERVER "Invalid hub server or matchmaking key (no newlines, ';' or '#')."
 #define ERR_CROSSPLAY "Invalid emulator crossplay address, name or password (no newlines, ';' or '#')."
@@ -1081,6 +1088,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Upscaler", "ObjectMotion", fsr_objmotion, true),
     {"Upscaler", "Reactive", SET_FLOAT, F(fsr_reactive), 0, 0.0f, 1.0f, NULL, NULL, false, ERR_FSR},
     ON_OFF("Upscaler", "AnimSurf", fsr_animsurf, true),
+    {"Graphics", "AccelPreset", SET_CHOICE, F(accel_preset), 0, 0, 0, "Off,Balanced,Quality", NULL, true, ERR_ACCEL},
     {"Graphics", "DrawDistance", SET_FLOAT, F(draw_distance), 0, 0.0f, 10.0f, NULL, NULL, false, ERR_DRAW},
     {"Graphics", "AnisotropicFiltering|Anisotropy|AF", SET_CHOICE, F(aniso), 0, 0, 0, "Off|none|0|1|1x,2x|2,4x|4,8x|8,16x|16",
      aniso_values, false, ERR_MISC},
@@ -1783,6 +1791,7 @@ void config_load(void) {
     if ((e = getenv("MHGU_UI_ANCHOR"))) config_parse(config_setting("UIAnchor"), e, &g_config);
     e = getenv("MHGU_RENDER");
     if (e && parse_size(e, &w, &h)) render_auto = false, g_config.render_w = w, g_config.render_h = h;
+    if ((e = getenv("MHGU_ACCEL_PRESET"))) config_parse(config_setting("AccelPreset"), e, &g_config);
     if ((e = getenv("MHGU_FSR"))) g_config.fsr = atoi(e) != 0;  // (test runs: MHGU_FSR=0|1, MHGU_FSR_QUALITY=quality...)
     if ((e = getenv("MHGU_UPSCALER"))) config_parse(config_setting("Method"), e, &g_config);
     if ((e = getenv("MHGU_FSR_QUALITY"))) config_parse(config_setting("FSRQuality"), e, &g_config);
@@ -1790,6 +1799,18 @@ void config_load(void) {
     if ((e = getenv("MHGU_FSR_ANIMSURF"))) g_config.fsr_animsurf = atoi(e) != 0;
     if ((e = getenv("MHGU_FSR_SHARPNESS")) && strtof(e, NULL) >= 0.0f && strtof(e, NULL) <= 1.0f) g_config.fsr_sharpness = strtof(e, NULL);
     if ((e = getenv("MHGU_FSR_REACTIVE")) && strtof(e, NULL) >= 0.0f && strtof(e, NULL) <= 1.0f) g_config.fsr_reactive = strtof(e, NULL);
+#if defined(MHGU_OHOS)
+    // One user-facing preset drives the OHOS XEngine path; the detailed [Upscaler] keys stay for advanced ini
+    // overrides. [Upscaler] FSR remains On for Balanced/Quality: xeg_upscale.c rides FSR's stand-in/redirect/present
+    // hook, so turning the FSR machinery off would remove the XEngine path too. Other platforms keep their FSR choice.
+    if (g_config.accel_preset == ACCEL_OFF) {
+        g_config.fsr = 0;
+    } else {
+        g_config.fsr = 1;
+        if (g_config.accel_preset == ACCEL_QUALITY && !getenv("MHGU_FSR_QUALITY"))
+            g_config.fsr_quality = FSR_QUALITY;  // XEG NeuralUpscale recommends <= 1.5x (FSRQuality = 1.5)
+    }
+#endif
     if (g_config.hdr && g_config.fsr) {  // (FSR's input stays 8-bit: the picture would be SDR-bright, nvn/vulkan/hdr.c)
         LOG("[config] HDR is on: FSR off\n");
         g_config.fsr = 0;

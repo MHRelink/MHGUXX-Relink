@@ -31,6 +31,22 @@ void vi_apply_framerate(void) {  // (also called per presented frame: runtime/nv
     power_tier_tick();  // idle/menu frame-rate tiers (runtime/power_tier.c); input lifts them at once
 #endif
     float want = framerate();
+    float display = want;
+#ifdef MHGU_OHOS
+    // Frame generation (framegen.c): while the generated frame is shown, the game renders at half the
+    // display rate and the second present fills the other vsync - 30 rendered + 30 generated = 60 shown.
+    // The display rate is capped at 60 here: a 240 fps ini would otherwise mean 120 renders + 120
+    // generated per second (measured: power up, fps down), and frame generation's whole point is reach
+    // the display rate from half the renders, not to drive a 60 Hz panel at 240 presents. The engine's
+    // own limiter takes the halved number; its frame delta scales, so game speed is unchanged (vi.c's
+    // own comment: walking speed is the same at 30 and 60).
+    extern int vk_framegen_pacing(void);
+    if (vk_framegen_pacing()) {
+        if (want > 60.0f) want = want > 60.0f ? 60.0f : want;
+        display = want;
+        want = want * 0.5f;
+    }
+#endif
     uint32_t obj = LD32(FPS_OBJ_GLOBAL);
     if (obj < HEAP_BASE || obj >= HEAP_BASE + HEAP_MAX) return;  // (not created yet)
     float cur = LDF(obj + 0x3c);
@@ -38,8 +54,9 @@ void vi_apply_framerate(void) {  // (also called per presented frame: runtime/nv
 #ifdef MHGU_OHOS
     // GamePerformance scene heartbeat: once a second; `idle` carries the power tier down to the system's
     // resource plan (shadows and particles off with the frame rate), not just the number here.
-    ohos_perf_tick((int)(want + 0.5f), power_tier_idle());
-    ohos_rate_hint_set(want);            // (DisplaySoloist expected frame rate: the game paces itself, no vi vsync)
+    ohos_perf_tick((int)(display + 0.5f), power_tier_idle());
+    if (display > 120) display = 120;    // (the panel's max; a 240-fps ini must not overflow the soloist hint)
+    ohos_rate_hint_set(display);         // (DisplaySoloist expected frame rate: the game paces itself, no vi vsync)
 #endif
 }
 

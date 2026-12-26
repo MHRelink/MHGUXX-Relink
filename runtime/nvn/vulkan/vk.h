@@ -70,6 +70,11 @@ typedef struct {
     volatile uint32_t msaa;    // samples for the 3D scene's passes (settings MSAA, as far as the GPU allows): 1 = off
     uint32_t msaa_counts;      // the sample counts MSAA can use (bits 2, 4, 8)
     bool fsr_fp16, fsr_storage_wo_format;  // FSR (fsr.c): shaderFloat16 / shaderStorageImageWriteWithoutFormat enabled
+    // XEngine Adaptive VRS (ohos_xengine_vrs.c): VK_KHR_fragment_shading_rate enabled with the
+    // attachmentFragmentShadingRate feature; rate_texel is the attachment's texel size (rate image is
+    // width / rate_texel.width x height / rate_texel.height, R8_UINT).
+    bool fsr_rate_att;
+    VkExtent2D fsr_rate_texel;
     // window
     VkSurfaceKHR surface;
     VkSwapchainKHR swapchain;

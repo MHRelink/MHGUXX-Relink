@@ -27,8 +27,9 @@ static uint64_t pad_now_ms(void) {
     return (uint64_t)ts.tv_sec * 1000ull + (uint64_t)(ts.tv_nsec / 1000000);
 }
 
-static void core_pad_report(int active) { (void)active; }  // (no launcher callback on this port yet)
 #define PAD_IDLE_MS 8000
+
+static void core_pad_report(int active) { (void)active; }  // (no launcher callback on this port yet)
 
 static void *pad_watchdog(void *arg) {
     (void)arg;
@@ -51,6 +52,10 @@ static void note_pad_input(void) {
     pthread_t t;
     if (pthread_create(&t, NULL, pad_watchdog, NULL) == 0) pthread_detach(t);
 }
+
+/* True while the pad has been used within the last PAD_IDLE_MS: the touch overlay hides while it is
+   (overlay.cpp touch_hud_draw), so the two input paths never fight over the same virtual gamepad. */
+int core_pad_active(void) { return g_pad_active; }
 
 /* Kept for the launcher's diagnostics page: milliseconds since the last controller event, -1 if none. */
 long core_pad_idle_ms(void) {
@@ -137,7 +142,7 @@ static void on_axis(const struct GamePad_AxisEvent *e) {
             if (axabs(rz)  > v) v = axabs(rz);
             if (axabs(x)   > v) v = axabs(x);
             if (axabs(y)   > v) v = axabs(y);
-            core_gamepad(2, src == LEFT_TRIGGER ? 4 : 5, (int)(axis_unit(v) * 32767));
+core_gamepad(2, src == LEFT_TRIGGER ? 4 : 5, (int)(axis_unit(v) * 32767));
             break;
         }
         default: break;

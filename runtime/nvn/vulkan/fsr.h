@@ -72,3 +72,9 @@ FsrCapProg *vk_fsr_capprog_new(const char *vs_glsl);  // exec.c compile_program 
 bool vk_fsr_capture(const FsrCapture *c, FsrCapProg *cp, VkPipeline *pipe, int32_t *base);
 VkDescriptorBufferInfo vk_fsr_cap_buffer(void);      // the positions buffer (FSR_CAP_OUT_BINDING)
 void vk_run_job(void (*fn)(void *), void *arg);      // (exec.c: on the shader build threads)
+
+// framegen.c's per-frame inputs (MHGU_OHOS): the live scene depth's image (the view is the caller's own,
+// not this shared cache's) and the current camera's view*proj / its inverse (column-major floats,
+// FG_Mat4x4's order). False: no depth or no camera capture this frame.
+bool vk_fsr_framegen_depth(void **image, uint32_t *w, uint32_t *h, int *fmt);
+bool vk_fsr_framegen_camera(float *vp, float *ivp);
