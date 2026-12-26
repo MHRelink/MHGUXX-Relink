@@ -176,6 +176,23 @@ static void clear_mouse() {
     ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
     idle();
 }
+static void drag_mod(ImRect from, ImVec2 to, bool cancel = false) {
+    auto &io = ImGui::GetIO();
+    float x = from.Min.x + from.GetHeight() * .4f;
+    assert(settings_panel_mod_grip(x, from.GetCenter().y));
+    assert(!settings_panel_mod_grip(from.GetCenter().x, from.GetCenter().y));  // finger scroll
+    io.AddMousePosEvent(x, from.GetCenter().y);
+    idle();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    idle();
+    io.AddMousePosEvent(to.x, to.y);
+    idle();
+    if (cancel)
+        press(ImGuiKey_Escape);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    idle(4);
+    clear_mouse();
+}
 // The focused row's screen rect (the panel sets NavRectRel for it while it is selected)
 static ImRect focused_row_rect(const char *name) {
     selected(name);
@@ -234,6 +251,7 @@ static void confirm() { press(ImGuiKey_GamepadFaceDown); }
 // without Lua/game objects (the real runtime is covered by test-runtime-mod and the game smoke test).
 static int rm_bool_cur = 1, rm_bool_saved = 1, rm_choice_cur = 0, rm_choice_saved = 0;
 static int rm_dirty_flag, rm_saves, rm_resets, rm_discards, rm_toggles, rm_runs;
+static bool rm_reverse;
 static double rm_float_cur = 1.5;
 static char rm_text_cur[64] = "Abc";
 static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
@@ -242,6 +260,18 @@ static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
         memset(&h, 0, sizeof h);
         snprintf(h.id, sizeof h.id, "rm.manage.header");
         snprintf(h.title, sizeof h.title, "Runtime Test Mods");
+        h.kind = RM_UI_HEADER, h.header = 1;
+        emit(ctx, &h);
+        for (int i = 0; i < 2; ++i) {
+            memset(&h, 0, sizeof h);
+            snprintf(h.id, sizeof h.id, "rm.manage:priority:%d", i ^ rm_reverse);
+            snprintf(h.title, sizeof h.title, "Mod %d", i ^ rm_reverse);
+            h.kind = RM_UI_ORDER, h.enabled = 1;
+            emit(ctx, &h);
+        }
+        memset(&h, 0, sizeof h);
+        snprintf(h.id, sizeof h.id, "rm.manage.section.mods");
+        snprintf(h.title, sizeof h.title, "Installed mods");
         h.kind = RM_UI_HEADER, h.header = 1;
         emit(ctx, &h);
         memset(&h, 0, sizeof h);
@@ -296,6 +326,12 @@ static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
     emit(ctx, &r);
 }
 static void rm_fake_adjust(const char *id, int delta) {
+    if (!strcmp(id, "rm.manage:priority:0")) {
+        assert(delta == (rm_reverse ? -1 : 1));
+        rm_reverse = !rm_reverse;
+        rm_dirty_flag = 1;
+        return;
+    }
     if (!strcmp(id, "rm.test.flag")) rm_bool_cur = delta > 0 ? 1 : 0;
     else if (!strcmp(id, "rm.test.mode")) rm_choice_cur = ((rm_choice_cur + delta) % 2 + 2) % 2;
     rm_dirty_flag = rm_bool_cur != rm_bool_saved || rm_choice_cur != rm_choice_saved;
@@ -657,6 +693,38 @@ int main() {
     // The Mods tab: the conflict scan runs on another thread; Aaa and Bbb both replace a.bin
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     idle();
+    {
+        ImRect a = focused_row_rect("mod.Aaa");
+        down(2);
+        ImRect c = focused_row_rect("mod.Ccc");
+        ImVec2 after_c(c.GetCenter().x, c.Max.y - 3);
+        drag_mod(a, after_c, true);
+        drag_mod(a, ImVec2(a.Min.x - 10, c.GetCenter().y));
+        assert(opened && !settings_panel_dirty());
+        drag_mod(a, after_c);
+        assert(settings_panel_dirty());
+        ImRect moved = focused_row_rect("mod.Aaa");
+        assert(moved.Min.y > a.Max.y);
+        press(ImGuiKey_GamepadFaceUp);
+        ModEntry list[MODS_MAX];
+        assert(mods_installed(list, MODS_MAX) == 4);
+        assert(!strcmp(list[0].name, "Bbb") && !strcmp(list[1].name, "Ccc") && !strcmp(list[2].name, "Aaa"));
+        assert(!list[3].on && !settings_panel_dirty());
+        press(ImGuiKey_Home);
+        ImRect first = focused_row_rect("mod.Bbb");
+        down(2);
+        drag_mod(focused_row_rect("mod.Aaa"), ImVec2(first.GetCenter().x, first.Min.y + 3));
+        selected("mod.Aaa");
+        press(ImGuiKey_GamepadFaceUp);
+        press(ImGuiKey_Home);
+        a = focused_row_rect("mod.Aaa");
+        click_at(a.GetCenter().x, a.GetCenter().y);
+        selected("choice.0");
+        assert(!settings_panel_mod_grip(a.Min.x + 5, a.GetCenter().y));
+        back();
+        clear_mouse();
+        selected("mod.Aaa");
+    }
     down(4);  // (Aaa, Bbb, Ccc, then _Ddd that is off)
     selected("mods.conflicts");  // one row for them all
     down();
@@ -1532,15 +1600,26 @@ int main() {
         idle();
         assert(rm_choice_cur == 1);
         assert(settings_panel_dirty());
+        io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
+        idle(5);
         down();  // the "Runtime Mods" entry row (appended after the fake settings rows)
         selected("rm.manage");
         confirm();
-        selected("rm.manage.back");  // management subview: header + toggle action + Back
-        press(ImGuiKey_GamepadDpadUp);
-        selected("rm.manage.toggle.test");
+        ImRect first = focused_row_rect("rm.manage:priority:0");
+        down();
+        ImRect second = focused_row_rect("rm.manage:priority:1");
+        drag_mod(first, ImVec2(second.GetCenter().x, second.Max.y - 3));
+        selected("rm.manage:priority:0");
+        assert(rm_reverse && !rm_toggles && settings_panel_dirty());
+        down();
+        selected("rm.manage:save");
+        confirm();
+        assert(rm_saves == 1 && !settings_panel_dirty());
+        down_to("rm.manage.toggle.test");
         confirm();
         assert(rm_toggles == 1);
         back();
+        io.ConfigFlags &= ~ImGuiConfigFlags_IsTouchScreen;
         idle();
         selected("rm.manage");
         down();
@@ -1560,7 +1639,7 @@ int main() {
         assert(rm_runs == 1);
         press(ImGuiKey_GamepadFaceUp);  // Y saves from the tab
         idle();
-        assert(rm_saves == 1 && !settings_panel_dirty());
+        assert(rm_saves == 2 && !settings_panel_dirty());
         assert(rm_bool_cur == 0 && rm_choice_cur == 1);
         press(ImGuiKey_End);
         selected("reset");

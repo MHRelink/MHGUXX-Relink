@@ -4177,6 +4177,71 @@ static void test_p4_ui_assets(void) {
     stop();
 }
 
+static int enabled_is(const char *path, const char *expected) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    char text[512];
+    size_t n = fread(text, 1, sizeof text, f);
+    fclose(f);
+    return n == strlen(expected) && !memcmp(text, expected, n);
+}
+
+// Reuse the drop-in fixture below: b-user requires z-lib, wrong-game must stay off, a-new is unlisted.
+static void test_manage_order(const char *path, Rows *rows) {
+    printf("\n== Runtime Mods: startup order / Save / Discard / immediate toggles ==\n");
+    const char *initial = "# priority\nz-lib  # library\n; note\n# off: wrong-game ; incompatible\nb-user\n";
+    put("enabled.txt", initial);
+    runtime_mods_init("test-version");
+    rows->n = 0;
+    rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, rows);
+    const RmUiRow *z = row_find(rows, "rm.manage:priority:z-lib");
+    CHECK(z && z->kind == RM_UI_ORDER && z->enabled && z->cold && !strcmp(z->title, "1. z-lib"));
+    CHECK(row_value_is(z, "On") && row_value_is(row_find(rows, "rm.manage:priority:wrong-game"), "Off"));
+    rm_ui_adjust("rm.manage:priority:z-lib", -1);
+    rm_ui_adjust("rm.manage:priority:unknown", 2);
+    CHECK(!rm_ui_dirty());
+    rm_ui_adjust("rm.manage:priority:z-lib", 3);
+    CHECK(rm_ui_dirty() && enabled_is(path, initial));
+    rm_ui_discard();
+    CHECK(!rm_ui_dirty() && enabled_is(path, initial));
+    rows->n = 0;
+    rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, rows);
+    z = row_find(rows, "rm.manage:priority:z-lib");
+    CHECK(z && !strcmp(z->title, "1. z-lib") && !row_find(rows, "rm.manage.pending"));
+
+    rm_ui_adjust("rm.manage:priority:z-lib", 3);
+    rm_ui_adjust("rm.manage:priority:a-new", -2);
+    rm_ui_activate("rm.manage.toggle.a-new");
+    const char *toggled = "# priority\nz-lib  # library\n; note\n# off: wrong-game ; incompatible\nb-user\n# off: a-new\n";
+    CHECK(rm_ui_dirty() && enabled_is(path, toggled));  // the immediate toggle did not save the draft
+    put_bytes("enabled.txt", (const unsigned char *)"z-lib\0", 6);
+    CHECK(rm_ui_save() != 0 && rm_ui_dirty() && strstr(rm_ui_last_error(), "enabled.txt"));
+    put("enabled.txt", toggled);
+    CHECK(rm_ui_save() == 0 && !rm_ui_dirty());
+    CHECK(enabled_is(path, "# priority\n# off: a-new\n; note\n# off: wrong-game ; incompatible\nb-user\nz-lib  # library\n"));
+    rm_ui_activate("rm.manage.toggle.a-new");
+    rm_ui_adjust("rm.manage:priority:z-lib", -3);
+    rm_ui_discard();  // restore the newly saved order, not the boot order
+    rows->n = 0;
+    rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, rows);
+    z = row_find(rows, "rm.manage:priority:z-lib");
+    const RmUiRow *first = row_find(rows, "rm.manage.order.0");
+    CHECK(z && !strcmp(z->title, "4. z-lib") && row_find(rows, "rm.manage.pending"));
+    CHECK(first && first->header && !strcmp(first->help, "z-lib"));  // actual order is unchanged
+    CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "z-lib"));
+    stop();
+
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 3 && !runtime_mods_failed_count());
+    CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "a-new"));
+    CHECK(runtime_mods_loaded_id(1) && !strcmp(runtime_mods_loaded_id(1), "z-lib"));  // dependency still wins
+    CHECK(runtime_mods_loaded_id(2) && !strcmp(runtime_mods_loaded_id(2), "b-user"));
+    rows->n = 0;
+    rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, rows);
+    CHECK(!rm_ui_dirty() && !row_find(rows, "rm.manage.pending"));
+    stop();
+}
+
 static void test_android_drop_in(void) {
     printf("\n== drop-in folders / opt-outs / RomFS (auto-load on all platforms) ==\n");
     size_t base = strlen(g_mods);
@@ -4257,6 +4322,7 @@ static void test_android_drop_in(void) {
     runtime_mods_init("test-version");
     CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 1);
     stop();
+    test_manage_order(path, &rows);
     put_bytes("enabled.txt", (const unsigned char *)"z-lib\0", 6);
     runtime_mods_scan(1);
     runtime_mods_init("test-version");

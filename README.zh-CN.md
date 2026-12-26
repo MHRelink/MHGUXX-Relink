@@ -326,7 +326,7 @@ RoomPassword =       ; optional: a password for the room
 - romfs 模组（替换或新增游戏数据的文件）会在模组文件夹中查找，包括 `atmosphere\contents\0100770008DD8000\romfs` 这种结构。
 - 当多个模组带有同一个游戏档案（例如 `resident_eng.arc`）时，只应用每个模组相对于游戏原版改动过的条目，因此修改其中不同文件的模组可以共存。如果两个模组修改了同一个条目，加载顺序靠后的那个生效，日志中会注明（“changes ..., which an earlier mod changed too”）。模组按字母顺序加载。如需自定义顺序，请创建 `mods\load_order.txt`，每行写一个模组文件夹名：此时只加载列出的模组，并按该顺序加载。合并后的档案保存在 `cache\arcmerge\` 中。
 - 支持不完整的 `.arc` 文件（因此只含一个待替换条目的 `.arc` 文件也能用）。条目按内部名称和类型与游戏中的条目匹配，档案版本必须与游戏一致（17）。如果档案中不含任何游戏原有条目，则仍会整个替换原档案。
-- 设置菜单的 **模组** 标签页可以免去手动编辑文件：它会列出模组文件夹，可逐个启用或停用、上移或下移，并在按下「保存」时写入 `mods\load_order.txt`（重启后生效；之后新增的模组也会加载，排在列出的模组之后，直到你停用它们；停用的模组会保留它在顺序中的位置）。它还会比较各个模组，列出修改了相同游戏文件的模组（以及两者中实际使用的是哪个），并可应用建议的顺序，把修改文件最多的模组排在最前面。
+- 设置菜单的 **模组** 标签页可以免去手动编辑文件：它会列出模组文件夹，可逐个启用、停用或拖动排序，也可选「上移」「下移」。触屏上拖动行左侧的圆点可排序，在其他位置滑动可滚动列表。按下「保存」后，顺序写入 `mods\load_order.txt`（重启后生效；之后新增的模组也会加载，排在列出的模组之后，直到你停用它们；停用的模组会保留它在顺序中的位置）。它还会比较各个模组，列出修改了相同游戏文件的模组（以及两者中实际使用的是哪个），并可应用建议的顺序，把修改文件最多的模组排在最前面。
 - 会应用 exefs 补丁（`.pchtxt`、`.ips` / IPS32），对数据和代码都有效。游戏代码是预编译的，所以被补丁修改的函数会改为在解释器中运行（稍慢一些，且仅限该函数）。模组自带的代码模块（`exefs\subsdk1` 等，如 [MH4U Port](https://github.com/Scrimas/MH4U-port-to-MHGU) 中那样）也会被加载并在解释器中运行。日志中会写明打了哪些补丁、加载了什么（`[mods]` 行）。
 - 会加载 Forge 插件（`romfs\nativeNX\plugins\` 中的 `.nro`）。Forge 自己的加载器（Forge 及带 Forge 插件的模组所附带的 `exefs\subsdk9`）不需要，会被跳过：本移植版会自己运行这些插件。包含各插件设置的 Forge 菜单可用 Insert 打开，或用在「控制」→「按键绑定」中设为 **Forge 菜单** 的键（`[Controls] ForgeMenuKey`；关闭 Num Lock 时，小键盘 0 视为 Insert；模组附带的 Forge 自己的 `config.ini` 仍可设置 `[log] level`），只用手柄时，则通过设置菜单「模组」标签页底部的 **打开 Forge 菜单** 打开；在其中可以使用鼠标、键盘或手柄操作。使用手柄时，按游戏菜单中的取消键（当 Forge 窗口中已没有可取消的内容时）或 Start + Back 可关闭它。它打开期间，游戏不会接收手柄输入。窗口位置保存在 `forge_imgui.ini` 中。
 - 致模组作者：除了 Forge 的 API 之外，本移植版还向模组提供鼠标功能：`forge_input_getMouse`（1280x720 画面上的指针位置和按键），`forge_input_getMouseMove`（移动量，狩猎视角占用鼠标时同样可用）和 `forge_input_setMouseFree`（模组自己的菜单打开时不捕获鼠标）；以及按键绑定功能：`forge_input_setKeybind`（暂时为某个 `[Keybinds]` 行指定其他按键，而不改变玩家的设置），`forge_input_getKeybind`，`forge_input_getModKeybind`（模组为某行设置的按键，如果有的话）和 `forge_input_getKeyPressed`（刚按下的按键名称，供模组自己的按键绑定菜单使用）。设置菜单会显示哪些行被模组设置了。参见 `runtime/forge.c`。
@@ -363,7 +363,8 @@ RoomPassword =       ; optional: a password for the room
 
 兼容服务需要内容插件提供规则或回调，不能只靠 JSON 启用。混用时，仅在该角色的新版扩展档不存在时读取旧档；后续只写新版，不合并、不回写旧档。资源文件由模组作者提供。
 
-Lua 作者也可用 [SDK](sdk/runtime-mod/README.md) 的 `mhgu.*` 声明内容。F1 → 模组 → 运行时模组可查看依赖、加载顺序、设置与冲突；`rmod_list.py` 可离线检查。项目不附带 Eden Browser、Anime Toon 等外部模组。
+Lua 作者也可用 [SDK](sdk/runtime-mod/README.md) 的 `mhgu.*` 声明内容。F1 → 模组 → 运行时模组可查看依赖、加载顺序、设置与冲突。
+在「重启后加载顺序」中拖动模组或选择「上移」「下移」，按「保存」将顺序写入 `runtime_mods/enabled.txt`。重启时仍会遵守依赖和模组清单中的排序规则。「当前加载顺序」显示本次启动的实际结果。`rmod_list.py` 可离线检查。项目不附带 Eden Browser、Anime Toon 等外部模组。
 
 **开始试用**：[三端示例](sdk/runtime-mod/examples/README.md#原生内容示例三选一)演示 Cross Grip、Twin Arc 和 Anchor Cut，使用相同 ID，**只启用其中一个**。启动后查找 `[rm] register_content <id>: registered (rc=0)`。字段与混用规则见 [API §5.3.8](docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm)。
 

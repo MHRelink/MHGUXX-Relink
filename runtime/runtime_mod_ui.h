@@ -22,6 +22,7 @@ enum {
     RM_UI_HEADER = 5,
     RM_UI_TEXT = 6,
     RM_UI_FLOAT = 7,
+    RM_UI_ORDER = 8,  // adjust by a signed row offset; applies on restart
 };
 
 typedef struct RmUiRow {

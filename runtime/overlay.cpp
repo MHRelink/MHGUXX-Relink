@@ -265,9 +265,9 @@ void overlay_menu_chord(void) {
 // finger is buffered here so a tap becomes a click (one down + up at its place, so a scroll drag never presses a
 // row), and a drag scrolls the list (settings_panel_touch_scroll; the panel applies it to its own window). The layout
 // editor and Forge's menu take the touch mouse events straight (their controls drag with a finger).
-static bool touch_menu_down, touch_menu_dragged;
+static bool touch_menu_down, touch_menu_dragged, touch_menu_grip;
 static float touch_menu_x, touch_menu_y, touch_menu_last_y;
-static void touch_menu_reset(void) { touch_menu_down = touch_menu_dragged = false; }
+static void touch_menu_reset(void) { touch_menu_down = touch_menu_dragged = touch_menu_grip = false; }
 
 bool overlay_event(const SDL_Event *e) {
     if (!g_enabled) return false;
@@ -291,8 +291,13 @@ bool overlay_event(const SDL_Event *e) {
                              ((e->type == SDL_EVENT_MOUSE_BUTTON_DOWN || e->type == SDL_EVENT_MOUSE_BUTTON_UP) &&
                               e->button.which == SDL_TOUCH_MOUSEID);
     const bool touch_menu = g_settings_open && !g_forge_open && !g_forge_over && !touch_edit_active();
-    if (!touch_menu) touch_menu_reset();
-    if (touch_mouse && touch_menu) {
+    if (!touch_menu || e->type == SDL_EVENT_WINDOW_FOCUS_LOST) touch_menu_reset();
+    // Route the entire gesture like a mouse drag only when it starts on a mod's grip.
+    if (touch_mouse && touch_menu && e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button == SDL_BUTTON_LEFT)
+        touch_menu_grip = settings_panel_mod_grip(e->button.x * density, e->button.y * density);
+    if (touch_mouse && touch_menu && touch_menu_grip) {
+        if (e->type == SDL_EVENT_MOUSE_BUTTON_UP) touch_menu_reset();
+    } else if (touch_mouse && touch_menu) {
         if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button == SDL_BUTTON_LEFT) {
             touch_menu_down = true, touch_menu_dragged = false;
             touch_menu_x = e->button.x * density, touch_menu_y = touch_menu_last_y = e->button.y * density;

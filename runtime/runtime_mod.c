@@ -237,6 +237,7 @@ struct RmHost {
     RmUiPanel **panels; int npanels, cap_panels;
     RmEvent **events; int nevents, cap_events;
     RmKnown **known; int nknown, cap_known;
+    struct { int draft, saved; } *ui_order;  // positions for next startup, indexing the immutable discovery order
     int auto_enable;
     struct RmManifest *plans; int nplans;
     RmPatch **patches; int npatches, cap_patches;
@@ -516,6 +517,9 @@ static const char *hook_name(uint32_t addr) {
 
 // ----------------------------------------------------------------------------- settings / config / F1 rows
 
+// A colon in the mod-ID position cannot collide with a mod's "rm.<mod>.<setting>" row.
+#define RM_ORDER_PREFIX "rm.manage:priority:"
+
 static int find_setting_idx(const char *row_id) {
     for (int i = 0; i < H->nsettings; i++) {
         RmSetting *s = H->settings[i];
@@ -615,7 +619,7 @@ static int save_mod_config(RmMod *mod) {
     return 0;
 }
 
-static int settings_dirty(void) {
+static int config_dirty(void) {
     for (int i = 0; i < H->nsettings; i++) {
         RmSetting *s = H->settings[i];
         if (!s->active || s->spec.kind == RM_SET_ACTION) continue;
@@ -628,12 +632,30 @@ static int settings_dirty(void) {
     return 0;
 }
 
+static int order_dirty(void) {
+    if (H->ui_order)
+        for (int i = 0; i < H->nknown; i++)
+            if (H->ui_order[i].draft != H->ui_order[i].saved) return 1;
+    return 0;
+}
+
+static int settings_dirty(void) { return order_dirty() || config_dirty(); }
+
+static int write_enabled(RmKnown *toggle);
+
 static int settings_save(void) {
-    for (int i = 0; i < H->nmods; i++) {
-        RmMod *m = H->mods[i];
-        if (!m->active) continue;
-        if (save_mod_config(m) != 0) return -1;
-        snapshot_mod_settings(m);
+    // Saving only the startup order should never rewrite individual mods' config.ini files.
+    if (config_dirty()) {
+        for (int i = 0; i < H->nmods; i++) {
+            RmMod *m = H->mods[i];
+            if (!m->active) continue;
+            if (save_mod_config(m) != 0) return -1;
+            snapshot_mod_settings(m);
+        }
+    }
+    if (order_dirty()) {
+        if (write_enabled(NULL) != 0) return -1;
+        for (int i = 0; i < H->nknown; i++) H->ui_order[i].saved = H->ui_order[i].draft;
     }
     runtime_mods_events_emit("host.settings_save", 0);
     return 0;
@@ -653,6 +675,8 @@ static int settings_reset_page(int page) {
 }
 
 static void settings_discard(void) {
+    if (H->ui_order)
+        for (int i = 0; i < H->nknown; i++) H->ui_order[i].draft = H->ui_order[i].saved;
     for (int i = 0; i < H->nsettings; i++) {
         RmSetting *s = H->settings[i];
         if (!s->active || s->spec.kind == RM_SET_ACTION) continue;
@@ -668,7 +692,25 @@ static int settings_find_row(const char *row_id) { return find_setting_idx(row_i
 
 static void rm_manage_toggle(const char *id);
 
+static void adjust_order(const char *id, int delta) {
+    if (!H->ui_order || !delta) return;
+    for (int from = 0; from < H->nknown; from++) {
+        int index = H->ui_order[from].draft;
+        if (strcmp(H->known[index]->id, id)) continue;
+        int last = H->nknown - 1;
+        int to = delta < -from ? 0 : delta > last - from ? last : from + delta;
+        int step = delta < 0 ? -1 : 1;
+        for (int i = from; i != to; i += step) H->ui_order[i].draft = H->ui_order[i + step].draft;
+        H->ui_order[to].draft = index;
+        return;
+    }
+}
+
 static void settings_adjust(const char *row_id, int delta) {
+    if (!strncmp(row_id, RM_ORDER_PREFIX, sizeof RM_ORDER_PREFIX - 1)) {
+        adjust_order(row_id + sizeof RM_ORDER_PREFIX - 1, delta);
+        return;
+    }
     int i = settings_find_row(row_id);
     if (i < 0) return;
     RmSetting *s = H->settings[i];
@@ -755,10 +797,15 @@ static void settings_set_choice(const char *row_id, int index) {
     if (s->spec.kind == RM_SET_CHOICE) choice_set(s, index);
 }
 
-static RmKnown *known_find(const char *id) {
+static int known_index(const char *id) {
     for (int i = 0; i < H->nknown; i++)
-        if (!strcmp(H->known[i]->id, id)) return H->known[i];
-    return NULL;
+        if (!strcmp(H->known[i]->id, id)) return i;
+    return -1;
+}
+
+static RmKnown *known_find(const char *id) {
+    int i = known_index(id);
+    return i < 0 ? NULL : H->known[i];
 }
 
 // Defined below with the manifest/range code; the management panel reports dependency status before that point.
@@ -766,7 +813,7 @@ static int range_satisfies(const char *version, const char *range, char *err, si
 
 static int known_any_pending(void) {
     for (int i = 0; i < H->nknown; i++)
-        if (H->known[i]->enabled != H->known[i]->boot_enabled) return 1;
+        if (H->known[i]->enabled != H->known[i]->boot_enabled || (H->ui_order && H->ui_order[i].saved != i)) return 1;
     return 0;
 }
 
@@ -794,47 +841,81 @@ static char *enabled_entry(char *line, char id[64], int *off) {
     return s;
 }
 
-static void rm_manage_toggle(const char *id) {
-    RmKnown *k = known_find(id);
-    if (!k) return;
-    int enabling = !k->enabled;
+// Toggles take effect on disk immediately, using the saved order. Only Save commits the order draft.
+static int write_enabled(RmKnown *toggle) {
     char path[PATH_MAX], tmp[PATH_MAX];
     snprintf(path, sizeof path, "%s/enabled.txt", H->dir);
     snprintf(tmp, sizeof tmp, "%s/enabled.txt.tmp", H->dir);
     char *buf = read_enabled(path);
-    if (!buf) { set_error("cannot read %s", path); return; }
-    FILE *f = fopen(tmp, "wbx");
-    if (!f && errno == EEXIST && remove(tmp) == 0) f = fopen(tmp, "wbx");
-    if (!f) { free(buf); set_error("cannot write %s", path); return; }
-    int present = 0;
-    const char *prefix = enabling ? "" : "# off: ";
+    if (!buf) { set_error("cannot read %s", path); return -1; }
+    char *lines = strdup(buf);
+    struct { const char *text; int off, seen; } *entries = calloc((size_t)H->nknown, sizeof *entries);
+    int result = -1;
+    if (!lines || !entries) { set_error("out of memory"); goto done; }
+    // Keep inline comments attached to IDs. As in discovery, an explicit opt-out wins over duplicates.
     for (char *save = NULL, *line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
         char name[64]; int off;
         char *entry = enabled_entry(line, name, &off);
-        if (!strcmp(name, id)) {
-            if (!present) fprintf(f, "%s%s\n", prefix, entry);
-            present = 1;
-        } else if (!*name || known_find(name)) {
-            fprintf(f, "%s\n", line);
-        }
-        // else: a stale entry for a deleted mod; drop it when the list is next rewritten (it was already ignored)
+        int i = known_index(name);
+        if (i < 0) continue;
+        if (!entries[i].text) entries[i].text = entry;
+        if (off) entries[i].off = 1;
     }
-    free(buf);
-    if (!present && (enabling || H->auto_enable)) fprintf(f, "%s%s\n", prefix, id);
+    for (int i = 0; i < H->nknown; i++) {
+        RmKnown *k = H->known[i];
+        if (!entries[i].text) {
+            entries[i].text = k->id;
+            entries[i].off = !k->enabled;
+        }
+        if (k == toggle) entries[i].off = k->enabled;
+    }
+    FILE *f = fopen(tmp, "wbx");
+    if (!f && errno == EEXIST && remove(tmp) == 0) f = fopen(tmp, "wbx");
+    if (!f) { set_error("cannot write %s", path); goto done; }
+    // Replace occupied slots in place, retaining standalone comments and dropping stale IDs.
+    // Include unlisted folders too, so toggling a drop-in never moves it ahead of its peers.
+    char *save = NULL, *line = strtok_r(lines, "\r\n", &save);
+    for (int pos = 0; line || pos < H->nknown;) {
+        if (line) {
+            char name[64]; int off;
+            char *current = line;
+            line = strtok_r(NULL, "\r\n", &save);
+            enabled_entry(current, name, &off);
+            if (!*name) { fprintf(f, "%s\n", current); continue; }
+            int i = known_index(name);
+            if (i < 0 || entries[i].seen) continue;
+            entries[i].seen = 1;
+        }
+        int idx = pos;
+        if (H->ui_order) idx = toggle ? H->ui_order[pos].saved : H->ui_order[pos].draft;
+        fprintf(f, "%s%s\n", entries[idx].off ? "# off: " : "", entries[idx].text);
+        pos++;
+    }
     long size = ftell(f);
     int ok = !ferror(f) && size >= 0 && size <= RM_MAX_FILE;
     if (fclose(f) != 0 || !ok) {
         remove(tmp);
         set_error("cannot write %s", path);
-        return;
+        goto done;
     }
     if (rm_replace_file(tmp, path) != 0) {
         remove(tmp);
         set_error("cannot replace %s", path);
-        return;
+        goto done;
     }
-    k->enabled = enabling;
-    LOG("[rm] %s %s (restart required)\n", enabling ? "enabled" : "disabled", id);
+    for (int i = 0; i < H->nknown; i++) H->known[i]->enabled = !entries[i].off;
+    result = 0;
+done:
+    free(entries);
+    free(lines);
+    free(buf);
+    return result;
+}
+
+static void rm_manage_toggle(const char *id) {
+    RmKnown *k = known_find(id);
+    if (k && write_enabled(k) == 0)
+        LOG("[rm] %s %s (restart required)\n", k->enabled ? "enabled" : "disabled", id);
 }
 
 static void emit_manage_row(RmUiEmit emit, void *ctx, const char *id, const char *title, const char *help, int action) {
@@ -937,6 +1018,21 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
     emit_manage_row(emit, ctx, "rm.manage.header", settings_text(language, "Runtime Mods"), help, 0);
     if (known_any_pending()) emit_manage_row(emit, ctx, "rm.manage.pending", settings_text(language, "* Restart required"), "", 0);
 
+    if (H->ui_order) {
+        emit_manage_row(emit, ctx, "rm.manage.section.priority", settings_text(language, "Load order on restart"), "", 0);
+        for (int i = 0; i < H->nknown; i++) {
+            RmKnown *k = H->known[H->ui_order[i].draft];
+            RmUiRow row = {0};
+            snprintf(row.id, sizeof row.id, RM_ORDER_PREFIX "%s", k->id);
+            snprintf(row.title, sizeof row.title, "%d. %s", i + 1, k->name);
+            snprintf(row.value, sizeof row.value, "%s", settings_text(language, k->enabled ? "On" : "Off"));
+            snprintf(row.help, sizeof row.help, "%s", k->id);
+            row.kind = RM_UI_ORDER;
+            row.enabled = row.cold = 1;
+            emit(ctx, &row);
+        }
+    }
+
     emit_manage_row(emit, ctx, "rm.manage.section.mods", settings_text(language, "Installed mods"), "", 0);
     for (int i = 0; i < H->nknown; i++) {
         RmKnown *k = H->known[i];
@@ -989,7 +1085,7 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
         emit_manage_row(emit, ctx, id, title, settings_text(language, "* Restart required"), 1);
     }
 
-    emit_manage_row(emit, ctx, "rm.manage.section.order", settings_text(language, "Load order"), "", 0);
+    emit_manage_row(emit, ctx, "rm.manage.section.order", settings_text(language, "Current load order"), "", 0);
     if (H->nmods == 0) {
         emit_manage_row(emit, ctx, "rm.manage.order.none", "-", "", 0);
     } else {
@@ -5599,6 +5695,11 @@ void runtime_mods_init(const char *port_version) {
     snprintf(H->port_version, sizeof H->port_version, "%s", port_version ? port_version : "");
     rm_gameplay_init();  // L1 registers the MHGU named points through rm_host_point_register
     init_native_api();
+    if (H->nknown > 1) {
+        H->ui_order = calloc((size_t)H->nknown, sizeof *H->ui_order);
+        if (!H->ui_order) set_error("out of memory");
+        else for (int i = 0; i < H->nknown; i++) H->ui_order[i].draft = H->ui_order[i].saved = i;
+    }
     rm_ui_bind(&g_ui_ops);
     H->initialized = 1;
     H->active = 1;
@@ -5655,6 +5756,7 @@ void runtime_mods_shutdown(void) {
     free(H->panels); H->panels = NULL; H->npanels = H->cap_panels = 0;
     for (int i = 0; i < H->nevents; i++) free(H->events[i]);
     free(H->events); H->events = NULL; H->nevents = H->cap_events = 0;
+    free(H->ui_order); H->ui_order = NULL;
     for (int i = 0; i < H->nknown; i++) free(H->known[i]);
     free(H->known); H->known = NULL; H->nknown = H->cap_known = 0;
     for (int i = 0; i < H->npatches; i++) free(H->patches[i]);

@@ -36,6 +36,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <strings.h>
 #include <thread>
@@ -94,7 +95,7 @@ struct Row {
     bool header = false, current = false;  // a section title (not selectable); a chosen option or combo button
     bool menu = false;                     // Confirm opens a dropdown of its choices
     int pair = 0;  // one of two buttons side by side on one line (button_pair): 1 the left one, 2 the right one
-    std::function<void(int)> adjust;
+    std::function<void(int)> adjust, move;  // move: relative displacement in a contiguous mod list
     std::function<void()> activate;
 };
 struct Target {
@@ -153,6 +154,7 @@ struct State {
     ImVec2 custom_size = {}, drag_mouse = {}, drag_from = {};
     int dragging = 0;  // 1 moving, 2 sizing
     bool dragged = false;  // (the press moved the menu: the tab under it is not chosen when it lets go)
+    std::string dragged_mod;  // stable row id until drop, even when the list scrolls
     float header_bottom = 0;  // (the top part that moves the menu, from the window's top: last frame's)
     bool position_override = false;
     int capture_bind = -1;     // the keybind (BIND_*) a key is being chosen for; -1: the chat key, -2 the pause key
@@ -171,6 +173,13 @@ std::atomic<bool> request_exit, request_back, is_dirty, is_confirming, is_captur
     capture_pointing, capture_pad, capture_controller;
 // Touch mode's finger drags (settings_panel_touch_scroll, the overlay's touch input thread): pixels to scroll the list
 std::atomic<float> touch_scroll_delta{0};
+// The event thread only needs the visible strip of grips to tell a reorder from a scroll.
+std::mutex mod_grip_lock;
+ImRect mod_grips;
+void publish_mod_grips(ImRect area) {
+    std::lock_guard<std::mutex> lock(mod_grip_lock);
+    mod_grips = area;
+}
 // The controller pressed while one is being chosen (View::PadPick; set on the host event thread)
 SDL_SpinLock picked_lock;
 char picked_value[sizeof Config::controller];
@@ -729,6 +738,11 @@ void screens_tick(bool open) {
 bool screens_asking() { return false; }
 #endif
 void ask_back(bool *open) {
+    if (!s.dragged_mod.empty()) {
+        s.dragged_mod.clear();
+        ImGui::ClearActiveID();
+        return;
+    }
 #ifdef MHGU_DUAL_SCREEN
     if (s.view == View::KeepScreens) {  // (Back is Revert)
         screens_revert();
@@ -2659,21 +2673,26 @@ void mods_rows(std::vector<Row> &r) {
             }
         };
         row.adjust = [set_on](int d) { set_on(d > 0); };
+        if (mods.draft.size() > 1) {
+            row.help = tr("Drag to reorder. Save and restart to apply.");
+            row.move = [name](int d) {
+                int at = mod_index(name), to = at + d;
+                if (at < 0 || to < 0 || to >= (int)mods.draft.size() || to == at)
+                    return;
+                ModEntry moved = mods.draft[at];
+                mods.draft.erase(mods.draft.begin() + at);
+                mods.draft.insert(mods.draft.begin() + to, moved);
+                s.saved_notice = false;
+            };
+        }
         Row copy = row;
         row.menu = true;
-        row.activate = [copy, name, on, set_on]() {
-            auto move = [name](int d) {
-                int at = mod_index(name), to = at + d;
-                if (at >= 0 && to >= 0 && to < (int)mods.draft.size()) {
-                    std::swap(mods.draft[at], mods.draft[to]);
-                    s.saved_notice = false;
-                }
-            };
+        row.activate = [copy, on, set_on]() {
             choices(copy, {tr(on ? "Turn off" : "Turn on"), tr("Move up"), tr("Move down")}, -1,
-                    [set_on, move, on](int v) {
+                    [set_on, move = copy.move, on](int v) {
                         if (v == 0)
                             set_on(!on);
-                        else
+                        else if (move)
                             move(v == 1 ? -1 : 1);
                     });
         };
@@ -2872,6 +2891,11 @@ void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
         row.header = u->header != 0;
         row.menu = u->menu != 0;
         const std::string id = row.id;
+        if (s.view == View::RmMods && row.header && id == "rm.manage.header")
+            return;  // the subview already displays its title
+        // Keep Save next to the editable list, above the (potentially long) manifest section.
+        if (s.view == View::RmMods && row.header && !r.empty() && r.back().move)
+            action(r, "rm.manage:save", tr("Save"), []() { s.command = Command::Save; }, dirty());
         if (u->kind == RM_UI_FLOAT) {
             add_number(r, id, u->title,
                        [id]() { return rm_ui_get_float(id.c_str()); },
@@ -2902,9 +2926,19 @@ void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
             r.push_back(std::move(t));
             return;
         }
-        if (row.header) {
+        if (u->kind == RM_UI_ORDER) {
+            row.menu = true;
+            row.move = [id](int d) {
+                rm_ui_adjust(id.c_str(), d);
+                s.saved_notice = false;
+            };
+            row.activate = [copy = row]() {
+                choices(copy, {tr("Move up"), tr("Move down")}, -1,
+                        [move = copy.move](int v) { move(v == 0 ? -1 : 1); });
+            };
+        } else if (row.header) {
         } else if (row.action) {
-            if (id == "rm.manage") row.activate = []() { push(View::RmMods, "rm.manage.back"); };
+            if (id == "rm.manage") row.activate = []() { push(View::RmMods, ""); };
             else row.activate = [id]() { rm_ui_activate(id.c_str()); };
         } else {
             Row copy = row;
@@ -3938,6 +3972,75 @@ void own_focus(ImGuiWindow *w, ImGuiID id, const ImRect &rect) {
             ImGui::ScrollToRect(w, rect, ImGuiScrollFlags_KeepVisibleEdgeY);
     }
 }
+// One contiguous block of movable rows per view. Measure the real (possibly wrapped or scrolled)
+// rows each frame. Dropping in either half of a row inserts before or after it, including in the gaps.
+struct ModDrop {
+    ImRect bounds;
+    int from = -1, slot = -1;
+    float line = 0;
+
+    void row(int i, const Row &r, ImRect rect, float grip, bool &clicked) {
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+        if (slot < 0) {
+            slot = i;
+            line = rect.Min.y;
+            bounds = rect;
+        }
+        if (mouse.y >= rect.GetCenter().y)
+            slot = i + 1, line = rect.Max.y;
+        bounds.Max.y = rect.Max.y;
+        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+            s.dragged_mod = r.id;
+        if (s.dragged_mod == r.id) {
+            from = i;
+            clicked = false;  // returning to the source is a cancelled drag, not a menu click
+        }
+        if (!ImGui::IsItemVisible())
+            return;
+        const Theme &t = theme();
+        bool hot = from == i || (ImGui::IsItemHovered() && mouse.x < rect.Min.x + grip);
+        float f = ImGui::GetFontSize();
+        ImVec2 center(rect.Min.x + grip * .55f, rect.GetCenter().y);
+        for (int x : {-1, 1})
+            for (int y = -1; y <= 1; ++y)
+                ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(center.x + x * f * .15f, center.y + y * f * .31f),
+                                                           f * .09f, hot ? t.accent_bright : t.text_dim);
+    }
+
+    void finish(ImGuiWindow *w, const std::vector<Row> &rows, float grip) {
+        ImRect handles = bounds;
+        handles.Max.x = handles.Min.x + grip;
+        handles.ClipWith(w->ClipRect);
+        publish_mod_grips(handles);
+        const ImGuiIO &io = ImGui::GetIO();
+        bool held = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        if (from >= 0 && !io.AppFocusLost && (held || ImGui::IsMouseReleased(ImGuiMouseButton_Left)) &&
+            bounds.Contains(io.MousePos) && w->ClipRect.Contains(io.MousePos) &&
+            ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+            const Row &source = rows[from];
+            int to = slot > from ? slot - 1 : slot;  // remove the source before inserting
+            if (held) {
+                ImGui::SetTooltip("%s", source.title.c_str());
+                float f = ImGui::GetFontSize(), edge = std::min(f * 1.6f, w->ClipRect.GetHeight() * .25f);
+                float step = std::max(1.f, f * 24.f * io.DeltaTime);
+                if (io.MousePos.y < w->ClipRect.Min.y + edge && bounds.Min.y < w->ClipRect.Min.y)
+                    ImGui::SetScrollY(w, w->Scroll.y - std::min(step, w->ClipRect.Min.y - bounds.Min.y));
+                else if (io.MousePos.y > w->ClipRect.Max.y - edge && bounds.Max.y > w->ClipRect.Max.y)
+                    ImGui::SetScrollY(w, w->Scroll.y + std::min(step, bounds.Max.y - w->ClipRect.Max.y));
+                if (to != from) {
+                    float y = std::clamp(line, bounds.Min.y + 1.f, bounds.Max.y - 1.f);
+                    w->DrawList->AddLine(ImVec2(bounds.Min.x, y), ImVec2(bounds.Max.x, y),
+                                         theme().accent_bright, std::max(2.f, f * .16f));
+                }
+            } else if (to != from) {
+                source.move(to - from);
+                focus(source.id);
+            }
+        }
+        if (!held || from < 0)
+            s.dragged_mod.clear();
+    }
+};
 // list: a dropdown's choices; else the view's rows (while a dropdown is open they keep its row marked, the focus being
 // in the dropdown)
 void draw_rows(std::vector<Row> &rows, bool list = false, float width_override = 0.f) {
@@ -3957,6 +4060,8 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
     }
     std::function<void()> activate;
     bool touch = touch_ui(), phone = phone_ui();
+    ModDrop drop;
+    float grip = font * (touch ? 2.4f : 1.6f);
     for (int i = 0; i < (int)rows.size(); i++) {
         Row &r = rows[i];
         if (r.header) {  // (a section's title: accent-coloured, a little apart from the rows above it)
@@ -3999,7 +4104,8 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
             value_room = rw * .38f - font - arrow;
             label_room = rw * (r.action ? 1.f : .58f) - font;
         }
-        float wrap = std::max(font, label_room);
+        float indent = r.move ? grip : 0.f;
+        float wrap = std::max(font, label_room - indent);
         ImVec2 label = ImGui::CalcTextSize(r.title.c_str(), nullptr, false, wrap);
         // (touch: whole-pixel row heights, so the list's scroll height does not change as it scrolls)
         float h = touch ? std::ceil(grid ? font * 2.9f : std::max(font * 2.7f, label.y + font * .8f))
@@ -4025,6 +4131,8 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
         ImGui::PopStyleVar();
         ImGui::PopStyleColor(4);
         bool hovered_body = ImGui::IsItemHovered();
+        if (r.move && !passive)
+            drop.row(i, r, rect, grip, clicked);
         if (stepper) {
             ImU32 bg = selected && r.enabled ? t.row_focus : hovered_body ? t.row_hover : t.row;
             w->DrawList->AddRectFilled(rect.Min, rect.Max, bg, t.rounding);
@@ -4064,7 +4172,7 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
         } else if (r.current)  // (the dropdown's choice now: a bar on its left)
             w->DrawList->AddRectFilled(rect.Min, ImVec2(rect.Min.x + font * .22f, rect.Max.y), t.accent,
                                        t.rounding, ImDrawFlags_RoundCornersLeft);
-        float label_x = p.x + (r.pair || (pad && grid) ? std::max(font * .5f, (rw - label.x) * .5f) : font * .5f);
+        float label_x = p.x + indent + (r.pair || (pad && grid) ? std::max(font * .5f, (rw - label.x) * .5f) : font * .5f);
         w->DrawList->AddText(ImGui::GetFont(), font, ImVec2(label_x, p.y + (h - label.y) * .5f), ink, r.title.c_str(),
                              nullptr, wrap);
         if (r.menu && r.enabled) {  // (Confirm opens a dropdown: an arrow after the value)
@@ -4146,6 +4254,8 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
             activate = r.activate;
         }
     }
+    if (!list)
+        drop.finish(w, rows, grip);
     if (activate)
         activate();
 }
@@ -4225,8 +4335,8 @@ void draw_grip(ImGuiWindow *w, const Theme &look) {
     w->DrawList->PopClipRect();
 }
 // Touch mode's pinned footer: a large Back button in every view (on the main view Back closes the menu, as the
-// controller guide did; in a subview it goes back; with a dropdown open it closes that), and Save on the main view,
-// enabled while there are changes. Both are mouse items only (not in the controller / keyboard focus order); the
+// controller guide did; in a subview it goes back; with a dropdown open it closes that), and Save on the main view
+// and in Runtime Mods while there are changes. Both are mouse items only (not in the controller / keyboard focus order); the
 // overlay's touch input turns taps into mouse clicks.
 void draw_touch_footer(ImGuiWindow *window, float height, float top, bool *open) {
     ImDrawList *draw = window->DrawList;
@@ -4252,8 +4362,9 @@ void draw_touch_footer(ImGuiWindow *window, float height, float top, bool *open)
     float left = inner_min.x + pad, right = inner_max.x - std::max(pad, grip_size());
     float gap = std::max(f * .5f, 8.f);
     float avail = std::max(f * 4.f, right - left);
-    bool main = s.view == View::Main, save_on = main && dirty();
-    float bw = main ? (avail - gap) * .5f : avail;
+    bool can_save = s.view == View::Main || s.view == View::RmMods;
+    bool save_on = can_save && dirty();
+    float bw = can_save ? (avail - gap) * .5f : avail;
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, look.rounding);
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
@@ -4266,7 +4377,7 @@ void draw_touch_footer(ImGuiWindow *window, float height, float top, bool *open)
     s.pointing = s.pointing || ImGui::IsItemHovered() || ImGui::IsItemActive();
     ImGui::PopStyleColor(3);
     bool save_clicked = false;
-    if (main) {
+    if (can_save) {
         ImU32 save_bg = (look.accent & ~IM_COL32_A_MASK) | (55u << IM_COL32_A_SHIFT);
         ImU32 save_hover = (look.accent & ~IM_COL32_A_MASK) | (95u << IM_COL32_A_SHIFT);
         ImU32 save_active = (look.accent & ~IM_COL32_A_MASK) | (135u << IM_COL32_A_SHIFT);
@@ -4290,7 +4401,7 @@ void draw_touch_footer(ImGuiWindow *window, float height, float top, bool *open)
         else
             ask_back(open);
     }
-    else if (save_clicked && save_on && save() && !screens_asking())  // (as the Save row: saved, then Reset is focused)
+    else if (save_clicked && save_on && save() && !screens_asking() && s.view == View::Main)
         focus("reset");
     window->DC.CursorMaxPos = content_max;
 }
@@ -4331,7 +4442,8 @@ void mouse_drag(ImGuiViewport *vp, float width) {
         ImVec2 corner(w->Pos.x + w->Size.x, w->Pos.y + w->Size.y);
         s.dragged = false;
         bool grip = ImRect(ImVec2(corner.x - g, corner.y - g), corner).Contains(io.MousePos);
-        bool top = ImRect(w->Pos, ImVec2(corner.x, w->Pos.y + s.header_bottom)).Contains(io.MousePos);
+        float header = s.header_bottom - (s.view == View::RmMods ? w->Scroll.y : 0.f);
+        bool top = ImRect(w->Pos, ImVec2(corner.x, w->Pos.y + header)).Contains(io.MousePos);
         s.dragging = grip ? 2 : top ? 1 : 0;
         s.drag_mouse = io.MousePos;
         s.drag_from = s.dragging == 2 ? w->Size : w->Pos;
@@ -4365,6 +4477,10 @@ void mouse_drag(ImGuiViewport *vp, float width) {
 } // namespace
 void settings_panel_request_close() { request_exit.store(true); }
 void settings_panel_request_back() { request_back.store(true); }
+bool settings_panel_mod_grip(float x, float y) {
+    std::lock_guard<std::mutex> lock(mod_grip_lock);
+    return mod_grips.Contains(ImVec2(x, y));
+}
 void settings_panel_touch_scroll(float dy) {
     if (!std::isfinite(dy) || dy == 0.f || touch_edit_active())  // (the layout editor owns the fingers while it runs)
         return;
@@ -4466,6 +4582,9 @@ void settings_panel(bool *open) {
 #ifdef MHGU_CLOUD_PC
         cloud_hide();
 #endif
+        if (s.editing)
+            publish_mod_grips({});
+        s.dragged_mod.clear();
         s.editing = false;
         is_dirty = false;
         is_confirming = false;
@@ -4674,11 +4793,11 @@ void settings_panel(bool *open) {
         ImGui::PushClipRect(
             window->InnerClipRect.Min,
             ImVec2(window->InnerClipRect.Max.x, std::max(window->InnerClipRect.Min.y, help_top - spacing)), true);
+    // Save from a tab or the Runtime Mods list: the top face button, or Ctrl+S.
+    if ((s.view == View::Main || s.view == View::RmMods) && !s.dropdown.open && s.dragged_mod.empty() &&
+        (pressed(ImGuiKey_GamepadFaceUp) || (ImGui::GetIO().KeyCtrl && pressed(ImGuiKey_S))) && dirty())
+        s.command = Command::Save;
     if (s.view == View::Main) {
-        // Save from anywhere on the tab: the top face button, or Ctrl+S
-        if ((pressed(ImGuiKey_GamepadFaceUp) || (ImGui::GetIO().KeyCtrl && pressed(ImGuiKey_S))) && dirty() &&
-            !s.dropdown.open)
-            s.command = Command::Save;
         if (pressed(ImGuiKey_GamepadR1))
             first_page((s.page + 1) % PAGES);
         if (pressed(ImGuiKey_GamepadL1))
@@ -4912,7 +5031,7 @@ void settings_panel(bool *open) {
     if (s.command != Command::None) {
         auto cmd = s.command;
         s.command = Command::None;
-        if (cmd == Command::Save && save() && !screens_asking())
+        if (cmd == Command::Save && save() && !screens_asking() && s.view == View::Main)
             focus("reset");
     }
     if (!equal(before, s.draft) && dirty())
@@ -5015,6 +5134,8 @@ void settings_panel(bool *open) {
     capture_wheel = capture_mouse.load();  // (the capture view doesn't scroll)
     capture_pad = for_action && acts().dev == 0;
     capture_controller = *open && s.view == View::PadPick;
-    if (!*open)
+    if (!*open) {
+        publish_mod_grips({});
         s.editing = false;
+    }
 }

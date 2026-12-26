@@ -10,6 +10,7 @@ void settings_panel_before_frame(bool open); // Own navigation keys before ImGui
 void settings_panel_request_back(void); // F1 / chord: same one-level back route.
 // Finger drag on the touch screen while the menu is open: a pixel delta (positive: later rows, down). Any thread.
 void settings_panel_touch_scroll(float dy);
+bool settings_panel_mod_grip(float x, float y); // A finger starting on a visible reorder grip drags instead of scrolling.
 bool settings_panel_take_forge(void); // Game frame: the Mods tab's "Open the Forge menu" was chosen (once).
 bool settings_panel_dirty(void); // Atomic for the host close-event handler.
 int settings_panel_theme(void); // THEME_*: the one picked in the menu while it is open, else the saved one (game frame).

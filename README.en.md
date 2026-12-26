@@ -412,7 +412,8 @@ To install a mod, put the mod folder in `mods\`. Remove the folder to uninstall 
   the archive's version must be the game's (17). An archive that holds none of the game's entries still replaces it
   entirely.
 - The **Mods** tab of the settings menu does this without editing files: it lists the mod folders, turns each on or
-  off, moves them up or down, and writes `mods\load_order.txt` when Save is pressed (restart to apply; mods you add
+  off, and lets you drag a row or choose **Move up** or **Move down**. On a touch screen, drag the dots at the left
+  of a row to move it, or swipe elsewhere to scroll. The menu writes `mods\load_order.txt` when Save is pressed (restart to apply; mods you add
   later load too, after the listed ones, until you turn them off; a mod turned off keeps its place in the order). It also compares the mods and lists the ones that change the same game files (and which of
   the two is used), and can apply a suggested order, with the mods that change the most files first.
 - exefs patches (`.pchtxt`, `.ips` / IPS32) are applied, to data and to code. The game's code is precompiled, so a
@@ -470,7 +471,8 @@ call guest functions and more. A mod lives in `runtime_mods\<id>\` with `mod.ini
 
 The compatibility features above need plugin rules or callbacks, not just JSON. In mixed sessions, Relink reads a legacy sidecar only if the character has no Relink sidecar. It writes only the new file and never merges the two. Mod authors supply the assets.
 
-For declarative Lua mods, the [SDK](sdk/runtime-mod/README.md) provides `mhgu.*` helpers. F1 → Mods → Runtime Mods shows dependencies, load order, settings and conflicts. Use `rmod_list.py` for an offline check. External mods such as Eden Browser and Anime Toon are not bundled.
+For declarative Lua mods, the [SDK](sdk/runtime-mod/README.md) provides `mhgu.*` helpers. F1 → Mods → Runtime Mods shows dependencies, load order, settings and conflicts.
+Under **Load order on restart**, drag a row or use **Move up** or **Move down**. Save writes the order to `runtime_mods/enabled.txt`. **Current load order** shows what actually loaded this session. Dependencies and manifest ordering rules still apply on restart. Use `rmod_list.py` for an offline check. External mods such as Eden Browser and Anime Toon are not bundled.
 
 **Try it:** The [three examples](sdk/runtime-mod/examples/README.md#原生内容示例三选一) demonstrate Cross Grip, Twin Arc and Anchor Cut. They use the same IDs, so **enable only one**. Look for `[rm] register_content <id>: registered (rc=0)` at startup. See [API §5.3.8](docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm) for fields and compatibility rules.
 
