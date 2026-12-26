@@ -717,6 +717,9 @@ unsafe fn enemy_update(actor: u32) {
         }
     }
 
+    // An action-tick callback may request a transition through action_dispatch.
+    // End the previous mutable borrow before calling it, then look up the current program.
+    let state = unsafe { state_mut() };
     if ctx.locally_owned() && state.match_program(&ctx).is_some() {
         let roll = state.next_roll();
         let record = state.match_program(&ctx).unwrap();

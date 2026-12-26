@@ -12,6 +12,7 @@
 #include "../ipc.h"
 #include "../config.h"
 #include "../pause.h"
+#include "../runtime_mod_pcm.h"
 #endif
 
 // ------------------------------------------------------------------ audren: a CPU mixer modelled on
@@ -99,6 +100,7 @@ typedef struct {
 
 typedef struct {
     uint64_t updates_total;
+    float native_peak; // highest individual mod voice amplitude in this interval
     uint32_t frames, updates, since_update, max_between, underruns, aux_glitches, send_overruns;
     uint32_t started, skipped, silent, cut;
     uint32_t in_use_min, in_use_max, playing_max, catch_ups, skips;  // voices the game holds / that rendered samples
@@ -178,6 +180,7 @@ static void trace_reset_second(TraceStats *ts) {
     ts->in_use_min = UINT32_MAX;
     ts->in_use_max = ts->playing_max = ts->catch_ups = ts->skips = 0;
     ts->max_gap_ms = ts->max_render_ms = 0;
+    ts->native_peak = 0;
     ts->queue_min = INT64_MAX;
     ts->aux_lag_min = INT64_MAX;
     ts->aux_lag_max = INT64_MIN;
@@ -1374,6 +1377,9 @@ static void *renderer_tick(void *arg) {
         if (r->state == 0 && !held) {
             double t0 = r->vt ? now_ms() : 0;
             render_frame(r, sink);
+            // Keep runtime-mod PCM on the same clock and route as GU, before
+            // device folding and gain. Never advance samples on pause/suspend.
+            rm_pcm_mix(sink, N, r->sample_rate, r->vt ? &r->ts.native_peak : NULL);
             r->elapsed_frames++;
             if (r->vt) {
                 TraceStats *ts = &r->ts;
@@ -1395,6 +1401,7 @@ static void *renderer_tick(void *arg) {
         }
         pthread_mutex_unlock(&r->lock);
         if (report) {
+            if (snap.native_peak > 0) LOG("[atrace] native PCM peak %.5f\n", snap.native_peak);
             char aux[96] = "";
             if (snap.aux_lag_max != INT64_MIN) {
                 double ms = 1000.0 / r->sample_rate / (snap.aux_ch ? snap.aux_ch : 1);

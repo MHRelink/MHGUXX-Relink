@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "../hle.h"
+#include "../runtime_mod.h"
 
 #define FN_TOWN_IDLE     0x8bd0fcu   // town area update, mode 1 (r0: the area)
 #define G_SELECTOR       0x1a8ae38u  // sQuestSelector *
@@ -41,7 +42,10 @@ static void town_idle(Cpu *c) {
         g_done = true;
         g_in_town = true;
         uint32_t sel = LD32(G_SELECTOR);
-        if (g_quest == TOWN_ONLY) {
+        const char *required = getenv("MHGU_QUICKHUNT_MONSTER_MOD");
+        if (g_quest != TOWN_ONLY && required && *required && !runtime_mods_monster_ready(required)) {
+            LOG("[quickhunt] staying in town, required monster mod %s did not register\n", required);
+        } else if (g_quest == TOWN_ONLY) {
             LOG("[quickhunt] in town\n");
         } else if (sel) {
             ST32(sel + SEL_ORDERED, g_quest);

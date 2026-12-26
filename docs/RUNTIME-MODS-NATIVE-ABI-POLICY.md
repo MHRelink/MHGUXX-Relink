@@ -403,6 +403,12 @@ int rm_native_content_meta_set_v1(const struct RmHostApi *api, const char *kind,
   `rm_native_content_meta_set_v1`；Windows CI 构建后校验）。
 
 
+## 大型怪物与 PCM 独立导出
+
+- `rm_native_register_monsters_v1` 和 `rm_native_register_monsters_v2` 共用启动内容批次与活动模组所有权检查。V2 保留只读 V1 帧前缀，增加只读视图和独立的控制输出。使用 [mod_native_content.h](../runtime/mod_native_content.h) 声明的函数指针。
+- `rm_native_pcm_v1` 按命令结构大小校验，扩展命令按能力查询。使用 [mod_native_pcm.h](../runtime/mod_native_pcm.h)。三个导出均不改 v13/v17 表，缺失时模组应回退到支持的功能，或在入队之前报告缺少依赖。
+- [控制器、回调生命周期与音效示例](RUNTIME-MODS-MONSTERS.md)使用的帧和命令布局受 `make test-native-abi` 保护。
+
 ## 独立导出 `rm_native_instance_v1`（P2.1，版本 1）
 
 `runtime/mod_native_content.h`；native 模组经 dlsym/GetProcAddress 获取 `RmNativeInstanceV1*`（无需 RmHostApi 读取；create/update/remove 传本模组 api）：

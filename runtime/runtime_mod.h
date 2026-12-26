@@ -68,6 +68,8 @@ void runtime_mods_init(const char *port_version);
 // Opt-in, process-lifetime content: one borrowed JSON batch per successfully initialized mod.
 #define RM_CONTENT_BATCH_MAX 65536u
 int runtime_mods_content_pending(void);
+// A launcher can require an accepted monster batch before auto-departure.
+int runtime_mods_monster_ready(const char *id);
 void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, const char *, uint32_t));
 void runtime_mods_shutdown(void);
 

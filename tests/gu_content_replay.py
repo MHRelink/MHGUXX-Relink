@@ -39,7 +39,7 @@ def load_adapter(g):
     assert all(base < f < text_end for f in (start, apply, g.test_get, g.compat))
     g.cpu.mem_map(base, end-base)
     g.cpu.mem_write(base, raw)
-    services = g.alloc(24)
+    services = g.alloc(28)
     ret = g.alloc(24)
 
     def attach(addr, handler, previous, _):
@@ -67,7 +67,7 @@ def load_adapter(g):
         g.files[(SAVE, backup) if backup else SAVE] = bytes(g.cpu.mem_read(addr, size))
         return 0
 
-    for i, fn in enumerate((lambda align, size, *_: g.alloc(size), lambda *_: 0, attach, log, load, store)):
+    for i, fn in enumerate((lambda align, size, *_: g.alloc(size), lambda *_: 0, attach, log, load, store, lambda *_: 0xffffffff)):
         code = g.alloc(4)
         g.stub(code, fn)
         g.put(services+4*i, code)
@@ -98,7 +98,7 @@ def start(elf, batches, equipment=None, mixed=False):
 
     def send(data, expected=0):
         g.cpu.mem_write(buf, data)
-        rc = g.run(entry, buf, len(data), count=45_000_000)
+        rc = g.run(entry, buf, len(data), 0, count=45_000_000)
         assert rc == expected, (rc, g.logs[-6:])
 
     assert g.run(entry, buf, 65537) == g.run(entry, 0, 1) == 1

@@ -5,8 +5,14 @@
 #include <stddef.h>
 #include <stdio.h>
 #include "mod_native.h"
+#include "mod_native_content.h"
+#include "mod_native_pcm.h"
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
+_Static_assert(sizeof(RmMonsterFrameV1) == 104 && offsetof(RmMonsterViewV2, base) == 0, "monster v1 prefix");
+_Static_assert(sizeof(RmMonsterViewV2) == 436 && sizeof(RmMonsterControlV2) == 64, "monster v2");
+_Static_assert(sizeof(RmPcmV1) == 56 && sizeof(RmPcmSpatialV1) == 64, "PCM and spatial v1");
+_Static_assert(sizeof(RmPcmMixedV1) == 72 && sizeof(RmPcmMixConfigV1) == 208, "PCM actor mix v1");
 _Static_assert(sizeof(RmHostApi) - 6 * sizeof(void *) == 944, "legacy v13 size");
 _Static_assert(offsetof(RmHostApi, event_add) - 8 == 184, "v13 event_add");
 _Static_assert(offsetof(RmHostApi, data_delete) - 40 == 560, "v13 data_delete");

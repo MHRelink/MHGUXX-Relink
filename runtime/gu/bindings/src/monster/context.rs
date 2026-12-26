@@ -119,6 +119,20 @@ unsafe extern "C" fn set_motion_float(_actor: u32, _bits: u32, _entry: usize) {
     core::arch::naked_asm!("vmov s0, r1", "bx r2");
 }
 
+// GU 0x29facc event from a grounded biped's 10:161 and 1:16 motions.
+// ARM's hard-float ABI passes the zero blend interval in s0.
+#[unsafe(naked)]
+unsafe extern "C" fn rider_camera(_actor: u32, _entry: usize) {
+    core::arch::naked_asm!(
+        "mov r12,r1",
+        "mov r1,#0",
+        "mov r2,#255",
+        "mov r3,#0",
+        "vmov s0,r1",
+        "bx r12"
+    );
+}
+
 // BF178 takes the contact height in s0 and reports contact in r0.
 #[unsafe(naked)]
 unsafe extern "C" fn landing_contact(_actor: u32, _bits: u32, _entry: usize) -> u32 {
@@ -715,6 +729,59 @@ impl<'a> MonsterContext<'a> {
             detect(actor, u32::from(slot));
             phase(actor, 1);
         }
+    }
+
+    /// Follow a monster attachment while the local solo player is already
+    /// knocked down. The caller also requires a recent registered contact.
+    /// Each step is bounded, respects level geometry and ends on recovery.
+    /// No input locks, action overrides, teleport after release, or peer writes.
+    pub fn guide_prone_hunter(&self, mut point: [f32; 3], delta: f32) -> bool {
+        if !self.locally_owned()
+            || !(0.0..=8.).contains(&delta)
+            || delta == 0.
+            || !point.iter().all(|v| v.is_finite())
+        {
+            return false;
+        }
+        let Some(target) = self.primary_hunter_actor() else {
+            return false;
+        };
+        let Some(roster) = (unsafe { crate::hunter::party::Roster::current() }) else {
+            return false;
+        };
+        if roster.local() != target.actor_address()
+            || roster.iter().count() != 1
+            || !target.is_quest()
+            || !unsafe { target.is_alive() }
+            || !matches!(target.current_action(), (64, 4 | 5 | 119 | 120))
+        {
+            return false;
+        }
+        let old = target.character().position();
+        let Some(y) = target.character().floor_at(point) else {
+            return false;
+        };
+        if !y.is_finite() || (y - old[1]).abs() > 1400. {
+            return false;
+        }
+        point[1] = (point[1] - 50.).clamp(y, y + 1220.);
+        let mut scale = 1f32;
+        for i in 0..3 {
+            let dist = (point[i] - old[i]).abs();
+            if !dist.is_finite() || dist > 1350. {
+                return false;
+            }
+            if dist > 0. {
+                scale = scale.min(100. * delta / dist);
+            }
+        }
+        let next = core::array::from_fn(|i| old[i] + (point[i] - old[i]) * scale);
+        let probe = |[x, y, z]: [f32; 3]| [x, y + 60., z];
+        if self.terrain_blocks_path(probe(old), probe(next)) != Some(false) {
+            return false;
+        }
+        target.character().object().set(Field::at(64), next);
+        true
     }
 
     /// Heading from the simulation position to GU's selected primary target.
@@ -1459,6 +1526,75 @@ impl<'a> MonsterContext<'a> {
             .set(Field::at(23950), amount.min(threshold as u16) as i16);
     }
 
+    /// Optional fixed-rank profile for ports. GU uses separate half-step
+    /// counters at boarding and dismount (0x2a3614 / 0x2a3710). Applying
+    /// the profile after rank scaling avoids truncating odd DTT steps twice.
+    /// Never enable riding or write to the native buildup/owner counters.
+    pub fn set_riding_curve(&mut self, [first, step, cap]: [u16; 3]) {
+        let field = Field::<i16>::at(0x5d9c);
+        let current = self.status.get(field);
+        if !self.locally_owned()
+            || current <= 0
+            || first == 0
+            || first > cap
+            || cap > i16::MAX as u16
+        {
+            return;
+        }
+        let count = u32::from(self.status.get::<u8>(Field::at(0x5da4)))
+            + u32::from(self.status.get::<u8>(Field::at(0x5da5)));
+        let target = (u32::from(first) + u32::from(step) * count / 2).min(u32::from(cap)) as i16;
+        if target != current {
+            self.status.set(field, target);
+        }
+    }
+
+    /// 0x297ddc handles failed rides and the finisher only while the active
+    /// EMC table is 13. Keep the original table for a subsequent interruption.
+    pub fn enter_riding_table(&mut self) -> u16 {
+        let field = Field::<u16>::at(0x72fc);
+        let old = self.actor.get(field);
+        if self.locally_owned() {
+            self.actor.set(field, 13);
+        }
+        old
+    }
+
+    pub fn leave_riding_table(&mut self, previous: u16) {
+        let field = Field::<u16>::at(0x72fc);
+        if self.locally_owned() && self.actor.get(field) == 13 {
+            self.actor.set(field, previous);
+        }
+    }
+
+    pub fn focus_rider(&mut self) {
+        if self.locally_owned() && self.riding_active() {
+            unsafe { rider_camera(self.actor_address(), entry(0xaa418)) };
+        }
+    }
+
+    pub fn riding_active(&self) -> bool {
+        self.actor.get::<f32>(Field::at(0x758c)) > 0.
+    }
+
+    /// Match the local motion event consumed by GU in 0x2a06fc. The action
+    /// dispatcher clears this flag on transition. No player state is forced.
+    pub fn allow_boarding(&mut self) {
+        if !self.locally_owned() || self.actor.get::<f32>(Field::at(0x758c)) <= 0. {
+            return;
+        }
+        let action = self.current_action();
+        if action.group == 10 && action.slot == 187 {
+            self.actor.set(Field::<u8>::at(0x7587), 1);
+        } else if action == ActionId::new(1, 16)
+            || action.group == 10 && (161..=165).contains(&action.slot)
+        {
+            // GU's usual action driver does this every tick in 0x2a134c.
+            // 0x4f748c rejects even a confirmed rider without this latch.
+            self.actor.set(Field::<u8>::at(0x7586), 1);
+        }
+    }
+
     /// Replace GU's queued rage and clear the pending enrage bit for a
     /// controller that supplies its own native rage state.
     pub fn set_pending_rage(&mut self, value: u16) {
@@ -1495,6 +1631,18 @@ impl<'a> MonsterContext<'a> {
         let current = self.status.get(HEALTH).max(0) as u32;
         let max = self.status.get(MAX_HEALTH).max(0) as u32;
         (current, max)
+    }
+
+    /// Set the requested solo profile once, before the pristine spawn takes damage.
+    /// The controller restricts this to the SPAWN callback of its own species.
+    pub fn set_spawn_health(&mut self, hp: u32) -> bool {
+        let (current, max) = self.health();
+        if !self.locally_owned() || current != max || max == 0 || !(1..=1_000_000).contains(&hp) {
+            return false;
+        }
+        self.status.set(MAX_HEALTH, hp as i32);
+        self.status.set(HEALTH, hp as i32);
+        true
     }
 
     /// Write the monster's live HP (`status + 880`) clamped to `0..=max_hp` on the simulation owner.
@@ -1602,6 +1750,33 @@ impl<'a> MonsterContext<'a> {
     /// bonus callback this is C0528's freshly calculated value.
     pub fn attack_rate(&self) -> f32 {
         self.status.get(Field::at(900))
+    }
+
+    /// Optional per-species contact multipliers in place of the randomized
+    /// native quest table. C0528 recalculates both fields on state changes.
+    pub fn set_contact_rates(&mut self, attack: f32, defense: f32) {
+        if self.locally_owned() && (0.01..=30.).contains(&attack) && (0.01..=8.).contains(&defense)
+        {
+            self.status.set(Field::at(900), attack);
+            self.status.set(Field::at(904), defense);
+        }
+    }
+
+    /// Native status-use counts, incremented in A1B44 and C0654 respectively.
+    pub fn control_counts(&self) -> [u8; 3] {
+        [
+            self.status.get(Field::at(0x5a1)),
+            self.status.get(Field::at(0x5d64)),
+            self.status.get(Field::at(0x5d65)),
+        ]
+    }
+    pub fn flash_frames(&self) -> f32 {
+        self.status.get(Field::at(0x59c))
+    }
+    pub fn set_flash_frames(&mut self, frames: f32) {
+        if self.locally_owned() && self.flash_frames() > 0. && (1.0..=7200.).contains(&frames) {
+            self.status.set(Field::at(0x59c), frames);
+        }
     }
 
     /// Explicitly enter GU's active rage state via BD184 and set its duration.

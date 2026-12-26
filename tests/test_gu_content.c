@@ -20,7 +20,9 @@ Module g_modules[MAX_MODULES];
 const char *g_save_dir;
 uint8_t g_fnhook[HLE_BASE >> 5];
 static uint32_t outer, heap = HEAP_BASE;
-static HostFn callbacks[16];
+static HostFn callbacks[16], monster_service;
+static uint32_t reward_lookup;
+static unsigned enemy_updates, enemy_destroys, reward_hooks;
 static int count, hooks, prev, continued, weapons, levels;
 static bool full, mixed, collision, shared, invalid;
 static int descriptors, scans;
@@ -56,7 +58,14 @@ bool fnhook_entry_word(uint32_t a, uint32_t *w) { return false; }
 bool fnhook_diverts(uint32_t a, uint32_t b) { return false; }
 bool fnhook_room(uint32_t a, bool t) { return !full || !hooks; }
 uint32_t fnhook_get(uint32_t a) { return 0; }
-bool fnhook_set(uint32_t a, uint32_t to) { assert(!to || interp_owns(to)); hooks += to ? 1 : -1; return true; }
+bool fnhook_set(uint32_t a, uint32_t to) {
+    assert(!to || interp_owns(to));
+    if (to && a == MAIN_BASE + 0xadb3c) ++enemy_updates;
+    if (to && a == MAIN_BASE + 0xc9d98) ++enemy_destroys;
+    if (to && a == MAIN_BASE + 0x3a3874) { ++reward_hooks; reward_lookup = to; }
+    hooks += to ? 1 : -1;
+    return true;
+}
 bool fnhook_set_outer(uint32_t a, uint32_t to) { assert(a == RUN); outer = to; return true; }
 bool fnhook_add_trampoline(uint32_t slot, uint32_t target, bool original) {
     assert(original && slot >= GU_CONTENT_TRAMP && slot < GU_CONTENT_END && !interp_owns(slot));
@@ -120,6 +129,7 @@ uint32_t hle_register(const char *name, HostFn fn) {
     assert(count < 16);
     if (!strcmp(name, "gu:load")) load_slot = fn;
     if (!strcmp(name, "gu:store")) store_slot = fn;
+    if (!strcmp(name, "gu:monster")) monster_service = fn;
     callbacks[count] = fn;
     return HLE_BASE + 16 * count++;
 }
@@ -143,6 +153,11 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == MAIN_BASE + 0x13f0478) { ++scans; c->r[0] = 0x202; }
     else if (c->pc == MAIN_BASE + 0x7aedcc) {
         uint32_t storage = c->r[0], name = c->r[1];
+        if (c->r[2] == MAIN_BASE + 0x18533f8) {  // common large actor, not an SDK service
+            assert((!strcmp(G2H(name), "uEm180_00") || !strcmp(G2H(name), "uEm181_00")) && c->r[3] == 0x10000);
+            ST32(storage+4, name);
+            return;
+        }
         assert(mixed && !full && !collision && hooks && !shared);
         ST32(storage+4, name);
         assert(LD32(storage+36) != 0);
@@ -164,6 +179,151 @@ void guest_call(Cpu *c, uint32_t pc) {
     c->pc = pc;
     rt_dispatch(c);
     c->r[14] = lr;
+}
+// Exercise the real guest serde, species preflight and factory setup without
+// requiring retail data. No actor construction or motion playback is simulated.
+static uint32_t test_owner;
+uint32_t rm_monster_batch_owner(void) { return test_owner; }
+uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
+    assert(owner == 7 && view->base.instance == 9 && view->base.species == 180);
+    assert(view->version == 2 && view->joint[15][2] == 42.f && !out->flags);
+    out->flags = RM_CONTROL_SPEED;
+    out->speed = 1.5f;
+    return 127;
+}
+static void monster_exchange(void) {
+    const uint32_t addr = HEAP_BASE + 0xef0000;
+    RmMonsterViewV2 view = {.base = {.size = sizeof view.base, .version = 1, .species = 180, .instance = 9},
+                            .size = sizeof view, .version = 2};
+    view.joint[15][2] = 42.f;
+    RmMonsterControlV2 control = {.flags = UINT32_MAX};
+    memcpy(G2H(addr), &view, sizeof view);
+    memcpy(G2H(addr + sizeof view), &control, sizeof control);
+    Cpu probe = {0};
+    probe.r[0] = 7;
+    probe.r[1] = addr;
+    probe.r[2] = sizeof view + sizeof control - 1;
+    assert(monster_service);
+    monster_service(&probe);
+    assert(probe.r[0] == RM_MONSTER_DEFAULT && LD32(addr + sizeof view) == UINT32_MAX);
+    probe.r[0] = 7;
+    ++probe.r[2];
+    monster_service(&probe);
+    memcpy(&control, G2H(addr + sizeof view), sizeof control);
+    assert(probe.r[0] == 127 && control.flags == RM_CONTROL_SPEED && control.speed == 1.5f);
+    assert(!memcmp(G2H(addr), &view, sizeof view));
+}
+#define CONTENT(x) "{\"monsters\":[" x "]}"
+#define COMMON "{\"id\":180,\"name\":\"Creature\",\"actor\":\"common\",\"resource_template\":43,"
+#define CONTROL "\"controller\":{\"initial\":0,\"slain\":1,"
+#define MOVES "\"moves\":[{\"id\":0,\"clip\":1,\"next\":0"
+#define FINISH "},{\"id\":1,\"clip\":2,\"next\":1}]}}"
+#define GRAPH CONTROL MOVES FINISH
+#define BAD(x) CONTENT(COMMON x)
+static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32_t)) {
+    const unsigned base = MAIN_BASE;
+    ST32(base+0x1597ea4,43); // stand-in for one occupied retail kind
+    ST32(base+0x1597ea4+4,1);
+    static const char *bad[] = {
+        CONTENT("{\"id\":43,\"name\":\"taken\",\"template\":43}"),
+        CONTENT("{\"id\":180,\"name\":\"bad\",\"actor\":\"common\"}"),
+        CONTENT("{\"id\":180,\"name\":\"bad\",\"actor\":\"common\"," GRAPH),
+        CONTENT(COMMON GRAPH "," COMMON GRAPH),
+        BAD("\"behavior\":true," GRAPH),
+        BAD("\"template\":43," GRAPH),
+        BAD("\"no_terrain\":true," GRAPH),
+        BAD("\"atlas\":1,\"icon_tile\":2," GRAPH),
+        BAD("\"names\":[\"one\",\"\"]," GRAPH),
+        BAD("\"resources\":[{\"slot\":36,\"path\":\"a\"}]," GRAPH),
+        BAD("\"resources\":[{\"slot\":4,\"path\":\"../a\"}]," GRAPH),
+        BAD("\"resources\":[{\"slot\":4,\"path\":\"a\"},{\"slot\":4,\"path\":\"b\"}]," GRAPH),
+        BAD(CONTROL "\"native\":true," MOVES FINISH),
+        BAD(CONTROL MOVES "},{\"id\":255,\"clip\":3,\"next\":0" FINISH),
+        BAD(CONTROL "\"watch_joints\":[255]," MOVES FINISH),
+        BAD(CONTROL "\"watch_joints\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]," MOVES FINISH),
+        BAD(CONTROL "\"encounter\":{\"attack\":0,\"defense\":1}," MOVES FINISH),
+        BAD(CONTROL "\"encounter\":{\"attack\":1,\"defense\":9}," MOVES FINISH),
+        BAD(CONTROL "\"encounter\":{\"attack\":1,\"defense\":1,\"flash\":[60,0]}," MOVES FINISH),
+        BAD(CONTROL "\"encounter\":{\"attack\":1,\"defense\":1,\"riding\":[0,100,550]}," MOVES FINISH),
+        BAD(CONTROL "\"encounter\":{\"attack\":1,\"defense\":1,\"riding\":[50,100,45]}," MOVES FINISH),
+        BAD(CONTROL "\"encounter\":{\"attack\":1,\"defense\":1,\"riding\":[50,100,32768]}," MOVES FINISH),
+        BAD(CONTROL MOVES ",\"links\":[{\"to\":3}]" FINISH),
+        BAD(CONTROL MOVES ",\"hits\":[{\"row\":1,\"start\":1,\"stop\":2}]" FINISH),
+        BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":1,\"start\":2,\"stop\":8},"
+            "{\"row\":0,\"start\":7,\"stop\":9}]" FINISH),
+        BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":0,\"start\":1,\"stop\":8,\"require_mask\":1,\"exclude_mask\":1}]" FINISH),
+        BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":0,\"start\":1,\"stop\":8,\"require_mask\":1},"
+            "{\"row\":1,\"start\":5,\"stop\":8,\"exclude_mask\":2}]" FINISH),
+        BAD(CONTROL MOVES ",\"markers\":[{\"bit\":32,\"at\":0}]" FINISH),
+        BAD(CONTROL MOVES ",\"track\":true,\"forward\":2" FINISH),
+        BAD(CONTROL MOVES ",\"speed\":0" FINISH),
+        BAD(CONTROL "\"captured\":[0,2]," MOVES FINISH),
+        BAD(CONTROL "\"captured\":[0,0]," MOVES FINISH),
+        BAD(CONTROL "\"captured\":[2,2]," MOVES ",\"links\":[{\"to\":2}]},{\"id\":2,\"clip\":3,\"next\":0" FINISH),
+        BAD(CONTROL MOVES ",\"on_slain\":[2,3,2]},{\"id\":2,\"clip\":3,\"next\":0,\"track\":true" FINISH),
+        BAD(CONTROL "\"rewards\":[{\"slot\":1,\"parts\":1,\"items\":[[95,1,43]]}]," MOVES FINISH),
+        BAD(CONTROL "\"rewards\":[{\"slot\":1,\"parts\":1,\"items\":[[356,1,43]]}]," MOVES FINISH),
+        BAD(CONTROL "\"rewards\":[{\"slot\":2,\"parts\":0,\"items\":[[100,2,43]]}]," MOVES FINISH),
+        BAD(CONTROL "\"rewards\":[{\"slot\":0,\"parts\":0,\"items\":[[100,1,32000]]}]," MOVES FINISH),
+        BAD(CONTROL MOVES ",\"sustain\":[40,40]" FINISH),
+        BAD(CONTROL "\"attack_rows\":2," MOVES ",\"sustain\":[4,10],\"hits\":[{\"row\":1,\"start\":9,\"stop\":12}]" FINISH),
+        BAD(CONTROL MOVES ",\"sustain\":[40,60],\"end\":55" FINISH),
+        BAD(CONTROL MOVES ",\"sustain\":[40,60],\"track\":true" FINISH),
+    };
+    const int before=hooks, originals=prev;
+    for (size_t i=0;i<sizeof bad/sizeof bad[0];++i) {
+        assert(send(c,bad[i],(uint32_t)strlen(bad[i]))==2);
+        assert(hooks==before && prev==originals);
+    }
+    // Fake parent DTI, resource directory and expected common vtable entries.
+    uint32_t parent=base+0x18533f8, methods=base+0x1734d44;
+    ST32(parent,methods);
+    ST32(parent+24,0x4000);
+    ST32(methods+4*38,base+0xafbbc);
+    ST32(methods+4*209,base+0x6c18c);
+    ST32(base+0x1839618,base+0x1800000);
+    const char good[] = CONTENT(COMMON "\"resources\":[{\"slot\":35,\"path\":\"enemy\\\\demo\"}],"
+                CONTROL "\"native\":true,\"attack_rows\":2,\"preserve_area\":true,"
+                "\"watch_joints\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],"
+                "\"captured\":[254,254],\"rewards\":[{\"slot\":1,\"parts\":1,\"items\":[[60,1,17],[40,2,9]]}],"
+                "\"encounter\":{\"attack\":7,\"defense\":1,\"riding\":[50,100,550],\"flash\":[1200,960,720,480],"
+                "\"pitfall\":[600,480,360,240,120],\"shock\":[480,360,240,120]}," MOVES
+                ",\"hits\":[{\"row\":1,\"start\":2,\"stop\":8,\"exclude_mask\":1},"
+                "{\"row\":0,\"start\":2,\"stop\":8,\"require_mask\":1},"
+                "{\"row\":0,\"channel\":1,\"start\":7,\"stop\":9}]},"
+                "{\"id\":127,\"clip\":3,\"next\":0,\"sustain\":[4,10],\"hits\":[{\"row\":1,\"start\":12,\"stop\":15}]},"
+                "{\"id\":254,\"clip\":4,\"next\":0" FINISH);
+    test_owner=7;
+    const char declarative[] = CONTENT(COMMON GRAPH);
+    assert(send(c,declarative,sizeof declarative-1)==2 && hooks==before);
+    assert(send(c,good,sizeof good-1)==0 && hooks>before);
+    uint32_t root=LD32(base+0x1839618);
+    assert(LD32(LD32(root+4*137)+4*35)==(0x40000000u | 137u<<8 | 35u));
+    assert(send(c,good,sizeof good-1)==2);
+    test_owner=0;
+    // A plain content batch can also add a controller. Exercise the documented
+    // minimum set of private resources without a native template or callback.
+    const char plain[] = CONTENT("{\"id\":181,\"name\":\"Data only\",\"names\":[null,\"Fallback\"],"
+            "\"resources\":[{\"slot\":0,\"path\":\"example\\\\model\"},{\"slot\":4,\"path\":\"example\\\\motion\"},"
+            "{\"slot\":30,\"path\":\"example\\\\body\"},{\"slot\":32,\"path\":\"example\\\\base\"},"
+            "{\"slot\":33,\"path\":\"example\\\\tune\"},{\"slot\":34,\"path\":\"example\\\\parts\"}]," GRAPH);
+    assert(send(c, plain, sizeof plain - 1) == 0);
+    assert(enemy_updates == 1 && enemy_destroys == 1 && reward_hooks == 1);
+    monster_exchange();
+    // Fixed-rank shorthand shares the ordinary GU result lookup on all five ranks.
+    const uint32_t quest = HEAP_BASE + 0xef1000, desc = quest + 512;
+    ST32(quest + 164, desc);
+    for (unsigned rank = 0; rank <= 4; ++rank) {
+        Cpu probe = *c;
+        ST32(desc + 44, rank);
+        probe.r[0] = quest;
+        probe.r[1] = 180;
+        guest_call(&probe, reward_lookup);
+        assert(probe.r[0]);
+        const uint8_t *row = G2H(probe.r[0]);
+        assert(row[6] == 20 && row[24] == 2 && row[42] == 60 && row[46] == 40 && row[50] == 255);
+    }
+    puts("Common monster declaration, native ownership, slot 35, contacts and rejection paths OK");
 }
 void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32_t)) {
     static char batch[RM_CONTENT_BATCH_MAX+1];
@@ -191,6 +351,7 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     assert(send(c, batch, (uint32_t)n) == 0);
     assert(LD32(RANGE) == 0xe51ff004u && interp_owns(LD32(RANGE+4)));
     assert(send(c, batch, (uint32_t)n) == 2);
+    monster_batches(c, send);
 }
 int main(int argc, char **argv) {
     mixed = argc > 1;

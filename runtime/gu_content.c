@@ -142,11 +142,25 @@ static void gu_attach(Cpu *c) {
     c->r[0] = 1;
 }
 
+_Static_assert(sizeof(RmMonsterFrameV1) == 104, "monster frame ABI");
+static void gu_monster(Cpu *c) {
+    uint32_t owner = c->r[0], src = c->r[1];
+    c->r[0] = RM_MONSTER_DEFAULT;
+    RmMonsterViewV2 view;
+    RmMonsterControlV2 out = {0};
+    _Static_assert(sizeof view == 436 && sizeof out == 64, "monster exchange ABI");
+    if (!owner || c->r[2] != sizeof view + sizeof out || !kernel_mapped(src, c->r[2])) return;
+    memcpy(&view, G2H(src), sizeof view);
+    c->r[0] = rm_monster_think(owner, &view, &out);
+    memcpy(G2H(src + sizeof view), &out, sizeof out);
+}
+
 static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
     if (count < 0 || !size || size > RM_CONTENT_BATCH_MAX) return 1;
     memcpy(G2H(scratch), json, size);
     c->r[0] = scratch;
     c->r[1] = size;
+    c->r[2] = rm_monster_batch_owner();
     int before = count;
     guest_call(c, image.apply);
     if (count < 0) return 1;
@@ -208,7 +222,8 @@ void gu_content_init(void) {
         !in_text(image.start) || !in_text(image.apply) || !in_text(image.compat)) FATAL("invalid GU content adapter\n");
     uint32_t services[] = {loader_find_symbol("memalign"), loader_find_symbol("free"),
         hle_register("gu:attach", gu_attach), hle_register("gu:log", gu_log),
-        hle_register("gu:load", gu_load), hle_register("gu:store", gu_store)};
+        hle_register("gu:load", gu_load), hle_register("gu:store", gu_store),
+        hle_register("gu:monster", gu_monster)};
     scratch = hle_try_alloc(RM_CONTENT_BATCH_MAX + sizeof services);
     if (!services[0] || !services[1] || !scratch || !fnhook_set_outer(APP_RUN, hle_register("gu:run", app_run))) {
         LOG("[gu] startup unavailable: check GU 1.4.0 and runtime limits\n");

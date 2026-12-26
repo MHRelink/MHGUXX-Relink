@@ -18,6 +18,82 @@ struct RmHostApi;
 typedef int (*RmNativeRegisterContentFn)(const struct RmHostApi *api, const char *json, uint32_t len);
 typedef RmNativeRegisterContentFn RmNativeForgeContentFn;  // old symbol remains an alias
 
+// Optional, independent "rm_native_register_monsters_v1" export. Same once-at-init
+// batch as register_content. Requires a controller with native=true in this
+// batch. Only this mod's controlled species reach its handler.
+// Called synchronously on the GU simulation thread. Copy values, do not retain the
+// frame or reenter GU. All fields are 32-bit, positions and distances are GU units.
+typedef struct RmMonsterFrameV1 {
+    uint32_t size, version, species, instance; // nonzero instance, retired with the actor
+    uint32_t flags, area, move, action;        // action = (GU group << 8) | slot
+    uint32_t hp, max_hp, broken_parts, clip;
+    float sample, delta, position[3], target[3];
+    float distance, bearing, yaw;              // signed relative degrees, absolute degrees
+    uint32_t markers, open_channels, damage;   // marker bits crossed this tick, HP lost
+} RmMonsterFrameV1;
+enum {
+    RM_MONSTER_ENTRY = 1, RM_MONSTER_END = 2, RM_MONSTER_TARGET = 4,
+    RM_MONSTER_DAMAGE = 8, RM_MONSTER_ENRAGED = 16, RM_MONSTER_REACTION = 32,
+    RM_MONSTER_SLAIN = 64, RM_MONSTER_RETIRED = 128, RM_MONSTER_AREA_CHANGED = 256,
+    RM_MONSTER_SPAWN = 512,
+    // preserve_area controllers receive this stop-only callback once while
+    // the same actor is unloaded. Resume is ENTRY | AREA_CHANGED or RETIRED.
+    RM_MONSTER_SUSPEND = 1024,
+    RM_MONSTER_SEEK = 2048, // timed reaction loop or recovery, no new action
+    RM_MONSTER_CAPTURED = 4096, // terminal capture, accompanies SLAIN for V1 compatibility
+    RM_MONSTER_RIDING = 8192 // GU rider confirmed, issue REACTION at ENTRY/END for visual-only struggles
+};
+// A move ID selects the next declared move at an interruptible frame or motion end.
+// UINT32_MAX delegates to the declaration. Actor destruction is notification-only.
+#define RM_MONSTER_DEFAULT UINT32_MAX
+typedef uint32_t (*RmMonsterThinkV1)(const RmMonsterFrameV1 *frame);
+typedef int (*RmNativeRegisterMonstersV1)(const struct RmHostApi *api, const char *json,
+                                         uint32_t len, RmMonsterThinkV1 think);
+
+// rm_native_register_monsters_v2 preserves the immutable v1 frame prefix.
+// No pointers cross the game boundary. The guest validates the requested
+// changes on the simulation owner after this synchronous callback returns.
+// Arrays follow the eight GU stagger slots and the three damage event lanes.
+// Up to sixteen watch_joints are resolved in their manifest order.
+typedef struct RmMonsterViewV2 {
+    RmMonsterFrameV1 base;
+    uint32_t size, version, reaction_part, joint_mask;
+    float rage_left, ailment_left, trap_left, attack_rate;
+    uint8_t staggers[8], breaks[8];
+    int16_t remaining[8], lanes[3][8];
+    float joint[16][3];
+    int16_t break_remaining[8]; // -1 means no independent break threshold
+    uint32_t hunter_action, hunter_hp, signals; // high half = group, low half = action
+} RmMonsterViewV2;
+enum {
+    RM_CONTROL_SPEED = 1, RM_CONTROL_TURN = 2, RM_CONTROL_RAGE = 4,
+    RM_CONTROL_ZONES = 8, RM_CONTROL_DETACH = 16, RM_CONTROL_REACTION = 32,
+    RM_CONTROL_SPAWN_HP = 64, RM_CONTROL_TRAVEL = 128,
+    RM_CONTROL_DROP = 256, RM_CONTROL_SHAKE = 512, RM_CONTROL_GRIP = 1024
+};
+typedef struct RmMonsterControlV2 {
+    uint32_t flags, draw_mask, draw_visible, gate_mask, gate_set;
+    uint32_t alt_zones, tail_joint, reaction_move;
+    float speed, turn_degrees, rage_frames;
+    uint32_t spawn_hp; // optional initial HP for this full-health SPAWN only
+    float travel_x, travel_z; // extra world delta this tick, GU terrain remains authoritative
+    // Watched attachment for DROP and GRIP. GRIP is a single-tick request
+    // only for a struck local solo hunter in a prone GU damage action.
+    uint32_t drop_watch, shake; // watch_joints index, quest camera preset (0..29)
+} RmMonsterControlV2;
+enum {
+    RM_HUNTER_ACTIVE = 1, RM_HUNTER_AIRBORNE = 2,
+    RM_MONSTER_BLIND = 4, RM_MONSTER_ASLEEP = 8,
+    RM_MONSTER_PARALYZED = 16, RM_MONSTER_STUNNED = 32,
+    RM_HUNTER_RESTRAINED = 64, RM_MONSTER_SHOCK_TRAP = 128
+};
+// Only writes under draw_mask and gate_mask are applied. alt_zones bit i
+// selects slot i in the second DTT table. A zero rage_frames requests exit.
+// reaction_move must be a declared non-attacking pose on reaction entry.
+typedef uint32_t (*RmMonsterThinkV2)(const RmMonsterViewV2 *, RmMonsterControlV2 *);
+typedef int (*RmNativeRegisterMonstersV2)(const struct RmHostApi *, const char *,
+                                         uint32_t len, RmMonsterThinkV2 think);
+
 typedef struct RmNativeContentQueryV1 {
     uint32_t size;    // sizeof(RmNativeContentQueryV1)
     uint32_t version; // 1

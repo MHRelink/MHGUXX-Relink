@@ -14,6 +14,7 @@ pub(crate) struct Services {
     log: extern "C" fn(*const u8, usize, u32),
     load: unsafe extern "C" fn(u32, *mut u8, usize) -> i32,
     store: unsafe extern "C" fn(u32, *const u8, usize, u32) -> i32,
+    monster: extern "C" fn(u32, *mut c_void, usize) -> u32,
 }
 static HOST: AtomicPtr<Services> = AtomicPtr::new(core::ptr::null_mut());
 pub(crate) unsafe fn init(ptr: *const Services) {
@@ -21,6 +22,14 @@ pub(crate) unsafe fn init(ptr: *const Services) {
 }
 fn host() -> &'static Services {
     unsafe { &*HOST.load(Ordering::Acquire) }
+}
+
+pub(crate) fn monster(owner: u32, frame: &mut crate::species::controller::Exchange) -> u32 {
+    (host().monster)(
+        owner,
+        core::ptr::from_mut(frame).cast(),
+        core::mem::size_of_val(frame),
+    )
 }
 
 struct Heap;

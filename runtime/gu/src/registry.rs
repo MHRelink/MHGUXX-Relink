@@ -59,13 +59,20 @@ struct Map {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Variant {
+    actor: Option<Actor>,
+    resource_template: Option<u16>,
+    controller: Option<crate::species::controller::Controller>,
+    #[serde(default)]
+    names: Vec<Option<CString>>,
     id: u16,
     template: Option<u16>,
     #[serde(default)]
     no_terrain: bool,
     #[serde(default)]
     resources: Vec<Icon>,
+    #[serde(alias = "icon_tile")]
     atlas: Option<u8>,
+    #[serde(alias = "icon_texture")]
     texture: Option<Texture>,
     hunter_rank_points: Option<u16>,
     alerts_hunters: Option<bool>,
@@ -74,6 +81,14 @@ struct Variant {
     behavior: bool,
     name: CString,
 }
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Actor {
+    Native,
+    Common,
+    CommonNoTerrain,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Icon {
@@ -301,7 +316,7 @@ pub(crate) fn behavior(kind: MonsterKind) -> bool {
     BEHAVIOR.with(|set| set.contains(&kind))
 }
 
-pub(crate) fn apply(bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
     let mut b: Batch = serde_json::from_slice(bytes).map_err(|err| format!("batch: {err}"))?;
     // Validate the complete batch before touching any append-only game tables.
     let items = item::manifest::prepare(b.items)?;
@@ -325,7 +340,7 @@ pub(crate) fn apply(bytes: &[u8]) -> Result<(), String> {
         extended_derivations: edges,
         ..
     } = &equipment;
-    let rewards = monster_rewards::manifest::prepare(b.rewards)?;
+    let mut rewards = monster_rewards::manifest::prepare(b.rewards)?;
     if !has_extras
         && items.is_empty()
         && quests.is_empty()
@@ -496,17 +511,35 @@ pub(crate) fn apply(bytes: &[u8]) -> Result<(), String> {
     }
     seen.clear();
     let mut codes = BTreeSet::new();
-    for m in &b.monsters {
+    if !crate::species::has_room(b.monsters.len()) {
+        return Err("monster resource table full".into());
+    }
+    if owner != 0
+        && !b
+            .monsters
+            .iter()
+            .any(|m| m.controller.as_ref().is_some_and(|c| c.native))
+    {
+        return Err("native monster registration requires a native controller".into());
+    }
+    for m in &mut b.monsters {
         let api = SpeciesManager::current().ok_or("no species manager")?;
         if !seen.insert(m.id)
             || m.name.as_bytes().is_empty()
             || !api.is_available(MonsterKind(m.id))
-            || m.template.is_some_and(|t| {
-                m.no_terrain || !MonsterKind(t).is_valid_large() || !api.is_native(MonsterKind(t))
-            })
-            || m.template.is_none()
+            || m.names.len() > LANGUAGE_SLOTS
+            || m.names.iter().flatten().any(|n| n.is_empty())
+            || [m.template, m.resource_template]
+                .into_iter()
+                .flatten()
+                .any(|t| !MonsterKind(t).is_valid_large() || !api.is_native(MonsterKind(t)))
+            || m.actor
+                .is_some_and(|actor| (actor == Actor::Native) != m.template.is_some())
+            || m.no_terrain && (m.template.is_some() || m.actor == Some(Actor::Common))
+            || m.controller.is_some() && (m.template.is_some() || m.behavior)
+            || m.template.or(m.resource_template).is_none()
                 && (!m.resources.iter().any(|r| r.slot == 0)
-                    || (m.atlas.is_none() && m.texture.is_none()))
+                    || (m.atlas.is_none() && m.texture.is_none() && m.controller.is_none()))
             || m.atlas
                 .is_some_and(|tile| tile >= 196 || m.texture.is_some())
             || m.texture.as_ref().is_some_and(|t| {
@@ -525,6 +558,16 @@ pub(crate) fn apply(bytes: &[u8]) -> Result<(), String> {
             })
         {
             return Err(format!("invalid variant or template {}", m.id));
+        }
+        if let Some(controller) = &mut m.controller {
+            let present = m
+                .resources
+                .iter()
+                .fold(0u64, |bits, r| bits | (1u64 << r.slot));
+            controller
+                .validate(present, m.resource_template.is_some(), owner)
+                .map_err(|e| format!("species {}: {e}", m.id))?;
+            controller.add_rewards(MonsterKind(m.id), &mut rewards)?;
         }
     }
     for r in &rewards {
@@ -575,12 +618,26 @@ pub(crate) fn apply(bytes: &[u8]) -> Result<(), String> {
             })
             .collect();
         let paths = Box::leak(paths.into_boxed_slice());
-        let name = SpeciesName::Single(Box::leak(m.name.into_boxed_c_str()));
+        let fallback: &'static core::ffi::CStr = Box::leak(m.name.into_boxed_c_str());
+        let name = if m.names.is_empty() {
+            SpeciesName::Single(fallback)
+        } else {
+            let mut names = [Some(fallback); LANGUAGE_SLOTS];
+            for (dst, src) in names.iter_mut().zip(m.names) {
+                if let Some(name) = src {
+                    *dst = Some(Box::leak(name.into_boxed_c_str()));
+                }
+            }
+            SpeciesName::Localized(names)
+        };
         let icon = match m.texture {
             Some(t) => SpeciesIcon::Texture {
                 code: t.code,
                 path: Box::leak(t.path.into_boxed_c_str()),
             },
+            None if m.atlas.is_none() && m.template.or(m.resource_template).is_none() => {
+                SpeciesIcon::Atlas(0)
+            }
             None => m
                 .atlas
                 .map_or(SpeciesIcon::Inherit, |n| SpeciesIcon::Atlas(n.into())),
@@ -588,19 +645,25 @@ pub(crate) fn apply(bytes: &[u8]) -> Result<(), String> {
         let mut variant = SpeciesDefinition::custom(id, paths, name, icon);
         if let Some(t) = m.template {
             variant.base = MonsterBase::Native(MonsterKind(t));
+        } else if m.no_terrain || m.actor == Some(Actor::CommonNoTerrain) {
+            variant.base = MonsterBase::CommonLargeNoTerrain;
+        }
+        if let Some(t) = m.resource_template.or(m.template) {
             variant.resources = ResourceSource::Native {
                 base: MonsterKind(t),
                 overrides: paths,
             };
-        } else if m.no_terrain {
-            variant.base = MonsterBase::CommonLargeNoTerrain;
         }
         variant.hunter_rank_points = m.hunter_rank_points;
         variant.alerts_hunters = m.alerts_hunters;
-        SpeciesManager::current()
-            .ok_or("no species manager")?
-            .register(&variant)
-            .map_err(|e| format!("variant {}: {e:?}", m.id))?;
+        if let Some(controller) = m.controller {
+            controller.install(variant, owner)?;
+        } else {
+            SpeciesManager::current()
+                .ok_or("no species manager")?
+                .register(&variant)
+                .map_err(|e| format!("variant {}: {e:?}", m.id))?;
+        }
         if let Some(track) = m.bgm
             && !crate::bgm::fixed(id, track.path, track.track)
         {

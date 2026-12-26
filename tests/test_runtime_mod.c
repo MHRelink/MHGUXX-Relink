@@ -33,6 +33,7 @@ static int set_env(const char *k, const char *v) { return setenv(k, v, 1); }
 #include "runtime_mod.h"
 #include <pthread.h>
 #include "runtime_mod_internal.h"
+#include "runtime_mod_pcm.h"
 #include "runtime_mod_ui.h"
 #include "mod_native_scoped.h"
 extern int rm_native_panel_focus_v1(const struct RmHostApi *, int, int);
@@ -3167,6 +3168,70 @@ static void test_content_c(const char *backend, const char *ini) {
     CHECK(batches == 2);
     printf("register_content %s: %d batches\n", backend, batches);
 }
+static uint32_t monster_owners[2], monster_result;
+static int monster_count;
+static uint32_t accept_monster_batch(Cpu *cpu, const char *json, uint32_t len) {
+    (void)cpu;
+    CHECK(monster_count < 2 && len == strlen(json) && strstr(json, "\"monsters\""));
+    CHECK(rm_monster_batch_owner() != 0);
+    monster_owners[monster_count++] = rm_monster_batch_owner();
+    return monster_result;
+}
+
+static void test_monster_dispatch(void) {
+    const char *ids[] = {"native-monster1", "native-monster2"};
+#ifdef _WIN32
+    const char *ini = "kind=native\nnative=monster.dll\nnative_abi_min=17\n";
+#else
+    const char *ini = "kind=native\nnative=monster.so\nnative_abi_min=17\n";
+#endif
+    mod(ids[0], ini, "");
+    mod(ids[1], ini, "");
+    RmMonsterViewV2 view = {
+        .base = {.size = sizeof(RmMonsterFrameV1), .version = 1, .instance = 7, .move = 5},
+        .size = sizeof view, .version = 2, .joint_mask = 1, .joint = {{24.f}}};
+    RmMonsterControlV2 control = {0};
+    for (monster_result = 0; monster_result <= 1; ++monster_result) {
+        monster_count = 0;
+        start(ids, 2);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_content_pending());
+        CHECK(!runtime_mods_monster_ready(ids[0]) && !runtime_mods_monster_ready(ids[1]));
+        runtime_mods_content_drain(NULL, accept_monster_batch);
+        CHECK(monster_count == 2 && monster_owners[0] != monster_owners[1] && !rm_monster_batch_owner());
+        CHECK(!runtime_mods_content_pending());
+        CHECK(runtime_mods_monster_ready(ids[0]) == !monster_result);
+        CHECK(runtime_mods_monster_ready(ids[1]) == !monster_result);
+        CHECK(rm_monster_think(0, &view, &control) == RM_MONSTER_DEFAULT);
+        CHECK(rm_monster_think(UINT32_MAX, &view, &control) == RM_MONSTER_DEFAULT);
+        view.size--;
+        CHECK(rm_monster_think(monster_owners[0], &view, &control) == RM_MONSTER_DEFAULT);
+        view.size++;
+        view.base.version++;
+        CHECK(rm_monster_think(monster_owners[1], &view, &control) == RM_MONSTER_DEFAULT);
+        view.base.version--;
+        control = (RmMonsterControlV2){0};
+        uint32_t a = rm_monster_think(monster_owners[0], &view, &control);
+        CHECK(!control.flags);
+        uint32_t b = rm_monster_think(monster_owners[1], &view, &control);
+        float sink[6] = {0};
+        rm_pcm_mix(sink, 1, 48000, NULL);
+        if (!monster_result) {
+            CHECK(a == 6 && b == 7 && control.flags == RM_CONTROL_TURN && control.turn_degrees == 24.f);
+            CHECK(sink[0] == .375f && sink[1] == .1875f);
+        } else {
+            CHECK(a == RM_MONSTER_DEFAULT && b == RM_MONSTER_DEFAULT && !control.flags);
+            CHECK(sink[0] == 0 && sink[1] == 0);
+        }
+        stop();
+        CHECK(!runtime_mods_monster_ready(ids[0]));
+        memset(sink, 0, sizeof sink);
+        rm_pcm_mix(sink, 1, 48000, NULL);
+        CHECK(sink[0] == 0 && sink[1] == 0);  // pending second sample retired with its owner
+    }
+    puts("V1/V2 monster dispatch, batch ownership, rejection, PCM and shutdown OK");
+}
+
+
 static void test_content_batch(void) {
     bridge_backend = "lua";
     const char *ids[] = {"forge-bridge", "forge-rows", "forge-rollback", "forge-invalid"};
@@ -4740,6 +4805,7 @@ int main(int argc, char **argv) {
     test_mhgu_content_meta();
     test_mhgu_on_damage_settle();
     test_content_batch();
+    test_monster_dispatch();
     test_mhgu_art_capacity();
     test_mhgu_arts_list();
     test_mhgu_commands();

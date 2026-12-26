@@ -43,6 +43,7 @@ pub enum ResourceSlot {
     BaseParameters,
     Tuning,
     Parts,
+    MotionParameters = 35, // FUP. Slot 36 is reserved for actor-specific handling.
     Commands = 37,
     Hyper,
     HyperG,
@@ -63,7 +64,7 @@ impl ResourceSlot {
     pub fn from_id(id: u8) -> Option<Self> {
         use ResourceSlot::*;
         const SLOTS: &[ResourceSlot] = &[
-            Model, TailModel, ExtraModel, ModelProperties, Motion0, Motion1, Motion2, Motion3, Motion4, Motion5, Motion6, CameraMotion, SoundCall, SoundBank, SoundPointsCommon, SoundPointsUnique, EffectCommon, EffectUnique, EffectMotion0, EffectMotion1, EffectMotion2, EffectMotion3, EffectMotion4, EffectMotion5, EffectMotion6, Shell, Attack, ExtraAttack, HitSize, ExtraHitSize, Body, CameraBody, BaseParameters, Tuning, Parts, Commands, Hyper, HyperG, AreaLink, AreaEat, MapInfo, AreaSelect, AreaPatrol, OptionalMotion, Carve0, Carve1, Carve2, Carve3, Carve4,
+            Model, TailModel, ExtraModel, ModelProperties, Motion0, Motion1, Motion2, Motion3, Motion4, Motion5, Motion6, CameraMotion, SoundCall, SoundBank, SoundPointsCommon, SoundPointsUnique, EffectCommon, EffectUnique, EffectMotion0, EffectMotion1, EffectMotion2, EffectMotion3, EffectMotion4, EffectMotion5, EffectMotion6, Shell, Attack, ExtraAttack, HitSize, ExtraHitSize, Body, CameraBody, BaseParameters, Tuning, Parts, MotionParameters, Commands, Hyper, HyperG, AreaLink, AreaEat, MapInfo, AreaSelect, AreaPatrol, OptionalMotion, Carve0, Carve1, Carve2, Carve3, Carve4,
         ];
         SLOTS.iter().copied().find(|&slot| slot as u8 == id)
     }

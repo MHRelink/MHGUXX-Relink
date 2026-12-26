@@ -14,6 +14,7 @@ use gu_bindings::{
     },
     sync::Shared,
 };
+pub(crate) mod controller;
 mod custom;
 mod hunt;
 pub(crate) mod icon;
@@ -51,6 +52,19 @@ pub(crate) fn common_large(id: MonsterKind) -> bool {
         defs.get(&id)
             .is_some_and(|d| d.data.base_template.is_none())
     })
+}
+
+// A named manifest species always consumes a private resource row. Check the
+// whole batch before publishing the first definition to the append-only table.
+pub(crate) fn has_room(additional: usize) -> bool {
+    additional == 0
+        || DEFINITIONS.with(|defs| {
+            let used = defs
+                .values()
+                .filter(|d| d.layout >= custom::FIRST as u32)
+                .count();
+            custom::next_row(used + additional - 1).is_some()
+        })
 }
 
 pub(crate) fn texture_taken(code: u32) -> bool {
