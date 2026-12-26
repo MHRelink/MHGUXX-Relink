@@ -11,7 +11,7 @@ const DECODER: util.TextDecoder = new util.TextDecoder('utf-8');
 
 export async function encryptSecret(plain: string): Promise<string> {
   if (plain.length === 0) return '';
-  const out: string = B64.encodeToStringSync(ENCODER.encodeInto(plain));
+  const out: string = B64.encodeToStringSync(ENCODER.encode(plain));
   return out;
 }
 

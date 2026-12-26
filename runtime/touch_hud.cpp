@@ -371,7 +371,10 @@ extern "C" void touch_hud_draw(void) {
     const float alpha = current_opacity();
     const TouchIconState st = icon_state();
     ImDrawList *dl = ImGui::GetBackgroundDrawList();
+    const bool pad_active = touch_pad_active();  // OHOS: hardware controller in use - only Home stays on screen
     for (int ctl = 0; ctl < TOUCH_CTL_COUNT; ++ctl) {
+        if (pad_active && ctl != TOUCH_CTL_HOME)
+            continue;
         const TouchLayoutEntry &e = lay->ctl[ctl];
         if (e.hidden)
             continue;
@@ -395,7 +398,7 @@ extern "C" void touch_hud_draw(void) {
         }
     }
     // The lock-on by the target camera icon: a padlock (gold and ringed while locked), old touch.cpp's target overlay.
-    if (config_live_lock_on()) {
+    if (config_live_lock_on() && !pad_active) {
         float tx0, ty0, tx1, ty1;
         if (hud_touch_target_rect(w, h, &tx0, &ty0, &tx1, &ty1)) {
             const bool locked = lock_on_locked();

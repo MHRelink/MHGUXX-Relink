@@ -754,7 +754,9 @@ static void control_poll(void) {
                 continue;
             }
             if (!strcmp(cmd, "joincode")) {  // joincode <session code>: (tests) Join by code, as the Friends tab does
+#if defined(MHGU_DUAL_SCREEN)  // (net/net.h, included with the dual screen only)
                 LOG("[control] joincode %s: %s\n", arg, ldn_join_code(arg, NULL) ? "asked" : "not a code");
+#endif
                 continue;
             }
             if (!strcmp(cmd, "keyev")) {  // keyev <SDL key name> <0|1>: that key pressed / released (tests: SDL's own event)
@@ -2285,6 +2287,10 @@ void host_input_update(void) {
         touch_set_combos(masks, labels);
     }
     if (config_live_touch_enable()) {
+#if defined(MHGU_OHOS)
+        extern int core_pad_active(void);  // runtime/platform/ohos_gamepad.c
+        touch_set_pad_active(core_pad_active());  // the pad hides the touch controls (Home stays)
+#endif
         const uint64_t before_touch = b;
         const bool item_l = touch_active && host_item_tick(plat_now_ns());  // (a held finger on the bar: the game's L)
         const unsigned want = touch_input(&b, &lx, &ly, &rx, &ry, input_view_weapon(),

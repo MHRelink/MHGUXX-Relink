@@ -444,6 +444,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(render_h);
     SAME(fps);
     SAME(fsr);
+    SAME(accel_preset);
     SAME(upscaler_method);
     SAME(fsr_quality);
     SAME(fsr_sharpness);
@@ -2350,6 +2351,7 @@ void reset_section() {
         break;
     case 1:
         c.fsr = f.fsr;
+        c.accel_preset = f.accel_preset;
         c.fsr_quality = f.fsr_quality;
         c.fsr_sharpness = f.fsr_sharpness;
         c.fsr_objmotion = f.fsr_objmotion;
@@ -3085,6 +3087,15 @@ std::vector<Row> main_rows() {
         add_choice(r, "deckfixes", "Steam Deck fixes (Experimental)", c.deck_fixes, {tr("Off"), tr("On"), tr("Auto")},
                    [](int v) { c.deck_fixes = v; }, ini("SteamDeckFixes"));
 #endif
+#if defined(MHGU_OHOS)
+        header(r, "accel.header", "Graphics acceleration");
+        add_choice(r, "accel.preset", "Acceleration preset", c.accel_preset,
+                   {tr("Off"), tr("Balanced"), tr("Quality")}, [](int v) { c.accel_preset = v; }, ini("AccelPreset"));
+#endif
+#if !defined(MHGU_OHOS)
+        // OHOS: the acceleration preset above drives all of this ([Upscaler] FSR stays On so the XEngine path
+        // exists, FSRQuality is set for the Quality preset); the technical switches stay for other platforms
+        // and for the ini (advanced users).
         add_bool(r, "fsr", "FSR", &c.fsr, ini("FSR"));
         if (c.hdr) {  // (FSR's input stays 8-bit: with HDR it is off, config.c)
             r.back().enabled = false;
@@ -3102,6 +3113,7 @@ std::vector<Row> main_rows() {
             number(r, "fsr.reactive", tr("Reactive mask"), &c.fsr_reactive, lo("Reactive"), hi("Reactive"), .05f, ini("Reactive"));
             add_bool(r, "fsr.surfaces", "Animated surfaces", &c.fsr_animsurf, ini("AnimSurf"));
         }
+#endif
         header(r, "hdr.header", "HDR");
         add_bool(r, "hdr", "HDR", &c.hdr, ini("HDR"));
         if (g_config.fsr)  // (FSR running: it is turned off, for HDR, at the next start)

@@ -80,6 +80,7 @@ extern "C" {
 #include "perfstats.h"
 #include "touch_displays.h"
 
+
 extern "C" volatile uint64_t g_present_count;  // (runtime/rt.h: frames the game presented)
 
 #define LOG(...) rt_log(__VA_ARGS__)  // (log.c: each line stamped with the local time)
@@ -1920,6 +1921,8 @@ void overlay_frame(void *cpu) {
     forge_imgui_run(cpu, FORGE_IMGUI_FREE_RENDER);
 #ifdef MHGU_OHOS
 #endif
+    // Hide the on-screen controls while a hardware controller is being used (ohos_gamepad.c's 8 s idle window):
+    // both drive the same virtual gamepad, and dead icons over the picture are only in the way.
     if (!g_open && config_live_touch_enable() && !touch_edit_active()) touch_hud_draw();
     if (paused) draw_paused();
     if (notice) draw_notice(now, scale);

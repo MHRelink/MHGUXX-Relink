@@ -3,6 +3,8 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import mhgu from 'libmhgu.so';
+import zlib from '@ohos.zlib';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { WebDavClient } from './WebDav';
 import { SIZE_MHXX } from './SaveConvert';
 
@@ -139,6 +141,54 @@ export class SaveArchive {
 
   // 解开 ZIP 取 system（对齐安卓 SaveArchive.extractEntry：名称白名单、单 system、CRC 校验、
   // 加密位拒绝、EOCD 计数一致；接受 MHGU 5,159,100 与 MHXX 4,726,152 两种大小）
+  // 中央目录里有没有 deflate（method 8）的条目。有的话 zipInflate（dlsym core 里的 zlib）
+  // 会在主线程 SIGSEGV（实测，地址固定），改走系统 @ohos.zlib 解压整个包再取 system。
+  static hasDeflateEntry(data: Uint8Array): boolean {
+    if (data == null || data.length < 22) return false;
+    const dv: DataView = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    let eocd: number = -1;
+    for (let i: number = data.length - 22; i >= 0 && i >= data.length - 65557; i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) return false;
+    const count: number = dv.getUint16(eocd + 10, true);
+    let p: number = dv.getUint32(eocd + 16, true);
+    for (let i: number = 0; i < count && p + 46 <= data.length; i++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      if (dv.getUint16(p + 10, true) === 8) return true;
+      const nameLen: number = dv.getUint16(p + 28, true);
+      const extraLen: number = dv.getUint16(p + 30, true);
+      const commentLen: number = dv.getUint16(p + 32, true);
+      p += 46 + nameLen + extraLen + commentLen;
+    }
+    return false;
+  }
+
+  // 系统 zlib 解压整个 zip 到 dir，读回 system 条目（官方 @ohos.zlib，不经 dlsym）。
+  static async extractSystemViaKit(raw: Uint8Array, cacheDir: string): Promise<Uint8Array> {
+    const base: string = cacheDir + '/dl-' + Date.now();
+    fs.mkdirSync(base, true);
+    const zipPath: string = base + '/in.zip';
+    const outDir: string = base + '/out';
+    fs.mkdirSync(outDir, true);
+    const f: fs.File = fs.openSync(zipPath, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+    fs.writeSync(f.fd, raw.slice().buffer);
+    fs.closeSync(f.fd);
+    try {
+      await zlib.decompressFile(zipPath, outDir);
+    } catch (e1) {
+      throw e1 as Error;
+    }
+    let names: string[] = [];
+    try { names = fs.listFileSync(outDir); } catch (e2) { names = ['<list failed>']; }
+    const sf: fs.File = fs.openSync(outDir + '/system', fs.OpenMode.READ_ONLY);
+    const st: fs.Stat = fs.statSync(sf.fd);
+    const buf: ArrayBuffer = new ArrayBuffer(st.size);
+    fs.readSync(sf.fd, buf);
+    fs.closeSync(sf.fd);
+    return new Uint8Array(buf);
+  }
+
   static parse(data: Uint8Array, wantEntry: string): Uint8Array {
     if (data == null || data.length === 0) throw new ZipFormatError('压缩包是空的（ZIP）。');
     if (data.length > 16 * 1024 * 1024) throw new ZipFormatError('压缩包太大（ZIP）：上限 16 MiB。');

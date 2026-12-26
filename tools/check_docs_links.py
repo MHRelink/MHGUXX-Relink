@@ -8,7 +8,7 @@ import re, sys, unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SKIP_DIRS = {'third_party', 'build', 'obj', '.work', '.git', 'dist', 'node_modules', 'target', 'game_resources', 'research'}
+SKIP_DIRS = {'third_party', 'build', 'obj', '.work', '.git', 'dist', 'node_modules', 'target', 'game_resources', 'research', 'ohos-xengine-guide'}  # ohos-xengine-guide: Huawei 官方文档原样转存，链接指向华为站点结构，不在本仓库
 LINK = re.compile(r'!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)')
 HTML = re.compile(r'<a\s+[^>]*href="([^"]+)"', re.I)
 HEADING = re.compile(r'^(#{1,6})\s+(.*?)\s*#*\s*$')
@@ -50,6 +50,10 @@ def anchors(path):
 
 def check(path, cache):
     text = path.read_text(encoding='utf-8')
+    # Huawei 官方文档原样转存（front-matter 带 url: https://developer.huawei.com/...）：链接指向华为站点
+    # 结构，本仓库不存在对应文件——转存件不参与链接校验（docs/ohos-accel 的 xeg*.md 与 ohos-xengine-guide）。
+    if re.match(r'^(---\n)?url:\s*https://developer\.huawei\.com', text):
+        return []
     errs, in_fence = [], False
     for lineno, line in enumerate(text.splitlines(), 1):
         if CODE_FENCE.match(line.strip()):

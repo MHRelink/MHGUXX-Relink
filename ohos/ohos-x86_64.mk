@@ -44,8 +44,9 @@ IMGUI_VK     :=
 IMGUI_VK_INC :=
                 # The host layer: linux.c is the implementation, ohos.c the app-package half (the Makefile picks platform/ohos.c).
 RT_SRC   += runtime/platform/linux.c runtime/platform/ohos_window.c runtime/platform/ohos_input.c \
-            runtime/platform/ohos_pad.c runtime/platform/ohos_gamepad.c runtime/platform/ohos_ime.c \
-            runtime/platform/ohos_sched.c runtime/platform/ohos_perf.c
+            runtime/platform/ohos_pad.c runtime/platform/ohos_gamepad.c runtime/platform/ohos_compat.c runtime/platform/ohos_ime.c \
+            runtime/platform/ohos_sched.c runtime/platform/ohos_perf.c \
+            runtime/platform/ohos_xengine.c runtime/platform/ohos_xengine_vrs.c
 
 # ---- dependencies (prebuilt; ohos/scripts/deps.env is the audited source of truth) -------------------
 SDL3        := prebuilt

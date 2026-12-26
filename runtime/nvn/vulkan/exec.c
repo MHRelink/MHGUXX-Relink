@@ -32,6 +32,9 @@
 #include "../scene_pass.h"
 #include "scene_fx.h"
 #include "vk.h"
+#ifdef MHGU_OHOS
+#include "../../platform/ohos_xengine.h"
+#endif
 #ifdef MHGU_DUAL_SCREEN
 #include "bottom_hud.h"
 #endif
@@ -865,7 +868,96 @@ void vk_exec_init(void) { st_defaults(); rm_scene_enable(); }
 // ================================================================== render passes and framebuffers
 static pthread_mutex_t rp_lock = PTHREAD_MUTEX_INITIALIZER;  // (pipeline workers ask for render passes too)
 
-VkRenderPass vk_render_pass(const VkFormat *color, uint32_t ncolor, VkFormat depth, uint32_t samples) {
+// rate: the pass also reads the XEngine VRS rate image as a fragment shading rate attachment (MHGU_OHOS).
+// The rate attachment is appended LAST (R8_UINT, load LOAD - the kit filled it before the pass) and declared
+// through VkRenderPassFragmentShadingRateAttachmentInfoKHR; its granularity comes from g_vk.fsr_rate_texel.
+#ifdef MHGU_OHOS
+// rate: the pass also reads the XEngine VRS rate image as a fragment shading rate attachment. The rate
+// attachment is appended LAST (R8_UINT, load LOAD - the kit filled it before the pass) and declared through
+// VkFragmentShadingRateAttachmentInfoKHR; its granularity comes from g_vk.fsr_rate_texel. The *2 create-info
+// family is what carries that struct, so this variant is all-2 where the OHOS headers have it.
+// The XEngine VRS tile size (the codelab's VRS_TILE_SIZE): the kit's adaptiveTileSize AND the shading rate
+// attachment's texel size, so the image is one texel per VRS_TILE x VRS_TILE pixel tile.
+#define VRS_TILE 16u
+static VkRenderPass rp_build_ohos(const VkFormat *color, uint32_t ncolor, VkFormat depth, uint32_t samples, bool rate) {
+    static struct { VkFormat c[8], d; uint32_t n, s; bool rate; VkRenderPass rp; } tab[256];
+    static int ntab;
+    pthread_mutex_lock(&rp_lock);
+    for (int i = 0; i < ntab; i++)
+        if (tab[i].n == ncolor && tab[i].d == depth && tab[i].s == samples && tab[i].rate == rate &&
+            !memcmp(tab[i].c, color, ncolor * sizeof *color)) {
+            VkRenderPass rp = tab[i].rp;
+            pthread_mutex_unlock(&rp_lock);
+            return rp;
+        }
+    VkAttachmentDescription2 a2[10];
+    VkAttachmentReference2 cref2[8], dref2, rref2;
+    uint32_t na = 0;
+    // (MSAA: the multisampled images stay in their attachment layouts: textures.c vk_tex_ms)
+    VkImageLayout cl = samples > 1 ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
+    VkImageLayout dl = samples > 1 ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
+    for (uint32_t i = 0; i < ncolor; i++) {
+        if (color[i] == VK_FORMAT_UNDEFINED) { cref2[i] = (VkAttachmentReference2){VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, NULL, VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_GENERAL}; continue; }
+        a2[na] = (VkAttachmentDescription2){.sType = VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2, .format = color[i], .samples = (VkSampleCountFlagBits)samples,
+                                            .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+                                            .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+                                            .initialLayout = cl, .finalLayout = cl};
+        cref2[i] = (VkAttachmentReference2){VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, NULL, na++, cl};
+    }
+    if (depth != VK_FORMAT_UNDEFINED) {
+        a2[na] = (VkAttachmentDescription2){.sType = VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2, .format = depth, .samples = (VkSampleCountFlagBits)samples,
+                                            .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+                                            .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_STORE,
+                                            .initialLayout = dl, .finalLayout = dl};
+        dref2 = (VkAttachmentReference2){VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, NULL, na++, dl};
+    }
+    VkSubpassDescription2 sp2 = {.sType = VK_STRUCTURE_TYPE_SUBPASS_DESCRIPTION_2, .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                 .colorAttachmentCount = ncolor, .pColorAttachments = cref2,
+                                 .pDepthStencilAttachment = depth != VK_FORMAT_UNDEFINED ? &dref2 : NULL};
+    // (the full barriers around passes order them; these keep the implicit external dependencies broad)
+    VkSubpassDependency2 dep2[2] = {
+        {VK_STRUCTURE_TYPE_SUBPASS_DEPENDENCY_2, NULL, VK_SUBPASS_EXTERNAL, 0, VK_STAGES_ALL, VK_STAGES_ALL & ~(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT),
+         VK_ACCESS_ALL_WRITES, VK_ACCESS_ALL, 0},
+        {VK_STRUCTURE_TYPE_SUBPASS_DEPENDENCY_2, NULL, 0, VK_SUBPASS_EXTERNAL, VK_STAGES_ALL & ~(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT), VK_STAGES_ALL,
+         VK_ACCESS_ALL_WRITES, VK_ACCESS_ALL, 0}};
+    VkRenderPassCreateInfo2 ci2 = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2, .attachmentCount = na, .pAttachments = a2,
+                                   .subpassCount = 1, .pSubpasses = &sp2, .dependencyCount = 2, .pDependencies = dep2};
+    VkFragmentShadingRateAttachmentInfoKHR fsra;
+    if (rate) {  // (the rate image itself is made in begin_pass; only its declaration lives here)
+        // the codelab's layout for a rate attachment: FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR, texel =
+        // VRS_TILE (the kit's adaptiveTileSize). The image is transitioned into it before the pass and back
+        // to GENERAL after (begin_pass / vk_end_pass), so the rest of the pipeline never sees it.
+        a2[na] = (VkAttachmentDescription2){.sType = VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_2, .format = VK_FORMAT_R8_UINT, .samples = VK_SAMPLE_COUNT_1_BIT,
+                                            .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+                                            .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+                                            .initialLayout = VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
+                                            .finalLayout = VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR};
+        rref2 = (VkAttachmentReference2){VK_STRUCTURE_TYPE_ATTACHMENT_REFERENCE_2, NULL, na++,
+                                         VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR};
+        fsra = (VkFragmentShadingRateAttachmentInfoKHR){
+            .sType = VK_STRUCTURE_TYPE_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR,
+            .pFragmentShadingRateAttachment = &rref2,
+            .shadingRateAttachmentTexelSize = {VRS_TILE, VRS_TILE}};
+        ci2.pNext = &fsra;
+    }
+    VkRenderPass rp;
+    VK_CHECK(vkCreateRenderPass2(g_vk.dev, &ci2, NULL, &rp));
+    if (ntab < 256) {
+        memcpy(tab[ntab].c, color, ncolor * sizeof *color);
+        tab[ntab].n = ncolor; tab[ntab].d = depth; tab[ntab].s = samples; tab[ntab].rate = rate; tab[ntab].rp = rp;
+        ntab++;
+    }
+    pthread_mutex_unlock(&rp_lock);
+    return rp;
+}
+static VkRenderPass rp_build(const VkFormat *color, uint32_t ncolor, VkFormat depth, uint32_t samples, bool rate) {
+    return rp_build_ohos(color, ncolor, depth, samples, rate);
+}
+#else
+// (unchanged legacy path: the OHOS-only rate attachment above needs the *2 create-info family, which older
+// Android NDK headers do not carry; rate is always false here.)
+static VkRenderPass rp_build(const VkFormat *color, uint32_t ncolor, VkFormat depth, uint32_t samples, bool rate) {
+    (void)rate;
     static struct { VkFormat c[8], d; uint32_t n, s; VkRenderPass rp; } tab[256];
     static int ntab;
     pthread_mutex_lock(&rp_lock);
@@ -878,7 +970,6 @@ VkRenderPass vk_render_pass(const VkFormat *color, uint32_t ncolor, VkFormat dep
     VkAttachmentDescription a[9];
     VkAttachmentReference cref[8], dref;
     uint32_t na = 0;
-    // (MSAA: the multisampled images stay in their attachment layouts: textures.c vk_tex_ms)
     VkImageLayout cl = samples > 1 ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
     VkImageLayout dl = samples > 1 ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
     for (uint32_t i = 0; i < ncolor; i++) {
@@ -898,7 +989,6 @@ VkRenderPass vk_render_pass(const VkFormat *color, uint32_t ncolor, VkFormat dep
     }
     VkSubpassDescription sp = {.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS, .colorAttachmentCount = ncolor,
                                .pColorAttachments = cref, .pDepthStencilAttachment = depth != VK_FORMAT_UNDEFINED ? &dref : NULL};
-    // (the full barriers around passes order them; these keep the implicit external dependencies broad)
     VkSubpassDependency dep[2] = {
         {VK_SUBPASS_EXTERNAL, 0, VK_STAGES_ALL, VK_STAGES_ALL & ~(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT),
          VK_ACCESS_ALL_WRITES, VK_ACCESS_ALL, 0},
@@ -916,6 +1006,16 @@ VkRenderPass vk_render_pass(const VkFormat *color, uint32_t ncolor, VkFormat dep
     pthread_mutex_unlock(&rp_lock);
     return rp;
 }
+#endif
+
+VkRenderPass vk_render_pass(const VkFormat *color, uint32_t ncolor, VkFormat depth, uint32_t samples) {
+    return rp_build(color, ncolor, depth, samples, false);
+}
+#ifdef MHGU_OHOS
+static VkRenderPass vk_render_pass_rate(const VkFormat *color, uint32_t ncolor, VkFormat depth, uint32_t samples) {
+    return rp_build(color, ncolor, depth, samples, true);
+}
+#endif
 
 #define FB_TAB 1024
 typedef struct { VkRenderPass rp; VkImageView v[9]; uint32_t n, w, h; VkFramebuffer fb; } FbEnt;
@@ -1248,7 +1348,59 @@ static void ui_group_add(float *m, float pos_z, float pos_x, float pos_y, int va
     ui_group.p[ui_group.n].recent = ui_nrecent - 1;  // (cbuf_info recorded it just before)
     ui_group.n++;
 }
+#ifdef MHGU_OHOS
+#endif
 static VkRenderPass pass_rp;
+#ifdef MHGU_OHOS
+// XEngine adaptive VRS (runtime/platform/ohos_xengine_vrs.c): the rate image the kit fills each frame, read
+// by the main pass's fragment shading rate attachment. The image lives in GENERAL end to end - the kit's
+// dispatch writes it there and the pass reads it there - so there is no layout churn, only the port's broad
+// full barriers around each step. Only the game's full-size single-sample colour+depth pass gets one; every
+// other pass (MSAA, FXAA, the HUD-only ones) keeps the plain render pass, and pipelines simply compile again
+// against that pass's render pass (they are keyed by it).
+static struct { VkImage image; VkImageView view; VmaAllocation mem; uint32_t w, h; } vrs_rate;
+static bool vrs_rate_used;  // the current pass declared it (for one-time per-pass work)
+static bool vrs_rate_make(uint32_t w, uint32_t h) {
+    if (vrs_rate.image) {
+        if (vrs_rate.w == w && vrs_rate.h == h) return true;
+        vkDestroyImageView(g_vk.dev, vrs_rate.view, NULL);
+        vmaDestroyImage(g_vk.vma, vrs_rate.image, vrs_rate.mem);
+        memset(&vrs_rate, 0, sizeof vrs_rate);
+    }
+    // the kit's rate image is one texel per VRS_TILE x VRS_TILE pixel tile (the codelab sizes it
+    // w / VRS_TILE_SIZE x h / VRS_TILE_SIZE, texel = VRS_TILE_SIZE - not the driver's maximum texel)
+    uint32_t rw = (w + VRS_TILE - 1) / VRS_TILE, rh = (h + VRS_TILE - 1) / VRS_TILE;
+    VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+                            .format = VK_FORMAT_R8_UINT,  // (the shading rate attachment format: two 2-bit rates per texel)
+                            .extent = {rw, rh, 1}, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+                            // the codelab: LINEAR tiling, and the attachment usage bit is what lets the pass
+                            // consume it as a fragment shading rate attachment at all (plus STORAGE, the kit
+                            // writes it from a compute shader)
+                            .tiling = VK_IMAGE_TILING_LINEAR,
+                            .usage = VK_IMAGE_USAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                                     VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
+                            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+    if (vmaCreateImage(g_vk.vma, &ci, &ai, &vrs_rate.image, &vrs_rate.mem, NULL) != VK_SUCCESS) {
+        LOG("[xeg-vrs] rate image %ux%u: allocation failed\n", rw, rh);
+        memset(&vrs_rate, 0, sizeof vrs_rate);
+        return false;
+    }
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = vrs_rate.image,
+                                .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R8_UINT,
+                                .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    if (vkCreateImageView(g_vk.dev, &vi, NULL, &vrs_rate.view) != VK_SUCCESS) {
+        vmaDestroyImage(g_vk.vma, vrs_rate.image, vrs_rate.mem);
+        memset(&vrs_rate, 0, sizeof vrs_rate);
+        LOG("[xeg-vrs] rate image view failed\n");
+        return false;
+    }
+    vk_image_init_layout(vk_cmd(), vrs_rate.image, VK_IMAGE_ASPECT_COLOR_BIT);  // UNDEFINED -> GENERAL
+    vrs_rate.w = w, vrs_rate.h = h;
+    LOG("[xeg-vrs] rate image %ux%u (texel %ux%u) for pass %ux%u\n", rw, rh, VRS_TILE, VRS_TILE, w, h);
+    return true;
+}
+#endif  // MHGU_OHOS
 // The pass's targets are larger than the guest's: FSR's output-size stand-ins (fsr.c) or resolution scaling (textures.c
 // tex_scalable). The guest's viewports and scissors are multiplied by these.
 static float pass_sx = 1.0f, pass_sy = 1.0f;
@@ -1583,6 +1735,20 @@ void vk_end_pass(void) {
         }
     }
     vkCmdEndRenderPass(vk_cmd());
+#ifdef MHGU_OHOS
+    if (vrs_rate_used && vrs_rate.image) {  // back to GENERAL: the kit's compute expects it there next frame
+        VkImageMemoryBarrier rb = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                   .srcAccessMask = VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR,
+                                   .dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+                                   .oldLayout = VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
+                                   .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                   .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                   .image = vrs_rate.image,
+                                   .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        vkCmdPipelineBarrier(vk_cmd(), VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR,
+                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &rb);
+    }
+#endif
     in_pass = false;
     if (filtered) {
         // vk_render_pass uses GENERAL and external dependencies covering
@@ -1985,7 +2151,7 @@ static void begin_pass(void) {
     st.rt_dirty = false;
     VkCommandBuffer cb = vk_cmd();
     vk_full_barrier(cb);  // passes, copies and dispatches see each other's results
-    VkImageView views[9];
+    VkImageView views[10];  // (MHGU_OHOS: +1 for the XEngine VRS rate image as the pass's last attachment)
     TexBackend *att[9];  // per view: its image, the format it's rendered as, colour index (-1 depth)
     VkFormat att_fmt[9];
     int att_index[9];
@@ -2126,12 +2292,54 @@ static void begin_pass(void) {
         if (!pass_msaa) vk_ms_resolve(att[k]);  // (rendered into directly: up to date first)
         att[k]->ms_valid = pass_msaa;
     }
-    pass_rp = vk_render_pass(pass_color, pass_ncolor, pass_depth, pass_samples);
+    // XEngine adaptive VRS: the game's own full-size pass gets the rate attachment (see the statics above).
+    // The kit's dispatch (previous frame's colour + this pass's depth -> the rate image) is recorded into
+    // this command buffer right before the pass begins. Anything else - MSAA passes, the FXAA/clear passes,
+    // a smaller off-screen target - keeps the plain render pass and pays nothing.
+    uint32_t fb_n = nviews;
+#ifdef MHGU_OHOS
+    static VkImageView rate_v;
+    rate_v = VK_NULL_HANDLE;
+    vrs_rate_used = false;
+    if (g_vk.fsr_rate_att && !pass_msaa && pass_samples == 1 && pass_depth != VK_FORMAT_UNDEFINED && pass_ncolor &&
+        minw == g_render_host[0] && minh == g_render_host[1] && views[0] && nviews >= 2 &&
+        ohos_xeg_vrs_available()) {
+        if (!vrs_rate_make(minw, minh)) {
+            static int nlog;
+            if (nlog++ < 3) LOG("[xeg-vrs] rate image unavailable: the pass keeps plain shading\n");
+        } else {
+            // both inputs live in GENERAL already (the port's attachment layouts): last frame's colour is
+            // still loaded (LOAD_OP_LOAD) and this frame's depth was written by earlier passes
+            vk_full_barrier(cb);
+            ohos_xeg_vrs_dispatch(g_vk.dev, minw, minh, vk_cmd(), views[0], views[nviews - 1], vrs_rate.view, NULL);
+            // the codelab's sync: the kit wrote the rate image from compute (GENERAL) -> the attachment
+            // read bit in the fragment-shading-rate stage
+            VkImageMemoryBarrier rb = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                       .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+                                       .dstAccessMask = VK_ACCESS_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR,
+                                       .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                       .newLayout = VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
+                                       .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                       .image = vrs_rate.image,
+                                       .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                 VK_PIPELINE_STAGE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR, 0, 0, NULL, 0, NULL, 1, &rb);
+            rate_v = vrs_rate.view;
+            vrs_rate_used = true;
+            pass_rp = vk_render_pass_rate(pass_color, pass_ncolor, pass_depth, pass_samples);
+        }
+    }
+    if (!vrs_rate_used)
+#endif
+    { pass_rp = vk_render_pass(pass_color, pass_ncolor, pass_depth, pass_samples); }
     if (!nviews) {  // nothing to render into: a pass without attachments still needs a framebuffer size
         static VkImageView none;
         (void)none;
     }
-    VkFramebuffer fb = vk_framebuffer(pass_rp, views, nviews, minw, minh);
+#ifdef MHGU_OHOS
+    if (rate_v) views[fb_n++] = rate_v;  // (the framebuffer lists the rate image as its last attachment)
+#endif
+    VkFramebuffer fb = vk_framebuffer(pass_rp, views, fb_n, minw, minh);
     gp_mark("  (between passes)");
     gp_pass_note = gp_next_note, gp_next_note = "";
     VkRenderPassBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = pass_rp, .framebuffer = fb,
