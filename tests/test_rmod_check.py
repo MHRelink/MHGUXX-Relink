@@ -1,5 +1,6 @@
 """Tests for sdk/runtime-mod/rmod_check.py (trust model, dependencies/semver, native)."""
 import importlib.util
+import re
 import shutil
 import tempfile
 import unittest
@@ -64,6 +65,14 @@ class RmodCheckTest(unittest.TestCase):
             e, w = self.errors(ROOT / "sdk/runtime-mod/examples" / name)
             self.assertEqual(e, [], f"{name}: {e}")
             self.assertEqual(w, [], f"{name}: {w}")
+
+    def test_bindings_match_sdk(self):
+        lua = (ROOT / 'runtime/runtime_mod_lua.c').read_text(encoding='utf-8')
+        host = set(re.findall(r'{"(\w+)", l_', lua) + re.findall(r'CONSTANT\(([A-Z0-9_]+)\)', lua))
+        self.assertFalse(host - rc.KNOWN_API, host - rc.KNOWN_API)
+        wasm = (ROOT / 'runtime/runtime_mod_wasm.c').read_text(encoding='utf-8')
+        header = (ROOT / 'sdk/runtime-mod/wasm/rmod_wasm.h').read_text(encoding='utf-8')
+        self.assertEqual(set(re.findall(r'{"(rm_\w+)"', wasm)), set(re.findall(r'RM_IMPORT\("(rm_\w+)"', header)))
 
     def test_valid_mod(self):
         e, w = self.errors(self.make())

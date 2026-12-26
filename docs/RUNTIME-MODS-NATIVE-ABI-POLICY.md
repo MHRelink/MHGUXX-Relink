@@ -11,7 +11,7 @@
 - v15/v16/v17 是**在表中间插入**字段（`hit_context`、`shared_*`×4、`guest_call_fp`），导致外部模组必须精确匹配
   `version`/`size` 并手工分段拷贝（Anime Toon 10.x 只接受 13 或 17，用 `sizeof rm`/`sizeof rm+6*ptr` 判断）。
   这种“中间插入”以后**禁止**再发生。
-- `rm_native_register_content_v1` 是清单第 36 项独立导出，不改 v17/v13 表。按 `RmNativeRegisterContentFn` 类型动态解析，传本次 `rmod_init` 的 api 和只读 JSON 字节（[API §5.3.8](RUNTIME-MODS-API.md)）；入队后 init 失败不再重试旧 ABI。第 35 项 `rm_native_forge_content_v1` 仅作兼容别名，同样使用 Relink 注册。
+- `rm_native_register_content_v1` 是独立导出，不改 v17/v13 表。按 `RmNativeRegisterContentFn` 类型动态解析，传本次 `rmod_init` 的 api 和只读 JSON 字节（[API §5.3.8](RUNTIME-MODS-API.md)）；入队后 init 失败不再重试旧 ABI。旧名 `rm_native_forge_content_v1` 仅作兼容别名，同样使用 Relink 注册。
 - 已有防护：`tests/test_native_abi.c`（`make ci`）锁定 v17 size/6 个偏移；`tools/check_host_symbols.py` 锁定
   COFF 符号与导出（含 `hle_lookup_impl`/`hle_register`、`ldn_scan_snapshot` 等）；`ldn_scan_snapshot` 自带
   `version/entry_size/capacity`。
@@ -402,6 +402,11 @@ int rm_native_content_meta_set_v1(const struct RmHostApi *api, const char *kind,
 - 守卫：`tools/check_host_symbols.py` 导出清单更新为 **30 项**（新增 `rm_native_content_query_v1`、`rm_native_content_claim_v1`、
   `rm_native_content_meta_set_v1`；Windows CI 构建后校验）。
 
+
+## 三端目录与共享键
+
+- `rm_native_catalog_v1(api,&row)` 使用 [RmCatalogV1](../runtime/mod_native_content.h) 值结构（8296 字节），和 WASM `rm_catalog_v1`、Lua `rm.content_*` / `rm.instance_*` 共用内容占号、区间分配、元数据与实例。旧 `rm_native_content_*`、`rm_native_instance_v1` 保留不变。
+- `rm_native_shared_key_v1(api,-1,NULL,0)` 刷新共享键列表并返回数量，再用从 0 开始的下标和 65 字节缓冲区读取键名。函数指针类型 `RmNativeSharedKeyV1` 在 [mod_native.h](../runtime/mod_native.h)。两项独立导出只接受当前执行模组的 API。
 
 ## 大型怪物与 PCM 独立导出
 

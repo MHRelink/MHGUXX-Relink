@@ -723,6 +723,13 @@ static void settings_adjust(const char *row_id, int delta) {
     }
 }
 
+static void callback_error(RmMod *m) {
+    if (++m->error_count < RM_ERROR_LIMIT || m->hooks_disabled) return;
+    m->hooks_disabled = 1;
+    rm_pcm_drop_owner(m);
+    LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
+}
+
 static void settings_activate(const char *row_id) {
     if (!strncmp(row_id, "rm.manage.toggle.", 17)) {
         rm_manage_toggle(row_id + 17);
@@ -735,14 +742,10 @@ static void settings_activate(const char *row_id) {
     else if (s->spec.kind == RM_SET_ACTION && s->spec.is_wasm_action && s->spec.wfn) {
         char err[300] = "";
         if (rm_wasm_call_action(s->mod, s->spec.wfn, err, sizeof err) != 0) {
-            s->mod->error_count++;
             H->last_error[0] = 0;
             snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm action '%s' error: %.220s", s->mod->id, s->spec.id, err);
             LOG("[rm] %s\n", H->last_error);
-            if (s->mod->error_count >= RM_ERROR_LIMIT && !s->mod->hooks_disabled) {
-                s->mod->hooks_disabled = 1;
-                LOG("[rm] disabled hooks/events for %s after %d errors\n", s->mod->id, s->mod->error_count);
-            }
+            callback_error(s->mod);
         }
     } else if (s->spec.kind == RM_SET_ACTION && s->spec.is_native_action && s->spec.nfn) {
         RmMod *prev_run = (RmMod *)g_native_running;
@@ -752,14 +755,10 @@ static void settings_activate(const char *row_id) {
     } else if (s->spec.kind == RM_SET_ACTION && s->spec.fn_ref) {
         char err[300] = "";
         if (rm_lua_call_event(s->mod, s->spec.fn_ref, "action", 0, err, sizeof err) != 0) {
-            s->mod->error_count++;
             H->last_error[0] = 0;
             snprintf(H->last_error, sizeof H->last_error, "[rm:%s] action '%s' error: %.220s", s->mod->id, s->spec.id, err);
             LOG("[rm] %s\n", H->last_error);
-            if (s->mod->error_count >= RM_ERROR_LIMIT && !s->mod->hooks_disabled) {
-                s->mod->hooks_disabled = 1;
-                LOG("[rm] disabled hooks/events for %s after %d errors\n", s->mod->id, s->mod->error_count);
-            }
+            callback_error(s->mod);
         }
     }
 }
@@ -1360,14 +1359,10 @@ int runtime_mods_events_drain(void) {
                          : rm_gameplay_event_kind(name);
                 char err[300] = "";
                 if (rm_wasm_call_event(ev->mod, ev->wfn, kind, err, sizeof err) != 0) {
-                    ev->mod->error_count++;
                     H->last_error[0] = 0;
                     snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm event %s error: %.220s", ev->mod->id, name, err);
                     LOG("[rm] %s\n", H->last_error);
-                    if (ev->mod->error_count >= RM_ERROR_LIMIT && !ev->mod->hooks_disabled) {
-                        ev->mod->hooks_disabled = 1;
-                        LOG("[rm] disabled hooks/events for %s after %d errors\n", ev->mod->id, ev->mod->error_count);
-                    }
+                    callback_error(ev->mod);
                 }
                 continue;
             }
@@ -1380,14 +1375,10 @@ int runtime_mods_events_drain(void) {
             }
             char err[300] = "";
             if (rm_lua_call_event(ev->mod, ev->fn_ref, name, dt, err, sizeof err) != 0) {
-                ev->mod->error_count++;
                 H->last_error[0] = 0;
                 snprintf(H->last_error, sizeof H->last_error, "[rm:%s] event %s error: %.240s", ev->mod->id, name, err);
                 LOG("[rm] %s\n", H->last_error);
-                if (ev->mod->error_count >= RM_ERROR_LIMIT && !ev->mod->hooks_disabled) {
-                    ev->mod->hooks_disabled = 1;
-                    LOG("[rm] disabled hooks/events for %s after %d errors\n", ev->mod->id, ev->mod->error_count);
-                }
+                callback_error(ev->mod);
             }
         }
         t_lua_call = saved_call;
@@ -1630,14 +1621,10 @@ static int cmp_insn(const void *pa, const void *pb) {
     return a->seq < b->seq ? -1 : (a->seq > b->seq ? 1 : 0);
 }
 static void insn_error(RmMod *m, uint32_t addr, const char *err) {
-    m->error_count++;
     H->last_error[0] = 0;
     snprintf(H->last_error, sizeof H->last_error, "[rm:%s] instruction hook at %08x error: %.200s", m->id, addr, err ? err : "?");
     LOG("[rm] %s\n", H->last_error);
-    if (m->error_count >= RM_ERROR_LIMIT && !m->hooks_disabled) {
-        m->hooks_disabled = 1;
-        LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
-    }
+    callback_error(m);
 }
 static uint32_t runtime_mod_insn_run(Cpu *c, uint32_t pc, int phase) {
     if (!H->active || !H->ninsns) return 0;
@@ -2111,20 +2098,6 @@ int rm_host_shared_delete(RmMod *mod, const char *key) {
     return 0;
 }
 static int shared_cmp(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
-int rm_host_shared_list_count(RmMod *mod) {
-    (void)mod;
-    char dir[PATH_MAX]; snprintf(dir, sizeof dir, "%s/shared", H->dir);
-    DIR *d = opendir(dir);
-    if (!d) return 0;
-    int n = 0; struct dirent *e;
-    while ((e = readdir(d))) {
-        if (e->d_name[0] == '.' || !shared_key_ok(e->d_name)) continue;
-        char full[PATH_MAX]; snprintf(full, sizeof full, "%s/%s", dir, e->d_name);
-        struct stat st; if (stat(full, &st) == 0 && S_ISREG(st.st_mode)) n++;
-    }
-    closedir(d);
-    return n;
-}
 static __thread char shared_names[256][72];
 static __thread int shared_n = -1;
 const char *rm_host_shared_list_at(RmMod *mod, int index) {
@@ -2133,7 +2106,6 @@ const char *rm_host_shared_list_at(RmMod *mod, int index) {
     int *np = &shared_n;
     if (*np < 0) {
         int n = 0;
-        n = 0;
         char dir[PATH_MAX]; snprintf(dir, sizeof dir, "%s/shared", H->dir);
         DIR *d = opendir(dir);
         if (d) {
@@ -2151,7 +2123,20 @@ const char *rm_host_shared_list_at(RmMod *mod, int index) {
     }
     return index >= 0 && index < *np ? names[index] : NULL;
 }
-int rm_host_shared_list_prepare(RmMod *mod) { (void)mod; shared_n = -1; return 0; }
+int rm_host_shared_list_count(RmMod *mod) {
+    shared_n = -1;
+    rm_host_shared_list_at(mod, 0);
+    return shared_n;
+}
+
+RM_NATIVE_EXPORT int rm_native_shared_key_v1(const RmHostApi *api, int index, char *out, uint32_t cap) {
+    RmMod *m = g_native_running;
+    if (!m || !api || m->native_api != api) return -1;
+    if (index == -1) return rm_host_shared_list_count(m);
+    const char *key = rm_host_shared_list_at(m, index);
+    if (!key || !out || strlen(key) >= cap) return -1;
+    return snprintf(out, cap, "%s", key);
+}
 
 int rm_host_romfs_list_count(const char *dir) { return romfs_list_count(dir); }
 int rm_host_romfs_list_at(const char *dir, int index, char *out, int outsz) { return romfs_list_at(dir, index, out, outsz); }
@@ -2439,14 +2424,10 @@ int runtime_mods_ui_panel_draw(int index) {
         t_lua_call = saved_lua;
     }
     if (rc != 0) {
-        m->error_count++;
         H->last_error[0] = 0;
         snprintf(H->last_error, sizeof H->last_error, "[rm:%s] ui panel '%s' error: %.200s", m->id, p->title, err);
         LOG("[rm] %s\n", H->last_error);
-        if (m->error_count >= RM_ERROR_LIMIT && !m->hooks_disabled) {
-            m->hooks_disabled = 1;
-            LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
-        }
+        callback_error(m);
     }
     return rc;
 }
@@ -2558,11 +2539,10 @@ static void run_terminal(RmCall *call) {
             call->cur_mod = pm;
             call->cur_phase = pp;
             if (rc != 0) {
-                rep->mod->error_count++;
                 H->last_error[0] = 0;
                 snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm REPLACE error at %s: %.220s", rep->mod->id, hook_name(call->addr), err);
                 LOG("[rm] %s\n", H->last_error);
-                if (rep->mod->error_count >= RM_ERROR_LIMIT) rep->mod->hooks_disabled = 1;
+                callback_error(rep->mod);
                 call->replace_run = 0;
                 run_original_terminal(c, call->addr, call);
             } else {
@@ -2595,12 +2575,11 @@ static void run_terminal(RmCall *call) {
             call->cur_mod = pm;
             call->cur_phase = pp;
             if (rc != 0) {
-                rep->mod->error_count++;
                 H->last_error[0] = 0;
                 snprintf(H->last_error, sizeof H->last_error, "[rm:%s] REPLACE error at %s: %.240s", rep->mod->id,
                          hook_name(call->addr), err);
                 LOG("[rm] %s\n", H->last_error);
-                if (rep->mod->error_count >= RM_ERROR_LIMIT) rep->mod->hooks_disabled = 1;
+                callback_error(rep->mod);
                 call->replace_run = 0;
                 run_original_terminal(c, call->addr, call);
             } else {
@@ -2645,14 +2624,10 @@ static int run_hook(RmCall *call, RmHook *hk, int phase) {
         call->cur_mod = prev_mod;
         call->cur_phase = prev_phase;
         if (rc != 0) {
-            m->error_count++;
             H->last_error[0] = 0;
             snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm hook error at %s phase %d: %.220s", m->id, hook_name(call->addr), phase, err);
             LOG("[rm] %s\n", H->last_error);
-            if (m->error_count >= RM_ERROR_LIMIT && !m->hooks_disabled) {
-                m->hooks_disabled = 1;
-                LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
-            }
+            callback_error(m);
             return -1;
         }
         return 0;
@@ -2665,15 +2640,11 @@ static int run_hook(RmCall *call, RmHook *hk, int phase) {
     call->cur_mod = prev_mod;
     call->cur_phase = prev_phase;
     if (rc != 0) {
-        m->error_count++;
         H->last_error[0] = 0;
         snprintf(H->last_error, sizeof H->last_error, "[rm:%s] hook error at %s phase %d: %.240s", m->id,
                  hook_name(call->addr), phase, err);
         LOG("[rm] %s\n", H->last_error);
-        if (m->error_count >= RM_ERROR_LIMIT && !m->hooks_disabled) {
-            m->hooks_disabled = 1;
-            LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
-        }
+        callback_error(m);
         return -1;
     }
     return 0;
@@ -2978,6 +2949,9 @@ static RmGuestBlock *guest_block_at(uint32_t addr) {
     return NULL;
 }
 RM_NATIVE_EXPORT int rm_native_guest_arena_stats(RmGuestArenaStats *out) {
+    return rm_host_guest_arena_stats(out);
+}
+int rm_host_guest_arena_stats(RmGuestArenaStats *out) {
     if (!out || out->version != 1 || out->size < sizeof *out) return -1;
     RmGuestArenaStats stats = { .size = sizeof stats, .version = 1 };
     pthread_mutex_lock(&g_guest_arena_lock);
@@ -3131,7 +3105,8 @@ static RmClaim *content_claim_find(uint8_t k, uint16_t id) {
 int rm_host_content_meta_set(RmMod *mod, const char *kind, uint32_t id, const char *json) {
     uint32_t lo = 0, hi = 0;
     int k = content_kind(kind, &lo, &hi);
-    if (!mod || !k || !json) { set_error("content_meta: invalid args"); return -1; }
+    if (!mod || !k || !json || id < lo || id > hi) { set_error("content_meta: invalid args"); return -1; }
+    if (strlen(json) > 8192) { set_error("content_meta: metadata must be <= 8192 bytes"); return -1; }
     RmClaim *c = content_claim_find((uint8_t)k, (uint16_t)id);
     if (!c || c->owner != mod) { set_error("content_meta: %s 0x%x is not claimed by this mod", kind, id); return -1; }
     char *copy = strdup(json);
@@ -3143,7 +3118,7 @@ int rm_host_content_meta_set(RmMod *mod, const char *kind, uint32_t id, const ch
 const char *rm_host_content_meta_get(const char *kind, uint32_t id, const char **owner) {
     uint32_t lo = 0, hi = 0;
     int k = content_kind(kind, &lo, &hi);
-    if (!k) { set_error("content_meta: unknown kind '%s'", kind ? kind : "?"); return NULL; }
+    if (!k || id < lo || id > hi) { set_error("content_meta: invalid ID or kind '%s'", kind ? kind : "?"); return NULL; }
     RmClaim *c = content_claim_find((uint8_t)k, (uint16_t)id);
     if (!c || !c->json) return NULL;
     if (owner) *owner = c->owner ? c->owner->id : "?";
@@ -3212,6 +3187,7 @@ int rm_host_instance_create(RmMod *mod, const char *kind, uint32_t content_id, u
     if (!inst) { set_error("instance_create: out of memory"); return -1; }
     inst->id = id; inst->owner = mod; inst->kind = (uint8_t)k; inst->content_id = (uint16_t)content_id;
     inst->level = level; inst->json = json && *json ? strdup(json) : NULL;
+    if (json && *json && !inst->json) { set_error("instance_create: out of memory"); return -1; }
     H->ninstances++;
     H->next_instance_id = id + 1;
     *out_id = id;
@@ -3259,6 +3235,7 @@ int rm_host_instance_update(RmMod *mod, uint32_t id, uint32_t level, const char 
         return -1;
     }
     char *copy = json && *json ? strdup(json) : NULL;
+    if (json && *json && !copy) { set_error("instance_update: out of memory"); return -1; }
     free(inst->json);
     inst->json = copy;
     inst->level = level;
@@ -3798,19 +3775,76 @@ uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonster
     if (!owner || owner > (uint32_t)H->nmods || !H->initialized || H->shutting_down ||
         frame->size != sizeof *frame || frame->version != 1) return RM_MONSTER_DEFAULT;
     RmMod *m = H->mods[owner - 1];
-    if (!m || !m->monster_ready || (!m->monster_think && !m->monster_think2) || m->monster_busy ||
+    if (!m || !m->monster_ready || (!m->monster_think && !m->monster_think2 && !m->script_think) || m->monster_busy ||
         !m->active || m->failed || m->rollback_done || m->hooks_disabled) return RM_MONSTER_DEFAULT;
-    RmMod *prev = g_native_running;
     m->monster_busy = true;
-    g_native_running = m;
-    uint32_t next = m->monster_think2 ? m->monster_think2(view, out) : m->monster_think(frame);
-    g_native_running = prev;
+    uint32_t next = RM_MONSTER_DEFAULT;
+    if (m->script_think) {
+        // Never expose an enclosing hook's call handle or commit partial output after a trap.
+        RmCall *saved = t_lua_call;
+        t_lua_call = NULL;
+        RmMonsterControlV2 control = {0};
+        char err[300] = "";
+        int rc = m->script_think(m, view, &control, &next, err, sizeof err);
+        t_lua_call = saved;
+        if (!rc) *out = control;
+        else {
+            next = RM_MONSTER_DEFAULT;
+            set_error("[rm:%s] monster controller: %.220s", m->id, err);
+            callback_error(m);
+        }
+    } else {
+        RmMod *prev = g_native_running;
+        g_native_running = m;
+        next = m->monster_think2 ? m->monster_think2(view, out) : m->monster_think(frame);
+        g_native_running = prev;
+    }
     m->monster_busy = false;
     return next;
 }
 RM_NATIVE_EXPORT int rm_native_forge_content_v1(const RmHostApi *api, const char *json, uint32_t len) {
     return rm_native_register_content_v1(api, json, len);
 }
+int rm_host_catalog(RmMod *m, RmCatalogV1 *r) {
+    if (!m || m->failed || m->rollback_done || H->shutting_down || !r || r->size != sizeof *r ||
+        !memchr(r->kind, 0, sizeof r->kind) || !memchr(r->json, 0, sizeof r->json)) return -1;
+    const char *kind = *r->kind ? r->kind : NULL, *owner = NULL, *json = NULL;
+    switch (r->op) {
+    case RM_CONTENT_CLAIM: return rm_host_content_claim(m, kind, r->id) ? 0 : -1;
+    case RM_CONTENT_ALLOC: return rm_host_content_alloc(m, kind, r->first, r->last, &r->id);
+    case RM_CONTENT_META: return rm_host_content_meta_set(m, kind, r->id, r->json);
+    case RM_CONTENT_GET:
+        json = rm_host_content_meta_get(kind, r->id, &owner);
+        if (!json) return -1;
+        break;
+    case RM_CONTENT_COUNT: r->count = rm_host_content_meta_count(kind); return 0;
+    case RM_CONTENT_AT:
+        if (!rm_host_content_meta_at(kind, r->index, &r->id, &owner, &json)) return -1;
+        break;
+    case RM_INSTANCE_CREATE: return rm_host_instance_create(m, kind, r->content_id, r->level, r->json, &r->id);
+    case RM_INSTANCE_UPDATE: return rm_host_instance_update(m, r->id, r->level, r->json);
+    case RM_INSTANCE_DELETE: return rm_host_instance_delete(m, r->id);
+    case RM_INSTANCE_COUNT: r->count = rm_host_instance_count(kind); return 0;
+    case RM_INSTANCE_GET:
+        if (!rm_host_instance_get(r->id, &kind, &r->content_id, &r->level, &owner, &json)) return -1;
+        break;
+    case RM_INSTANCE_AT:
+        if (!rm_host_instance_at(r->index, kind, &r->id, &kind, &r->content_id, &r->level, &owner, &json)) return -1;
+        break;
+    default: return -1;
+    }
+    if (!kind || !owner || !json || strlen(json) >= sizeof r->json) return -1;
+    if (kind != r->kind) snprintf(r->kind, sizeof r->kind, "%s", kind);
+    snprintf(r->owner, sizeof r->owner, "%s", owner);
+    memcpy(r->json, json, strlen(json) + 1);
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_catalog_v1(const RmHostApi *api, RmCatalogV1 *row) {
+    RmMod *m = g_native_running;
+    return m && api && m->native_api == api ? rm_host_catalog(m, row) : -1;
+}
+
 RM_NATIVE_EXPORT int rm_native_content_claim_v1(const RmHostApi *api, const RmNativeContentClaimV1 *spec) {
     RmMod *m = native_api_mod(api);
     if (!m || !spec || spec->size < sizeof(RmNativeContentClaimV1) || spec->version != 1 || !spec->kind || !spec->out_id) return -1;
@@ -3822,7 +3856,8 @@ RM_NATIVE_EXPORT int rm_native_content_claim_v1(const RmHostApi *api, const RmNa
     }
     if (spec->json && *spec->json) {
         if (rm_host_content_meta_set(m, spec->kind, id, spec->json) != 0) {
-            rm_host_claims_release(m);  // roll back the claim if the descriptor is invalid/too large
+            // Only the claim appended above belongs to this failed operation.
+            --H->nclaims;
             return -1;
         }
     }
@@ -3878,7 +3913,9 @@ RM_NATIVE_EXPORT const RmNativeInstanceV1 *rm_native_instance_v1(void) {
 }
 // A handle is owned by one mod, unlike a transient overlay index.
 RM_NATIVE_EXPORT int rm_native_panel_focus_v1(const RmHostApi *api, int handle, int focus) {
-    RmMod *m = native_api_mod(api);
+    return rm_host_panel_focus(native_api_mod(api), handle, focus);
+}
+int rm_host_panel_focus(RmMod *m, int handle, int focus) {
     if (!m || handle < 1 || handle > H->npanels) return 0;
     RmUiPanel *p = H->panels[handle - 1];
     if (!p->active || !p->input || p->mod != m || mod_skip(m)) return 0;
@@ -3989,26 +4026,36 @@ void rm_scene_enable(void) {
     pthread_mutex_unlock(&scene_lock);
 }
 
-static int scene_owner(const RmHostApi *api) {
-    if (!api || !H->active || (g_native_running && g_native_running->native_api != api)) return -1;
-    for (int i = 0; i < H->nmods; i++) {
-        RmMod *m = H->mods[i];
-        if (m->native_api != api || !m->is_native || mod_skip(m)) continue;
-        return i;
-    }
+static int scene_owner(RmMod *m) {
+    if (!H->active || H->shutting_down || mod_skip(m) || m->rollback_done || m->failed) return -1;
+    for (int i = 0; i < H->nmods; ++i) if (H->mods[i] == m) return i;
     return -1;
+}
+
+static RmMod *native_scene_mod(const RmHostApi *api) {
+    if (!api || (g_native_running && g_native_running->native_api != api)) return NULL;
+    for (int i = 0; i < H->nmods; ++i)
+        if (H->mods[i]->native_api == api && H->mods[i]->is_native) return H->mods[i];
+    return NULL;
 }
 
 RM_NATIVE_EXPORT int rm_native_pcm_v1(const RmHostApi *api, const RmPcmV1 *cmd) {
     RmMod *m = (RmMod *)g_native_running;
-    if (!m || !m->is_native || !api || m->native_api != api || H->shutting_down || m->rollback_done ||
-        m->failed || !cmd || cmd->size < sizeof *cmd) return -1;
+    return m && m->is_native && api && m->native_api == api ? rm_host_pcm(m, cmd) : -1;
+}
+
+int rm_host_pcm(RmMod *m, const RmPcmV1 *cmd) {
+    if (!m || H->shutting_down || m->rollback_done || m->failed || !cmd || cmd->size < sizeof *cmd) return -1;
     if (cmd->op == RM_PCM_STORE ? m->active : mod_skip(m)) return -1;
     return rm_pcm_command(m, cmd);
 }
 
 RM_NATIVE_EXPORT int rm_native_scene_atlas_v1(const RmHostApi *api, const RmSceneAtlasV1 *atlas) {
-    int i = scene_owner(api);
+    return rm_host_scene_atlas(native_scene_mod(api), atlas);
+}
+
+int rm_host_scene_atlas(RmMod *m, const RmSceneAtlasV1 *atlas) {
+    int i = scene_owner(m);
     if (i < 0) return -1;
     pthread_mutex_lock(&scene_lock);
     int rc = scene_enabled && !scene_closed ? rm_scene_register(&scene_frame, (uint32_t)i, atlas) : -1;
@@ -4017,7 +4064,11 @@ RM_NATIVE_EXPORT int rm_native_scene_atlas_v1(const RmHostApi *api, const RmScen
 }
 
 RM_NATIVE_EXPORT int rm_native_scene_submit_v1(const RmHostApi *api, const RmSceneBatchV1 *batch) {
-    int i = scene_owner(api);
+    return rm_host_scene_submit(native_scene_mod(api), batch);
+}
+
+int rm_host_scene_submit(RmMod *m, const RmSceneBatchV1 *batch) {
+    int i = scene_owner(m);
     if (i < 0) return -1;
     pthread_mutex_lock(&scene_lock);
     int rc = scene_enabled && !scene_closed ? rm_scene_append(&scene_frame, (uint32_t)i, batch) : -1;
@@ -5216,7 +5267,7 @@ static void build_api_v13(const RmHostApi *src, RmHostApiV13 *out) {
 // registrations (or guest allocations) on the second attempt. Declared ranges avoid the failed attempt entirely.
 static long native_registration_count(void) {
     return (long)H->nhooks + H->ninsns + H->nsettings + H->npanels + H->nevents + H->npatches + H->nconflicts +
-           H->nguest_blocks + guest_slot_count;
+           H->nclaims + H->ninstances + H->nguest_blocks + guest_slot_count;
 }
 
 static void *make_native_api_view(RmMod *m, uint32_t version) {
@@ -5306,7 +5357,6 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
 }
 
 static void close_native(RmMod *m) {
-    rm_pcm_drop_owner(m);
     if (m->native_lib && m->native_shutdown) {
         RmMod *prev_run = (RmMod *)g_native_running;
         g_native_running = m;
@@ -5733,7 +5783,7 @@ void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, 
         RmMod *m = H->mods[i];
         if (!m->content_batch) continue;
         if (m->active && !m->failed && !m->rollback_done) {
-            monster_batch_owner = (m->monster_think || m->monster_think2) ? (uint32_t)i + 1 : 0;
+            monster_batch_owner = (m->monster_think || m->monster_think2 || m->script_think) ? (uint32_t)i + 1 : 0;
             uint32_t rc = send ? send(cpu, m->content_batch, (uint32_t)strlen(m->content_batch)) : UINT32_MAX;
             m->monster_ready = !rc && monster_batch_owner;
             monster_batch_owner = 0;
@@ -5796,6 +5846,7 @@ void runtime_mods_shutdown(void) {
             remove_mod_bits(m);
             remove_mod_patches(m);
         }
+        rm_pcm_drop_owner(m);
         if (!m->is_native || m->native_lib) close_native(m);
         if (m->is_wasm && m->wasm_priv) rm_wasm_close(m);
         if (!m->is_native && !m->is_wasm && m->lua_priv) rm_lua_close(m);

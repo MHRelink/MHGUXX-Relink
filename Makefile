@@ -453,6 +453,8 @@ test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_content_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-content/native-content-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init sdk/runtime-mod/examples/forge-content-c/main.c -o $(O)/runtime-mod-test/mods/forge-content-c/bridge.wasm
+	@mkdir -p $(O)/runtime-mod-test/mods/wasm-monster
+	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_monster_mod.c -o $(O)/runtime-mod-test/mods/wasm-monster/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-test
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_hit -Wl,--export=on_frame -Wl,--export=on_nop tests/wasm_test_mod.c -o $(O)/runtime-mod-test/mods/wasm-test/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-patch

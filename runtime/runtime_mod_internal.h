@@ -10,6 +10,7 @@
 #include "mod_api.h"
 #include "mod_native_resources.h"
 #include "mod_native_content.h"
+#include "mod_native_pcm.h"
 #include "mod_native_gameplay.h"
 #include "runtime_mod.h"
 #include "runtime_mod_ui.h"
@@ -63,9 +64,18 @@ struct RmMod {
     char *content_batch;
     RmMonsterThinkV1 monster_think;
     RmMonsterThinkV2 monster_think2;
+    int (*script_think)(RmMod *, const RmMonsterViewV2 *, RmMonsterControlV2 *, uint32_t *, char *, size_t);
     bool monster_ready, monster_busy;
 };
 
+int rm_host_guest_arena_stats(RmGuestArenaStats *out);
+int rm_host_catalog(RmMod *mod, RmCatalogV1 *row);
+int rm_host_pcm(RmMod *mod, const RmPcmV1 *cmd);
+struct RmSceneAtlasV1;
+struct RmSceneBatchV1;
+int rm_host_scene_atlas(RmMod *mod, const struct RmSceneAtlasV1 *atlas);
+int rm_host_scene_submit(RmMod *mod, const struct RmSceneBatchV1 *batch);
+int rm_host_panel_focus(RmMod *mod, int handle, int focus);
 uint32_t rm_monster_batch_owner(void);
 uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out);
 
@@ -181,7 +191,6 @@ int rm_host_shared_get(RmMod *mod, const char *key, void **out, int *out_len);
 int rm_host_shared_delete(RmMod *mod, const char *key);
 int rm_host_shared_list_count(RmMod *mod);
 const char *rm_host_shared_list_at(RmMod *mod, int index);
-int rm_host_shared_list_prepare(RmMod *mod);
 int rm_host_romfs_list_count(const char *dir);
 int rm_host_romfs_list_at(const char *dir, int index, char *out, int outsz);
 int rm_host_asset_list_count(RmMod *mod, const char *dir);

@@ -11,10 +11,13 @@
 
 #ifdef RM_USE_WAMR
 #include "wasm_export.h"
+#include "mod_native.h"
 
 typedef struct {
     wasm_module_t mod;
     wasm_module_inst_t inst;
+    wasm_function_inst_t think;
+    uint32_t exchange;
     wasm_exec_env_t env;
     uint8_t *raw;  // WASM loader keeps pointers into the input buffer (export names): keep until unload
     RmMod *owner;
@@ -22,7 +25,7 @@ typedef struct {
     uint64_t gen;
 } RmWasm;
 
-static RmWasm *g_wasm;  // the wasm module whose import/callback is running (game thread)
+static __thread RmWasm *g_wasm;  // the wasm module whose import/callback is running (game thread)
 static uint64_t g_wasm_gen;
 // Per-thread exec env cache keyed by module generation: callbacks from several WASM mods can interleave on the game
 // thread; a single cached env thrashed between modules and created a fresh env per callback (RSS grew ~8 MB/s).
@@ -330,7 +333,7 @@ static void n_setting_choice(wasm_exec_env_t env, uint64_t *args) {
     native_raw_get_arg(uint32_t, di, args);
     native_raw_set_return(wasm_setting_choice(ip, il, pp, pl, kp, kl, lp, ll, hp, hl, cp, cl, (int)di));
 }
-static void n_config_get_text(wasm_exec_env_t env, uint64_t *args) {
+static void n_config_get_string(wasm_exec_env_t env, uint64_t *args, int wanted) {
     (void)env; native_raw_return_type(uint32_t, args);
     native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
     native_raw_get_arg(uint32_t, op, args); native_raw_get_arg(uint32_t, ol, args);
@@ -339,7 +342,7 @@ static void n_config_get_text(wasm_exec_env_t env, uint64_t *args) {
     if (k && g_wasm->inst && wasm_runtime_validate_app_addr(g_wasm->inst, op, ol) && ol > 0) {
         char tmp[128] = "";
         int kind = 0;
-        if (rm_host_config_get(g_wasm->owner, k, &kind, NULL, NULL, NULL, tmp, sizeof tmp) == 0 && kind == RM_SET_TEXT) {
+        if (rm_host_config_get(g_wasm->owner, k, &kind, NULL, NULL, NULL, tmp, sizeof tmp) == 0 && kind == wanted) {
             snprintf((char *)wasm_runtime_addr_app_to_native(g_wasm->inst, op), ol, "%s", tmp);
             rc = (uint32_t)strlen(tmp);
         }
@@ -347,6 +350,8 @@ static void n_config_get_text(wasm_exec_env_t env, uint64_t *args) {
     free(k);
     native_raw_set_return(rc);
 }
+static void n_config_get_text(wasm_exec_env_t env, uint64_t *args) { n_config_get_string(env, args, RM_SET_TEXT); }
+static void n_config_get_choice(wasm_exec_env_t env, uint64_t *args) { n_config_get_string(env, args, RM_SET_CHOICE); }
 static void n_config_get_float(wasm_exec_env_t env, uint64_t *args) {
     (void)env; native_raw_return_type(double, args);
     native_raw_get_arg(uint32_t, kp, args); native_raw_get_arg(uint32_t, kl, args);
@@ -989,6 +994,134 @@ static void n_data_write(wasm_exec_env_t env, uint64_t *args) {
     uint32_t rc = (rel && d && rm_host_data_write(g_wasm->owner, rel, d, (int)dl) == 0) ? 1u : 0u;
     free(rel); native_raw_set_return(rc);
 }
+static RmWasm *wasm_caller(wasm_exec_env_t env) {
+    return g_wasm && wasm_runtime_get_module_inst(env) == g_wasm->inst ? g_wasm : NULL;
+}
+
+// Unlike validate_app_addr, reject a bad optional buffer without poisoning the calling instance.
+static void *wasm_buffer(RmWasm *w, uint32_t p, size_t n) {
+    uint64_t end;
+    if (!w || !p || !n || !wasm_runtime_get_app_addr_range(w->inst, p, NULL, &end) ||
+        (uint64_t)p + n > end) return NULL;
+    return wasm_runtime_addr_app_to_native(w->inst, p);
+}
+
+static int wasm_think(RmMod *, const RmMonsterViewV2 *, RmMonsterControlV2 *, uint32_t *, char *, size_t);
+static void n_register_monsters_v2(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    native_raw_get_arg(uint32_t, len, args);
+    native_raw_get_arg(uint32_t, buf, args);
+    RmWasm *w = wasm_caller(env);
+    const char *json = len <= RM_CONTENT_BATCH_MAX ? wasm_buffer(w, ptr, len) : NULL;
+    native_raw_set_return(-1);
+    if (!json || (buf & 3) || !wasm_buffer(w, buf, sizeof(RmMonsterExchangeV2))) return;
+    wasm_function_inst_t fn = wasm_runtime_lookup_function(w->inst, "rmod_monster_think_v2");
+    if (!fn || wasm_func_get_param_count(fn, w->inst) != 1 || wasm_func_get_result_count(fn, w->inst) != 1) return;
+    wasm_valkind_t param, result;
+    wasm_func_get_param_types(fn, w->inst, &param);
+    wasm_func_get_result_types(fn, w->inst, &result);
+    if (param != WASM_I32 || result != WASM_I32 || rm_host_register_content(w->owner, json, len)) return;
+    w->exchange = buf;
+    w->think = fn;
+    w->owner->script_think = wasm_think;
+    native_raw_set_return(0);
+}
+
+static void n_guest_arena_stats(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    RmGuestArenaStats *out = wasm_buffer(wasm_caller(env), ptr, sizeof *out);
+    native_raw_set_return(out && !(ptr & 3) ? rm_host_guest_arena_stats(out) : -1);
+}
+static void n_catalog_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    RmWasm *w = wasm_caller(env);
+    RmCatalogV1 *row = wasm_buffer(w, ptr, sizeof *row);
+    native_raw_set_return(row && !(ptr & 3) ? rm_host_catalog(w->owner, row) : -1);
+}
+
+// WASM32 puts a four-byte offset at byte 48. Copy the scalar prefix and the typed
+// extension separately so neither a host pointer nor its padding crosses the ABI.
+static int wasm_pcm(RmWasm *w, uint32_t ptr) {
+    enum { prefix = offsetof(RmPcmV1, samples), base32 = prefix + 4 };
+    _Static_assert(base32 == 52, "PCM V1 layout");
+    union { RmPcmV1 base; RmPcmSpatialV1 spatial; RmPcmMixConfigV1 bus; RmPcmMixedV1 mix; } cmd = {0};
+    uint8_t *src = wasm_buffer(w, ptr, base32);
+    if (!src) return -1;
+    memcpy(&cmd, src, prefix);
+    uint32_t size = sizeof cmd.base, samples;
+    memcpy(&samples, src + prefix, sizeof samples);
+    switch (cmd.base.op) {
+    case RM_PCM_PLAY_SPATIAL: case RM_PCM_UPDATE_SPATIAL: size = sizeof cmd.spatial; break;
+    case RM_PCM_SET_MIX: size = sizeof cmd.bus; break;
+    case RM_PCM_PLAY_MIX: case RM_PCM_UPDATE_MIX: size = sizeof cmd.mix; break;
+    }
+    // The native bus ends in four bytes of tail padding on 64-bit hosts.
+    uint32_t extra = cmd.base.op == RM_PCM_SET_MIX
+        ? offsetof(RmPcmMixConfigV1, room) + sizeof cmd.bus.room - sizeof cmd.base
+        : size - sizeof cmd.base;
+    if (cmd.base.size != base32 + extra || !wasm_buffer(w, ptr, base32 + extra)) return -1;
+    cmd.base.size = size;
+    if (extra) memcpy((uint8_t *)&cmd + sizeof cmd.base, src + base32, extra);
+    if (cmd.base.op == RM_PCM_STORE) {
+        if (cmd.base.count > UINT32_MAX / 2 || (samples & 1)) return -1;
+        cmd.base.samples = wasm_buffer(w, samples, cmd.base.count * 2);
+        if (!cmd.base.samples) return -1;
+    } else if (samples) return -1;
+    return rm_host_pcm(w->owner, &cmd.base);
+}
+static void n_pcm_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args);
+    native_raw_set_return(wasm_pcm(wasm_caller(env), ptr));
+}
+static void n_scene_atlas_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, width, args); native_raw_get_arg(uint32_t, height, args);
+    native_raw_get_arg(uint32_t, ptr, args); native_raw_get_arg(uint32_t, bytes, args);
+    RmWasm *w = wasm_caller(env);
+    RmSceneAtlasV1 atlas = {sizeof atlas, 1, width, height, bytes, wasm_buffer(w, ptr, bytes)};
+    native_raw_set_return(atlas.rgba ? rm_host_scene_atlas(w->owner, &atlas) : -1);
+}
+static void n_scene_submit_v1(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, flags, args); native_raw_get_arg(uint32_t, ptr, args);
+    native_raw_get_arg(uint32_t, count, args); native_raw_get_arg(float, span, args);
+    RmWasm *w = wasm_caller(env);
+    const RmSceneVertexV1 *v = count <= RM_SCENE_MAX_VERTICES_V1 && !(ptr & 3)
+        ? wasm_buffer(w, ptr, count * sizeof *v) : NULL;
+    RmSceneDepthFadeV1 b = {{sizeof b, 1, flags, count, v}, span};
+    native_raw_set_return(v ? rm_host_scene_submit(w->owner, &b.batch) : -1);
+}
+static void n_ui_panel_focus(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(int32_t, handle, args); native_raw_get_arg(int32_t, focus, args);
+    RmWasm *w = wasm_caller(env);
+    native_raw_set_return(w && rm_host_panel_focus(w->owner, handle, focus));
+}
+static void n_api_version(wasm_exec_env_t env, uint64_t *args) {
+    (void)env; native_raw_return_type(int32_t, args);
+    native_raw_set_return(RM_API_VERSION);
+}
+static void n_shared_list_count(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    RmWasm *w = wasm_caller(env);
+    native_raw_set_return(w ? rm_host_shared_list_count(w->owner) : -1);
+}
+static void n_shared_list_at(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(int32_t, i, args);
+    native_raw_get_arg(uint32_t, ptr, args); native_raw_get_arg(uint32_t, cap, args);
+    RmWasm *w = wasm_caller(env);
+    char *out = wasm_buffer(w, ptr, cap);
+    const char *s = out ? rm_host_shared_list_at(w->owner, i) : NULL;
+    int n = s ? (int)strlen(s) : -1;
+    if (n >= 0 && (uint32_t)n < cap) memcpy(out, s, n + 1);
+    else n = -1;
+    native_raw_set_return(n);
+}
 static void n_register_content(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args); native_raw_get_arg(uint32_t, len, args);
@@ -1303,6 +1436,17 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_data_read", (void *)n_data_read, NULL, NULL},
     {"rm_data_write", (void *)n_data_write, NULL, NULL},
     {"rm_data_delete", (void *)n_data_delete, NULL, NULL},
+    {"rm_register_monsters_v2", (void *)n_register_monsters_v2, "(iii)i", NULL},
+    {"rm_guest_arena_stats", (void *)n_guest_arena_stats, "(i)i", NULL},
+    {"rm_catalog_v1", (void *)n_catalog_v1, "(i)i", NULL},
+    {"rm_pcm_v1", (void *)n_pcm_v1, "(i)i", NULL},
+    {"rm_scene_atlas_v1", (void *)n_scene_atlas_v1, "(iiii)i", NULL},
+    {"rm_scene_submit_v1", (void *)n_scene_submit_v1, "(iiif)i", NULL},
+    {"rm_ui_panel_focus", (void *)n_ui_panel_focus, "(ii)i", NULL},
+    {"rm_config_get_choice", (void *)n_config_get_choice, "(iiii)i", NULL},
+    {"rm_api_version", (void *)n_api_version, "()i", NULL},
+    {"rm_shared_list_count", (void *)n_shared_list_count, "()i", NULL},
+    {"rm_shared_list_at", (void *)n_shared_list_at, "(iii)i", NULL},
     {"rm_register_content", (void *)n_register_content, "(ii)i", NULL},
     {"rm_forge_content", (void *)n_register_content, "(ii)i", NULL},
     {"rm_shared_set", (void *)n_shared_set, NULL, NULL},
@@ -1411,11 +1555,14 @@ int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
     w->env = wasm_runtime_create_exec_env(w->inst, 64 * 1024);
     if (!w->env) { wasm_runtime_deinstantiate(w->inst); wasm_runtime_unload(w->mod); free(buf); snprintf(err, errsz, "exec env failed"); free(w); return -1; }
     mod->wasm_priv = w;
-    g_wasm = w;
     wasm_function_inst_t init = wasm_runtime_lookup_function(w->inst, "rmod_init");
     if (!init) { snprintf(err, errsz, "missing export rmod_init"); rm_wasm_close(mod); return -1; }
     uint32_t argv[4] = {0, 0, 0, 0};
-    if (!wasm_runtime_call_wasm(w->env, init, 0, argv)) {
+    RmWasm *prev = g_wasm;
+    g_wasm = w;
+    int ok = wasm_runtime_call_wasm(w->env, init, 0, argv);
+    g_wasm = prev;
+    if (!ok) {
         const char *ex = wasm_runtime_get_exception(w->inst);
         snprintf(err, errsz, "rmod_init trap: %.200s", ex ? ex : "?");
         rm_wasm_close(mod);
@@ -1468,15 +1615,32 @@ static wasm_exec_env_t wasm_env_for(RmWasm *w, char *err, size_t errsz) {
 static int wasm_call(RmWasm *w, void *fn, uint32_t arg, uint32_t *ret, char *err, size_t errsz) {
     wasm_exec_env_t env = wasm_env_for(w, err, errsz);
     if (!env) return -1;
+    RmWasm *prev = g_wasm;
     g_wasm = w;
     uint32_t argv[4] = {arg, 0, 0, 0};
     int ok = wasm_runtime_call_wasm(env, (wasm_function_inst_t)fn, 1, argv);
+    g_wasm = prev;
     if (!ok) {
         const char *ex = wasm_runtime_get_exception(w->inst);
         snprintf(err, errsz, "%.240s", ex ? ex : "trap");
+        wasm_runtime_clear_exception(w->inst);
         return -1;
     }
     if (ret) *ret = argv[0];
+    return 0;
+}
+
+static int wasm_think(RmMod *m, const RmMonsterViewV2 *v, RmMonsterControlV2 *out,
+                      uint32_t *move, char *err, size_t cap) {
+    RmWasm *w = m->wasm_priv;
+    RmMonsterExchangeV2 *x = wasm_buffer(w, w->exchange, sizeof *x);
+    if (!x) return wasm_err(err, cap, "missing exchange");
+    *x = (RmMonsterExchangeV2){.view = *v};
+    if (wasm_call(w, w->think, w->exchange, move, err, cap)) return -1;
+    // memory.grow can relocate the module during the callback.
+    x = wasm_buffer(w, w->exchange, sizeof *x);
+    if (!x) return wasm_err(err, cap, "invalid exchange");
+    *out = x->control;
     return 0;
 }
 
@@ -1492,12 +1656,15 @@ int rm_wasm_call_action(RmMod *mod, void *fn, char *err, size_t errsz) {
     if (!w || !fn) { snprintf(err, errsz, "wasm function missing"); return -1; }
     wasm_exec_env_t env = wasm_env_for(w, err, errsz);
     if (!env) return -1;
+    RmWasm *prev = g_wasm;
     g_wasm = w;
     uint32_t argv[4] = {0, 0, 0, 0};
     int ok = wasm_runtime_call_wasm(env, (wasm_function_inst_t)fn, 0, argv);
+    g_wasm = prev;
     if (!ok) {
         const char *ex = wasm_runtime_get_exception(w->inst);
         snprintf(err, errsz, "%.240s", ex ? ex : "trap");
+        wasm_runtime_clear_exception(w->inst);
     }
     return ok ? 0 : -1;
 }

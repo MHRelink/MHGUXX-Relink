@@ -409,7 +409,7 @@ local mhgu = assert(load(rm.asset_read('lib/mhgu.lua')))()   -- loads lib/conten
 
 - 同类型武器：`mhgu.weapon("mymod:w1", { type="mymod:type", name="测试", data_id=0x7f71 })`；`weapon{type=...}` 继承类型字段（kind 必须等于类型载体），显式字段优先。`mhgu.style{ kinds={"mymod:type"} }` 按类型 ID 绑定。
 - 示例：`scripts/real/mods/register-test/`（风格/类型/武器全叫 **测试**）与 `evidence/p2/run183-weapon-type-registration.txt`；无头 `test_mhgu_weapon_type`。
-- **WASM 对等**：`content_c.h` 的 `RmWeaponType` + `rm_content_register_weapon_type()`/`rm_content_weapon_type()`/`rm_content_register_weapon_under_type()`（`tests/wasm_weapon_mod.c` 注册 0x20 并挂 0x7f02）；WASM icon 目前仅元数据，图标钩子仍由 Lua/宿主层实现。
+- **WASM 对等**：`content_c.h` 的 `RmWeaponType` + `rm_content_register_weapon_type()`/`rm_content_weapon_type()`/`rm_content_register_weapon_under_type()`（`tests/wasm_weapon_mod.c` 注册 0x20 并挂 0x7f02）；这个临时覆盖助手的 icon 仅为元数据；要在游戏表中使用私有图标，三端均可用 §5.3.8 的 `icons`。
 - **重要边界**：注册层提供运行时身份/查找克隆/图标/数值/风格绑定/占号，**不会自动加入 GU 原生菜单**——`加工店→生产武器` 仍按原版 14 类组织；要向已有类别和道具箱风格菜单追加内容，请另用 §5.3.8。run183 的边界见 `P2-HELP-WANTED.md` §1/§2 与 `evidence/p2/run183-weapon-type-registration.txt`（风格菜单 0x748b7c/0x7490fc、工坊类别/目录 0x592fe0/0x593514/0x6f9438…、存档/联机同步）。
 
 #### 5.3 `mhgu.setting(id, def)` / `mhgu.hud(id, def)`
@@ -651,6 +651,19 @@ mhgu.give(weapon_id, {level=1..32, meta=json?})     -- 为已 finalize 的武器
 | Native C/C++ | 用 `runtime/mod_native_content.h` 的 `RmNativeRegisterContentFn` 按名解析 `rm_native_register_content_v1(api, json, len)`，传本次 `rmod_init` 的 api | `0` / `-1` |
 | WASM | 导入模块 `rm` 的 `rm_register_content(ptr,len) -> i32`，签名 `(ii)i`，见 `sdk/runtime-mod/wasm/rmod_wasm.h` | `0` / `-1` |
 
+需要[怪物逐帧决策](RUNTIME-MODS-MONSTERS.md)时，下表的第一行**替代**上述普通提交，不是第二批注册。其余接口可独立使用。
+
+| 功能 | Lua | WASM（`rm` 导入） | Native（独立导出） |
+| --- | --- | --- | --- |
+| 怪物 V2 | `rm.register_monsters_v2(json, think)` 或 `mhgu.native_rows(rows, think)` 后 `mhgu.finalize()` | `rm_register_monsters_v2(ptr,len,exchange)`，导出 `rmod_monster_think_v2` | `rm_native_register_monsters_v2`，保留只读 V1 |
+| 独立 PCM、空间声源与总线 | `rm.pcm_v1{...}` | `rm_pcm_v1` | `rm_native_pcm_v1` |
+| 私有图集、场景三角形 | `rm.scene_atlas_v1`、`rm.scene_submit_v1` | `rm_scene_atlas_v1`、`rm_scene_submit_v1` | `rm_native_scene_atlas_v1`、`rm_native_scene_submit_v1` |
+| 内容目录、运行时实例 | `rm.content_*`、`rm.instance_*` | `rm_catalog_v1` | `rm_native_catalog_v1`，兼容原查询和写入接口 |
+| 面板焦点、客机内存统计 | `rm.ui_panel_focus`、`rm.guest_arena_stats` | `rm_ui_panel_focus`、`rm_guest_arena_stats` | `rm_native_panel_focus_v1`、`rm_native_guest_arena_stats` |
+| 枚举共享键 | `rm.shared_keys()` | `rm_shared_list_count`、`rm_shared_list_at` | `rm_native_shared_key_v1` |
+
+设置本地化可用 Lua `rm.setting_locale(id,label_key,help_key)`、WASM `rm_setting_locale`、Native `api->setting_locale`。WASM `rm_config_get_choice(key,len,out,cap)` 读当前选项，`rm_api_version()` 返回 RM 脚本 API 版本，不是 Native ABI 号。
+
 Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_content_v1`、`rm_forge_content` 是同一队列的兼容别名，不会调用 Forge。
 每模组只收一批 UTF-8 JSON（1..65536 字节，不含 NUL），宿主复制数据。**入队不等于注册**：仅将初始化成功且未回滚的模组交给 `sApp::run`，在 GU 游戏线程上按加载顺序处理一次；无批次不启动适配器。
 
@@ -659,8 +672,15 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 - 角色扩展档为 `save_0/relink-content-<slot>.json`（槽 0..2，最大 2 MiB；迁移备份 `.v1.bak` / `.v2.bak`）。**仅混用且此槽的新版文件不存在时**，尝试只读加载 `save_0/mhgu-sdk-<slot>.json`。已有、损坏、空、过大或不可读的新版文件都不会触发旧档回退。两个文件不合并，后续保存只写新版扩展档；改回仅旧 SDK 不会看到这些更新。游戏自身仍会保存装备等变化，回退前请还原配套的整套备份。
 
 **JSON**：参见 [C/WASM 完整示例](../sdk/runtime-mod/examples/forge-content-c/content.json)、[等价 Lua 声明](../sdk/runtime-mod/examples/forge-bridge/main.lua)
-和 [仅回放用额外行](../tests/forge_rows.lua)。根对象只接受下列字段，至少一项有效内容。Lua 也可在 `mhgu.finalize()` 前用 `mhgu.native_rows({...})` 提交与 Native/WASM 一样的行：数组追加到声明式内容，`amulets`、`effect_presets` 和 `trait_presets` 各只传一个对象。`items/armor/quests` 和 `weapons` 的行沿用 mhgu-mods 的清单字段，由内置代码解析。
+和 [仅回放用额外行](../tests/forge_rows.lua)。根对象只接受 14 个字段：`items`、`armor`、`weapons`、`amulets`、`effect_presets`、`trait_presets`、`quests`、`maps`、`monsters`、`rewards`、`icons`、`resources`、`styles`、`controllers`，至少一项有效内容。交易、招式及狩技随对应装备或风格提交，不是额外的顶层表。Lua 也可在 `mhgu.finalize()` 前用 `mhgu.native_rows({...})` 提交与 Native/WASM 一样的行：数组追加到声明式内容，`amulets`、`effect_presets` 和 `trait_presets` 各只传一个对象。`items/armor/quests` 和 `weapons` 的行沿用 mhgu-mods 的清单字段，由内置代码解析。
 裸 JSON 不会自动申请 RM `content_id`，游戏 ID 需自行避让原版、其他模组和已发布存档，不能把目录 ID 当表索引。
+
+**RM 目录与实例**：WASM `rm_catalog_v1(&row)`、Native `rm_native_catalog_v1(api,&row)` 和 Lua §5.3.1/§5.3.3 共用目录。用 [RmCatalogV1](../runtime/mod_native_content.h) 清零后设 `size=sizeof row`、`op`、`kind`，字符串须以 NUL 结束。成功返回 0，失败或未找到返回 -1。
+
+- `RM_CONTENT_CLAIM` 占指定 `id`，`RM_CONTENT_ALLOC` 取闭区间 `first..last` 最低空号，结果写回 `id`。`RM_CONTENT_META` 只允许占号方写 `json`（≤8192 字节）。`GET` 按 ID 读取，`COUNT/AT` 仅枚举带元数据的项。
+- `RM_INSTANCE_CREATE` 对已占号的 `content_id` 新建实例，返回实例 `id`。`UPDATE/DELETE` 只允许实例所有者调用；`level` 为 0..32，`json` ≤4096 字节。`GET/COUNT/AT` 可跨模组读取，实例 `COUNT/AT` 的 `kind` 留空表示全部种类。
+- `COUNT` 写回 `count`；`AT` 按从 0 开始的 `index` 读，返回的 `kind` 可能改变。目录和实例是运行时数据，不等同于游戏装备箱或扩展存档。
+
 
 - `styles`：`{id,weapon,name,details,controller,art_slots,arts?,moves?,hunter_arts?,motion_banks?,weapon_type?,sync?}`。`id=10..65535`，原版 `weapon=0..14` 排除 5，独立类别见下，`art_slots=0..3`；
   `arts` 为空或省略保留原版兼容性，非空为不重复的 `1..190`，只缩小原版可用列表，不解锁狩技。零槽禁止本地 ready。
@@ -678,7 +698,7 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 - `amulets`：`tiers`（`id,name,details,price,rarity` 等）、`skill_pools`（`pool,skill_type,min_value,max_value`）、`slot_pools`（`pool,probs`，四个概率合计不超过 100）。`effect_presets`、`trait_presets` 用名字映射到 `{template,params?}`。预设不是模板实现；效果/特性仍需匹配的模板提供者，不能在 JSON 中传函数指针。完整示例见 [forge_rows.lua](../tests/forge_rows.lua)。
 - `maps`：`{id:28..99, areas:1..13, name, names?}`。`names` 按日、英、法、西、德、意、韩、繁中、简中给出 9 项，JSON 的 `null` 项回落到 `name`。
 - `monsters` 的 `id,name` 必填。`template` 指原版大型怪物模板，省略则为独立物种。独立物种通常提供 `resources:[{slot:0,path:...}]` 主模型和图标，可选 `no_terrain`。每种[资源槽](../runtime/gu/bindings/src/monster/species/resources.rs)最多一条。图标二选一：`atlas=0..195` 或 `texture={code,path}`（唯一编号 ≥197）。可设 `hunter_rank_points`、`alerts_hunters`、`bgm={path,track}`。`behavior=true` 允许按游戏类名读取 `nativeNX/enemy/<stem>/main.em` 或 `main.emc`；混用时沿用旧运行时的资源查找规则。
-- 独立物种还可通过 [`controller` 动作图](RUNTIME-MODS-MONSTERS.md)驱动通用大型怪物，设置 `resource_template` 继承资源。动作图和 `behavior: true` 互斥。原生模组可选用 `rm_native_register_monsters_v1`、`rm_native_register_monsters_v2` 和 `rm_native_pcm_v1`，无需扩充 v17 接口表。
+- 独立物种还可通过 [`controller` 动作图](RUNTIME-MODS-MONSTERS.md)驱动通用大型怪物，设置 `resource_template` 继承资源。动作图和 `behavior: true` 互斥。三端都能用 `monsters[].ailments` 设置异常规则；`controller.callback=true` 选择本批 V2 回调，可按帧控制 `gather`、`platform` 和本地单人 `carry`。这里的 `controller` 与顶层风格表 `controllers` 无关。
 - `rewards`：`{species,rank,groups:[{condition,entries:[{item,quantity,weight}]}]}`。物种和自定义道具必须已注册或在同批定义。`rank=0..4`，同一物种/等级不能重复。条件可用 `capture`、`part_break_1` 至 `part_break_5`。每项数量 1..99，权重 1..100，每组合计 100，整行须能装入 GU 的 468 字节奖励表。
 - `icons`：`{slot:128..255,path}` 私有图标。顶层 `resources`：每批至多 128 个不重复的 `{kind,path}`，`kind` 限 `arc/mod/tex/lmt`，任务初始化时异步请求。这里的 `path` 是无扩展名的游戏资源名，1..63 字节，反斜杠分段，只用字母、数字、下划线和连字符。**成功注册不代表资源存在**，模型、场景、任务文件、动画、音频与贴图等由作者提供。
 
@@ -1341,7 +1361,8 @@ local reg = content.register_weapon{
 - 测试：`shared-test`（set/get/exists/keys/delete、非法 key、缺失值）→ `test-runtime-mod` **472 checks** 双后端。
 - 语义：`shared_get` 缺失/非法时返回 `nil, err`；`shared_keys` 按名字排序；进程重启后保留；不跨网络同步。
 - 辅助库：[`sdk/runtime-mod/lib/forge_snapshot.lua`](../sdk/runtime-mod/lib/forge_snapshot.lua)（RM 只读消费端）：`parse(raw)`、`read(rm, key)`、`is_current(snap, ctx)`；校验 `schema_version=1`、`quest_instance_id/seq/tick`、`end_reason`、旧 seq/旧 tick/换任务失效。`snapshot-test` 覆盖（488 checks）。
-- 三后端：Lua `rm.shared_set/get/delete/exists/keys`；native ABI **v16** `api->shared_set/get/delete/exists`（`shared_get` 的缓冲用 `asset_free`）；WASM `rm_shared_set/get/delete/exists`（`rm_shared_get(key,kl,out,max)` 返回长度或 -1；`keys`/`count` 仅 Lua）。探针：`native_p4_mod`/`wasm_p4_mod` init 内校验（`native-p4`/`wasm-p4` 测试通过即覆盖）。
+- 三后端：Lua `rm.shared_set/get/delete/exists/keys`；native ABI **v16** `api->shared_set/get/delete/exists`（`shared_get` 的缓冲用 `asset_free`）；WASM `rm_shared_set/get/delete/exists`（`rm_shared_get(key,kl,out,max)` 返回长度或 -1）。探针：`native_p4_mod`/`wasm_p4_mod` init 内校验（`native-p4`/`wasm-p4` 测试通过即覆盖）。
+- 枚举：Lua `rm.shared_keys()`；WASM `rm_shared_list_count()`；Native `rm_native_shared_key_v1(api,-1,NULL,0)`。后两者先刷新当前线程的有序快照（至多 256 项），再用 `rm_shared_list_at(i,out,cap)` 或 `rm_native_shared_key_v1(api,i,out,cap)` 读取；下标从 0 开始，缓冲区需容纳尾零，成功返回键长，失败返回 -1。
 - 限制：**Forge 侧尚无写入适配器**；当前是通用 KV + k=v 约定，版本/失效规则由生产/消费双方按下面约定执行。
 
 ### 建议 schema（Forge 写 → RM 只读，ux 快照）

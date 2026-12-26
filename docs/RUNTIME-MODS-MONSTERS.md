@@ -1,6 +1,6 @@
 # Runtime Mods 大型怪物控制器 / Large monster controllers
 
-For GU 1.4.0, a mod can add a motion graph to an independent large species. Register the graph in the ordinary startup batch or use an optional native callback for per-instance decisions. The game consumes converted GU resources. Source-game formats, assets, conversion tools and network replication are outside this API.
+For GU 1.4.0, a mod can add a motion graph to an independent large species. Lua, WASM and Native share the same startup JSON. For per-instance decisions, use the V2 callback instead of a plain batch submission. All three support status rules, temporary gather nodes, walkable surfaces, offline solo field carries, independent PCM voices and scene effects. The game consumes converted GU resources. Source-game formats, assets, conversion tools and network replication are outside this API.
 
 这是[启动批次](RUNTIME-MODS-API.md)中 `monsters[]` 的一个可选扩展。原有 `template` 变种、独立资源行和 `behavior: true` 继续走原有路径。模型、骨骼、动作、受击和攻击数据需在离线工具中转换并相互匹配。这里不解析其他游戏的资源格式，也没有提供游戏素材。
 
@@ -34,7 +34,7 @@ For GU 1.4.0, a mod can add a motion graph to an independent large species. Regi
 }
 ```
 
-- 每个模组初始化时提交一次 UTF-8 JSON，整个批次限 65,536 字节，不含 NUL。纯数据图可通过已有的 Lua、WASM 或原生内容接口提交。只有需要逐帧回调的控制器才设置 `native: true`。
+- 每个模组初始化时提交一次 UTF-8 JSON，整个批次限 65,536 字节，不含 NUL。纯数据图可通过已有的 Lua、WASM 或原生内容接口提交。只有需要逐帧决策的控制器才设置 `callback: true`。旧写法 `native: true` 仍有效，不能同时写两个字段。
 - `id` 为未占用的大型物种号，低 8 位非零，第 8 至 11 位表示子种，其余位为零。物种号和宿主分配的私有资源行号相互独立。
 - `actor` 可以省略。`native` 对应原有的 `template`，沿用原版行为。`common` 与 `common_no_terrain` 使用通用大型怪物，后者相当于开启 `no_terrain`。`controller` 只适用于通用大型怪物，不能同时使用 `template` 或 `behavior: true`。
 - `resource_template` 只继承原版资源，可以配合通用怪物控制器。`resources` 中的条目逐槽覆盖继承值。路径是 ARC 内不含扩展名的键，1 至 63 个 ASCII 字节，用反斜杠分隔，只允许字母、数字、下划线和连字符。
@@ -58,9 +58,77 @@ For GU 1.4.0, a mod can add a motion graph to an independent large species. Regi
 
 可用现有顶层 `rewards` 按物种和任务等级逐行定义捕获、破坏报酬。对于各等级共用一张表的物种，也可以在 `controller.rewards` 中写 `[{"slot":1,"parts":3,"items":[[60,1,17],[40,2,9]]}]`。两种写法不能覆盖同一物种的同一等级。简写通过同一套 GU 编译器生成 0 至 4 级报酬行。槽 0 为捕获，`parts` 为零。槽 1 至 5 在 `parts` 掩码选中的部位都破坏后上报一次。每个道具条目是 `[权重,数量,道具号]`，同组权重和为 100。
 
-## 原生回调
+## 异常状态与场景交互
 
-动态查找 [mod_native_content.h](../runtime/mod_native_content.h) 中的 `rm_native_register_monsters_v1` 或 `rm_native_register_monsters_v2`。传入本次 `rmod_init` 的 API、JSON、长度与回调。它们与 `rm_native_register_content_v1` 共用一次入队机会。返回 0 表示排队成功，最终结果见 `register_content` 日志。注册时至少一个控制器必须设置 `native: true`。独立导出不修改 v17 或 v13 表。
+`monsters[].ailments` 可直接用于变种和独立物种，不要求回调。比如 `{"buildup_percent":[100,50,100,0,200],"allow_capture":false}` 表示毒积累减半、捕获麻醉积累为零、爆破积累翻倍，并禁止捕获。
+
+- `buildup_percent` 按睡眠、毒、麻痹、捕获麻醉、爆破排列，每项 0..1000，默认全 100。只缩放正的有符号 16 位积累值，向下取整，非零倍率结果限制在 1..32767。不改变部位威力或来源。
+- `allow_ground_hold`、`allow_capture` 默认 `true`。`base_thresholds` 忽略任务对眩晕和异常阈值的倍率，`hold_poison_threshold` 在中毒期间保留阈值并暂停衰减，均默认 `false`。`first_poison_tick` 为首次毒伤帧，0 或超过毒伤周期沿用原时序，最大 32767。
+
+下面是 `monsters[]` 中的一行，可加入自己的批次。`resource_template` 和动作槽仅为示意：
+
+```json
+{
+  "id": 3641, "name": "Mining example", "resource_template": 57,
+  "controller": {
+    "callback": true, "initial": 0, "slain": 1,
+    "moves": [{"id":0,"clip":1,"next":0}, {"id":1,"clip":2,"next":1}],
+    "gather": {"kind":"mining","count":2,"radius":50,"height":30,"items":[[100,1,43]]},
+    "platform": {"radius":55,"offset_y":5}
+  }
+}
+```
+
+- 声明 `gather` 或 `platform` 后，还须在 V2 回调**每帧**设置相应的 `RM_CONTROL_GATHER`、`RM_CONTROL_PLATFORM`。省略 `watch` 时跟随怪物位置；指定时按 `watch_joints` 的 **0 起始序号**定位。未设置标志、锚点失效、死亡、卸载或换区时撤销旧交互。
+- `gather.kind` 可为 `bug_net`、`mining` 或 `carve`。`count` 为可采次数（1..65535），`items` 为 1..32 行 `[权重,数量,道具号]`，各权重为正且合计 100，数量 1..99，自定义道具须已登记或同批定义。耗尽后维持标志不会补满，关闭再开才是新一轮。
+- `platform` 提供水平圆形站立面，`offset_y` 默认 0，绝对值不超过 4096。两种交互的 `radius` 和采集点的 `height` 为 1..4096。平台跟随锚点，不自动搬运猎人。
+- `view.signals` 的 `RM_GATHER_ACTIVE`、`RM_GATHER_SPENT` 反映现有节点状态；`RM_HUNTER_HIT` 表示确认命中当前主目标猎人，不代表满足拘束的全部条件。
+
+### 本地单人搬运
+
+在 `controller` 内添加 `"carry":{"radius":40}`，可选 `watch` 和 `offset_y`，范围同 `platform`。回调在允许拾取和维持搬运的帧设置 `RM_CONTROL_CARRY`。这表示**猎人搬运模组绘制的物件**，不是平台带着猎人移动。
+
+- 仅限离线、队伍只有本地猎人、同一区域。收刀且在拾取球内时按 A 开始，松开再按 A 申请放下。武器出鞘、空中、已在搬运原版道具或使用道具选择器时不能拾取。拿起后可走出拾取范围。
+- `view.signals` 中 `RM_CARRY_ACTIVE`、`RM_CARRY_RELEASING`、`RM_CARRY_RELEASED` 分别表示搬运中、放下动作中、到达放手帧。模组决定何时显示、隐藏或消耗该物件。移除控制标志或退场时清理本实例的搬运动作，不覆盖受伤动作，不分发道具或原版模型，不同步给远端。
+
+## 三端逐帧回调
+
+每个模组至多提交一批，至少一个 `controller` 要声明 `callback: true`，多个物种可在同一回调内按 `view.base.species` 区分。回调入口**替代**普通的 `register_content`，可同时提交其他内容。Lua 返回 `true`、C/WASM 返回 0 仅表示入队，最终结果看 `register_content` 日志。
+
+### Lua 5.4 / LuaJIT
+
+可直接调用 `rm.register_monsters_v2(json, think)`。若已用 `mhgu.lua`，则用下例，`monster` 是上面的行转成的 Lua 表。数组从 1 开始，例如首个关节的 X 为 `v.joint[1][1]`，但 `drop_watch` 等协议数值仍从 0 开始。常量用 `rm.` 代替 C 的 `RM_` 前缀。
+
+```lua
+mhgu.native_rows({monsters = {monster}}, function(v, out)
+    if v.base.hp > 0 and v.base.move == 0 then
+        out.flags = rm.CONTROL_GATHER + rm.CONTROL_PLATFORM
+    end
+    -- 返回可选动作号；nil 表示沿用动作图。
+end)
+mhgu.finalize()
+```
+
+### WASM (wasm32)
+
+用 `-Iruntime -Isdk/runtime-mod/wasm` 编译。交换区须至少 4 字节对齐并且在整个模组生命周期内有效，**不要使用 `rmod_init` 的局部变量**。导出的签名是 `(i32) -> i32`，不是 Native 的双指针签名。
+
+```c
+#include "mod_native_content.h"
+#include "rmod_wasm.h"
+static RmMonsterExchangeV2 exchange;
+// 在 rmod_init 中：return rm_register_monsters_v2(json, len, &exchange);
+RM_EXPORT("rmod_monster_think_v2")
+uint32_t think(RmMonsterExchangeV2 *x) {
+    if (x->view.base.hp && x->view.base.move == 0)
+        x->control.flags = RM_CONTROL_GATHER | RM_CONTROL_PLATFORM;
+    return RM_MONSTER_DEFAULT;
+}
+```
+
+### Native
+
+动态查找 [mod_native_content.h](../runtime/mod_native_content.h) 中的 `rm_native_register_monsters_v2`，传入本次 `rmod_init` 的 API、JSON、长度与回调。旧 `rm_native_register_monsters_v1` 仍可选招，但没有 V2 控制输出。独立导出不修改 v17 或 v13 表。
 
 ```c
 static uint32_t decide(const RmMonsterViewV2 *v, RmMonsterControlV2 *out) {
@@ -81,14 +149,20 @@ static uint32_t decide(const RmMonsterViewV2 *v, RmMonsterControlV2 *out) {
 }
 ```
 
+### 共同约定
+
+- Lua 得到帧副本和空的 `out` 表；WASM 得到 500 字节的 `view + control` 副本。Lua 出错或 WASM trap 时不采纳本次控制输出，回退到动作图。累计 3 次回调错误后宿主停用该模组的钩子和事件并回收其声音，其他模组仍可使用。
 - 回调在游戏线程同步执行，只派发给成功登记该物种的活动模组。不要保留帧指针、阻塞或重入 GU。使用 `instance` 分开存状态，`SPAWN` 初始化，`RETIRED` 释放。`preserve_area: true` 在卸载时发送一次 `SUSPEND`，回到同一实例时发送 `ENTRY | AREA_CHANGED`。`SEEK` 表示受控循环或恢复段跳帧。
 - V1 提供 104 字节的只读帧。V2 的只读视图为 436 字节，前缀与 V1 一致，另有每次清零的 64 字节控制输出。回调返回的普通动作号只在动作结束或达到 `interrupt` 时生效。`RM_MONSTER_DEFAULT`、无效号和终局号会交回动作图。
 - `watch_joints` 最多 16 项。`joint_mask` 表示有效的世界坐标，`drop_watch` 索引该数组。`draw_mask`、`gate_mask` 限定要修改的绘制组和碰撞位。碰撞位 0 由 GU 断尾状态管理。`alt_zones` 可为各部位选择备用肉质。位移、怒态、速度、反应和断尾请求均由 GU 适配器检查后应用。
 - 仅在未受伤的首次生成时接受初始生命请求。拘束引导还需要本怪物的已确认命中、猎人实际掉血和指定的倒地动作，且仅允许本地单人。骑乘挣扎只切换动作。检查捕获时先看 `CAPTURED`，同时存在用于 V1 的 `SLAIN` 标志。
 
-## 可选的原生音效
+## 独立音效与场景特效
 
-从 [mod_native_pcm.h](../runtime/mod_native_pcm.h) 动态解析 `rm_native_pcm_v1`。所有命令的 `size` 都是最外层结构大小，保留字段置零。声音按模组和非零 `actor` 隔离，怪物可使用 `instance`。宿主在 GU 混音时钟上叠加前置左右声道，暂停时不推进，音频线程不回调模组。
+- Native 动态解析 `rm_native_pcm_v1(api,cmd)`；WASM 导入 `rm_pcm_v1(cmd)`，按目标平台的 [mod_native_pcm.h](../runtime/mod_native_pcm.h) 编译，`samples` 是本模块内的指针。两者 `size` 都填最外层结构的大小，保留字段置零。
+- Lua 用 `rm.pcm_v1{op=rm.PCM_STORE, page=0, samples=pcm}` 在初始化时复制二进制单声道 S16 字符串。播放时用 `rm.pcm_v1{op=rm.PCM_PLAY, actor=v.base.instance, page=0, count=#pcm/2, rate=48000, left=1, right=1}`。基本字段与扩展字段放在同一张表里，无需 `size`；`room` 最多两项，各自的 `delay_ms` 为 12 项数组，`send` 为两项数组。用 `rc == 0` 判成功，不要用 Lua 真值判断。
+
+声音按模组和非零 `actor` 隔离，怪物可使用 `instance`。宿主在 GU 混音时钟上叠加前置左右声道，暂停时不推进，音频线程不回调模组。
 
 | 命令 | 使用方式 |
 |---|---|
@@ -101,8 +175,10 @@ static uint32_t decide(const RmMonsterViewV2 *v, RmMonsterControlV2 *out) {
 
 宿主总上限为 96 页、96 个同时播放的声部、6 条实例总线。混响和压限仅处理该实例显式送入的声部。模组负责计算声源距离、方向和遮挡。
 
+场景图集与绘制同样适用于三端。Lua 用 `rm.scene_atlas_v1(w,h,rgba)` 注册 RGBA8 字符串，再用 `rm.scene_submit_v1(flags, vertices, depth_span)` 提交三角形，顶点依次为 `{x,y,z,w,u,v,rgba}`，前四项是齐次裁剪坐标。WASM 用 `rm_scene_atlas_v1`、`rm_scene_submit_v1`，Native 用 `rm_native_scene_atlas_v1`、`rm_native_scene_submit_v1`。图集每模组一张，返回 0 表示已复制，不保证当前帧存在可绘制场景。见 [SDK 限制](../sdk/runtime-mod/README.md)。
+
 ## 验证与限制
 
-`make test-gu-content` 验证注册、失败路径、交换结构、资源槽和报酬。`make test-runtime-pcm` 使用合成样本。`make test-runtime-mod` 还会加载 V1 和 V2 原生测试库并验证所有权与关停。`make test-native-abi` 检查结构布局。均无需游戏文件。
+`make test-gu-content` 验证注册、失败路径、交换结构、资源槽和报酬。`make test-runtime-pcm` 使用合成样本。`make test-runtime-mod RM_WASM=1` 还会同时加载 [Native](../tests/native_monster_mod.c)、[Lua](../tests/lua_monster_mod.lua) 和 [WASM](../tests/wasm_monster_mod.c) 测试模组，检查回调路由、异常恢复、混音、场景提交与关停。`make test-native-abi` 检查结构布局。均无需游戏文件。
 
-游戏中还需检查资源装载、受击和结算。首次绑定时遇到空动作槽、越界时间线、无效攻击表或形状组，会关闭该实例判定并记录 `monster id=... disabled`。只使用可信的本地模组。自动测试启动器可设置 `MHGU_QUICKHUNT_MONSTER_MOD` 为原生控制器的模组 ID，登记失败就留在城镇。控制器只驱动本地拥有的活动实例，网络同步需要独立实现和测试。
+游戏中还需检查资源装载、受击和结算。首次绑定时遇到空动作槽、越界时间线、无效攻击表或形状组，会关闭该实例判定并记录 `monster id=... disabled`。只使用可信的本地模组。自动测试启动器可设置 `MHGU_QUICKHUNT_MONSTER_MOD` 为带回调的模组 ID，登记失败就留在城镇。控制器只驱动本地拥有的活动实例，网络同步需要独立实现和测试。

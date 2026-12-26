@@ -11,10 +11,61 @@ use gu_bindings::{
     sync::Shared,
 };
 
-static RULES: Shared<BTreeMap<MonsterKind, &'static AilmentRules>> = Shared::new(BTreeMap::new());
+// Keep the legacy AilmentRules ABI intact. Manifest entries use the same hooks,
+// with per-kind scaling instead of an executable address supplied by the mod.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Manifest {
+    buildup_percent: Option<[u16; 5]>,
+    #[serde(default)]
+    base_thresholds: bool,
+    allow_ground_hold: Option<bool>,
+    allow_capture: Option<bool>,
+    #[serde(default)]
+    first_poison_tick: u16,
+    #[serde(default)]
+    hold_poison_threshold: bool,
+}
+
+impl Manifest {
+    pub(crate) fn valid(&self, kind: MonsterKind) -> bool {
+        self.buildup_percent
+            .is_none_or(|p| p.into_iter().all(|v| v <= 1000))
+            && self.first_poison_tick <= i16::MAX as u16
+            && !RULES.with(|rules| rules.contains_key(&kind))
+    }
+
+    pub(crate) fn install(self, kind: MonsterKind) -> bool {
+        let rules = AilmentRules {
+            buildup: None,
+            base_thresholds: self.base_thresholds,
+            allow_ground_hold: self.allow_ground_hold.unwrap_or(true),
+            allow_capture: self.allow_capture.unwrap_or(true),
+            first_poison_tick: self.first_poison_tick,
+            hold_poison_threshold: self.hold_poison_threshold,
+            on_reaction_enter: None,
+        };
+        insert(
+            kind,
+            Box::leak(Box::new(rules)),
+            self.buildup_percent.unwrap_or([100; 5]),
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Tuning {
+    rules: &'static AilmentRules,
+    percent: [u16; 5],
+}
+static RULES: Shared<BTreeMap<MonsterKind, Tuning>> = Shared::new(BTreeMap::new());
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
 fn rules(actor: u32) -> Option<&'static AilmentRules> {
+    tuning(actor).map(|t| t.rules)
+}
+
+fn tuning(actor: u32) -> Option<Tuning> {
     if actor == 0 || !on_game_thread() {
         return None;
     }
@@ -41,9 +92,17 @@ unsafe fn queue_hit(
         15 => HitAilment::Blast,
         _ => return original!(actor, part, channel, power, dose, source),
     };
-    let dose = rules(actor)
-        .and_then(|r| r.buildup)
-        .map_or(dose, |adjust| i32::from(adjust(ailment, dose as i16)));
+    let dose = tuning(actor).map_or(dose, |t| {
+        if let Some(adjust) = t.rules.buildup {
+            return i32::from(adjust(ailment, dose as i16));
+        }
+        let percent = i32::from(t.percent[(channel - 11) as usize]);
+        match (dose, percent) {
+            (1..=32767, 0) => 0,
+            (1..=32767, _) => (dose * percent / 100).clamp(1, i16::MAX.into()),
+            _ => dose,
+        }
+    });
     original!(actor, part, channel, power, dose, source)
 }}
 
@@ -176,7 +235,7 @@ unsafe fn capture_in_trap(actor: u32) -> u32 {
 }}
 
 extern "C" fn allows_ground_hold(kind: MonsterKind) -> bool {
-    RULES.with(|rules| rules.get(&kind).is_none_or(|r| r.allow_ground_hold))
+    RULES.with(|rules| rules.get(&kind).is_none_or(|t| t.rules.allow_ground_hold))
 }
 
 pub(super) fn accepts_ground_hold(actor: u32) -> bool {
@@ -184,11 +243,20 @@ pub(super) fn accepts_ground_hold(actor: u32) -> bool {
 }
 
 extern "C" fn register(kind: MonsterKind, tuning: &'static AilmentRules) -> bool {
+    insert(kind, tuning, [100; 5])
+}
+
+fn insert(kind: MonsterKind, tuning: &'static AilmentRules, percent: [u16; 5]) -> bool {
     if !on_game_thread() || !kind.is_valid_large() {
         return false;
     }
-    let registered =
-        RULES.with(|rules| core::ptr::eq(*rules.entry(kind).or_insert(tuning), tuning));
+    let registered = RULES.with(|rules| {
+        let entry = rules.entry(kind).or_insert(Tuning {
+            rules: tuning,
+            percent,
+        });
+        core::ptr::eq(entry.rules, tuning)
+    });
     if registered && !INSTALLED.swap(true, Ordering::AcqRel) {
         let base = gu_bindings::memory::text();
         install!(base, queue_hit);

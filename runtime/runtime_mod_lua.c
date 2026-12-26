@@ -3,6 +3,8 @@
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <math.h>
+#include <float.h>
+#include "mod_native.h"
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -48,6 +50,9 @@ typedef struct {
     RmBudget budgets[8];
     int bdepth;
     int jit_on;
+    int monster_ref;
+    const RmMonsterViewV2 *view;
+    RmMonsterControlV2 *control;
 } RmModLua;
 
 static const char g_rm_mod_key = 0;
@@ -301,6 +306,13 @@ static int l_setting_choice(lua_State *L) { return l_setting(L, RM_SET_CHOICE); 
 static int l_setting_text(lua_State *L) { return l_setting(L, RM_SET_TEXT); }
 static int l_setting_float(lua_State *L) { return l_setting(L, RM_SET_FLOAT); }
 static int l_setting_action(lua_State *L) { return l_setting(L, RM_SET_ACTION); }
+
+static int l_setting_locale(lua_State *L) {
+    if (rm_host_setting_locale(lua_mod(L), luaL_checkstring(L, 1), luaL_optstring(L, 2, NULL),
+                               luaL_optstring(L, 3, NULL))) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1);
+    return 1;
+}
 
 static int l_hook(lua_State *L) {
     RmMod *m = lua_mod(L);
@@ -879,10 +891,8 @@ static int l_shared_exists(lua_State *L) {
 }
 static int l_shared_keys(lua_State *L) {
     RmMod *m = lua_mod(L);
-    rm_host_shared_list_prepare(m);
     int n = rm_host_shared_list_count(m);
-    if (n > 256) n = 256;
-    lua_newtable(L);
+    lua_createtable(L, n, 0);
     for (int i = 0; i < n; i++) { lua_pushstring(L, rm_host_shared_list_at(m, i)); lua_rawseti(L, -2, i + 1); }
     return 1;
 }
@@ -1296,6 +1306,233 @@ static int l_guest_scan(lua_State *L) {
     return 1;
 }
 
+// Copy values only. All table construction, the mod call and output conversion run inside pcall.
+static double value_number(lua_State *L, int i) {
+    if (lua_type(L, i) != LUA_TNUMBER) luaL_error(L, "expected a number");
+    double v = lua_tonumber(L, i);
+    if (!isfinite(v) || fabs(v) > FLT_MAX) luaL_error(L, "non-finite or out of range");
+    return v;
+}
+static uint32_t value_u32(lua_State *L, int i) {
+    double x = value_number(L, i);
+    if (x < 0 || x > UINT32_MAX || x != floor(x)) luaL_error(L, "expected a uint32");
+    return (uint32_t)x;
+}
+static double number_field(lua_State *L, int t, const char *k, int integer) {
+    lua_getfield(L, t, k);
+    double n = lua_isnil(L, -1) ? 0 : integer ? value_u32(L, -1) : value_number(L, -1);
+    lua_pop(L, 1);
+    return n;
+}
+#define UINT_FIELD(t, k) ((uint32_t)number_field(L, t, #k, 1))
+#define FLOAT_FIELD(t, k) ((float)number_field(L, t, #k, 0))
+#define PUSH_VECTOR(a) do { \
+    int n = (int)(sizeof(a) / sizeof((a)[0])); \
+    lua_createtable(L, n, 0); \
+    for (int j = 0; j < n; ++j) { lua_pushnumber(L, (a)[j]); lua_rawseti(L, -2, j + 1); } \
+} while (0)
+#define VECTOR(a) do { PUSH_VECTOR(v->a); lua_setfield(L, -2, #a); } while (0)
+#define MATRIX(a) do { \
+    int rows = (int)(sizeof(v->a) / sizeof(v->a[0])); \
+    lua_createtable(L, rows, 0); \
+    for (int i = 0; i < rows; ++i) { PUSH_VECTOR(v->a[i]); lua_rawseti(L, -2, i + 1); } \
+    lua_setfield(L, -2, #a); \
+} while (0)
+#define FIELD(x, k) do { lua_pushnumber(L, (x)->k); lua_setfield(L, -2, #k); } while (0)
+static int l_guest_arena_stats(lua_State *L) {
+    RmGuestArenaStats s = {.size = sizeof s, .version = 1};
+    if (rm_host_guest_arena_stats(&s)) return api_err(L, "guest_arena_stats unavailable");
+    lua_createtable(L, 0, 7);
+    FIELD(&s, size); FIELD(&s, version); FIELD(&s, live_bytes); FIELD(&s, live_blocks);
+    FIELD(&s, reusable_bytes); FIELD(&s, free_blocks); FIELD(&s, largest_free);
+    return 1;
+}
+static int lua_monster_frame(lua_State *L) {
+    RmModLua *p = lua_mod(L)->lua_priv;
+    if (!p->view || lua_gettop(L)) return luaL_error(L, "no monster frame");
+    const RmMonsterViewV2 *v = p->view;
+    RmMonsterControlV2 *c = p->control;
+    p->view = NULL;
+    const RmMonsterFrameV1 *f = &v->base;
+    lua_createtable(L, 0, 16); // output, index 1
+    lua_pushvalue(L, lua_upvalueindex(1));
+    lua_createtable(L, 0, 20);
+    FIELD(v, size); FIELD(v, version); FIELD(v, reaction_part); FIELD(v, joint_mask);
+    FIELD(v, rage_left); FIELD(v, ailment_left); FIELD(v, trap_left); FIELD(v, attack_rate);
+    FIELD(v, hunter_action); FIELD(v, hunter_hp); FIELD(v, signals);
+    VECTOR(staggers); VECTOR(breaks); VECTOR(remaining); VECTOR(break_remaining);
+    MATRIX(lanes); MATRIX(joint);
+    lua_createtable(L, 0, 22);
+    FIELD(f, size); FIELD(f, version); FIELD(f, species); FIELD(f, instance); FIELD(f, flags);
+    FIELD(f, area); FIELD(f, move); FIELD(f, action); FIELD(f, hp); FIELD(f, max_hp);
+    FIELD(f, broken_parts); FIELD(f, clip); FIELD(f, sample); FIELD(f, delta);
+    FIELD(f, distance); FIELD(f, bearing); FIELD(f, yaw); FIELD(f, markers);
+    FIELD(f, open_channels); FIELD(f, damage);
+    PUSH_VECTOR(f->position); lua_setfield(L, -2, "position");
+    PUSH_VECTOR(f->target); lua_setfield(L, -2, "target");
+    lua_setfield(L, -2, "base");
+    lua_pushvalue(L, 1);
+    lua_call(L, 2, 1);
+    uint32_t move = lua_isnil(L, -1) ? RM_MONSTER_DEFAULT : value_u32(L, -1);
+#define CONTROL(k) c->k = UINT_FIELD(1, k)
+    CONTROL(flags); CONTROL(draw_mask); CONTROL(draw_visible); CONTROL(gate_mask); CONTROL(gate_set);
+    CONTROL(alt_zones); CONTROL(tail_joint); CONTROL(reaction_move); CONTROL(spawn_hp);
+    CONTROL(drop_watch); CONTROL(shake);
+#undef CONTROL
+    c->speed = FLOAT_FIELD(1, speed); c->turn_degrees = FLOAT_FIELD(1, turn_degrees);
+    c->rage_frames = FLOAT_FIELD(1, rage_frames);
+    c->travel_x = FLOAT_FIELD(1, travel_x); c->travel_z = FLOAT_FIELD(1, travel_z);
+    lua_pushnumber(L, move);
+    return 1;
+}
+#undef VECTOR
+#undef MATRIX
+#undef PUSH_VECTOR
+#undef FIELD
+
+static int lua_think(RmMod *m, const RmMonsterViewV2 *v, RmMonsterControlV2 *c,
+                     uint32_t *move, char *err, size_t cap) {
+    RmModLua *p = m->lua_priv;
+    lua_State *L = p->L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, p->monster_ref);
+    p->view = v;
+    p->control = c;
+    budget_push(m);
+    int st = lua_pcall(L, 0, 1, 0);
+    budget_pop(m);
+    p->view = NULL;
+    p->control = NULL;
+    if (st == LUA_OK) *move = (uint32_t)lua_tonumber(L, -1);
+    else snprintf(err, cap, "%s", lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "Lua error");
+    lua_pop(L, 1);
+    return st == LUA_OK ? 0 : -1;
+}
+
+static int l_register_monsters_v2(lua_State *L) {
+    RmMod *m = lua_mod(L);
+    size_t len;
+    const char *json = luaL_checklstring(L, 1, &len);
+    if (!lua_isfunction(L, 2)) return api_err(L, "register_monsters_v2: expected function");
+    lua_pushvalue(L, 2);
+    lua_pushcclosure(L, lua_monster_frame, 1);
+    int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+    if (rm_host_register_content(m, json, len)) {
+        luaL_unref(L, LUA_REGISTRYINDEX, ref);
+        return api_err(L, "%s", rm_host_last_error());
+    }
+    ((RmModLua *)m->lua_priv)->monster_ref = ref;
+    m->script_think = lua_think;
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static void float_array(lua_State *L, int t, const char *k, float *dst, int count) {
+    lua_getfield(L, t, k);
+    if (!lua_isnil(L, -1)) {
+        luaL_checktype(L, -1, LUA_TTABLE);
+        if (lua_rawlen(L, -1) != (size_t)count) luaL_error(L, "invalid %s length", k);
+        for (int i = 0; i < count; ++i) {
+            lua_rawgeti(L, -1, i + 1);
+            dst[i] = (float)value_number(L, -1);
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+}
+
+static int l_pcm_v1(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    RmPcmV1 base = {.size = sizeof base, .op = UINT_FIELD(1, op), .actor = UINT_FIELD(1, actor),
+        .tag = UINT_FIELD(1, tag), .page = UINT_FIELD(1, page), .first = UINT_FIELD(1, first),
+        .count = UINT_FIELD(1, count), .rate = UINT_FIELD(1, rate), .left = FLOAT_FIELD(1, left),
+        .right = FLOAT_FIELD(1, right), .delay = FLOAT_FIELD(1, delay), .reserved = UINT_FIELD(1, reserved)};
+    RmPcmMixConfigV1 bus = {0};
+    RmPcmMixedV1 source = {0};
+    RmPcmV1 *cmd = &base;
+    if (base.op == RM_PCM_STORE) {
+        size_t n;
+        lua_getfield(L, 1, "samples");
+        luaL_checktype(L, -1, LUA_TSTRING);
+        base.samples = (const int16_t *)lua_tolstring(L, -1, &n);
+        if (!n || n % 2 || n / 2 > UINT32_MAX || (base.count && base.count != n / 2)) {
+            lua_pushinteger(L, -1); return 1;
+        }
+        base.count = (uint32_t)(n / 2);
+    } else if (base.op == RM_PCM_SET_MIX) {
+        bus.base = base;
+        cmd = &bus.base;
+        cmd->size = sizeof bus;
+        bus.threshold_db = FLOAT_FIELD(1, threshold_db); bus.ratio = FLOAT_FIELD(1, ratio);
+        bus.lookahead_s = FLOAT_FIELD(1, lookahead_s); bus.release_s = FLOAT_FIELD(1, release_s);
+        bus.output_db = FLOAT_FIELD(1, output_db);
+        lua_getfield(L, 1, "room");
+        if (!lua_isnil(L, -1)) {
+            luaL_checktype(L, -1, LUA_TTABLE);
+            if (lua_rawlen(L, -1) > 2) return luaL_error(L, "at most two rooms");
+            for (int i = 0; i < 2; ++i) {
+                lua_rawgeti(L, -1, i + 1);
+                if (!lua_isnil(L, -1)) {
+                    luaL_checktype(L, -1, LUA_TTABLE);
+                    RmPcmRoomV1 *r = &bus.room[i];
+                    r->decay_s = FLOAT_FIELD(-1, decay_s); r->hf_ratio = FLOAT_FIELD(-1, hf_ratio);
+                    r->predelay_s = FLOAT_FIELD(-1, predelay_s); r->wet = FLOAT_FIELD(-1, wet);
+                    float_array(L, -1, "delay_ms", r->delay_ms, 12);
+                }
+                lua_pop(L, 1);
+            }
+        }
+    } else if (base.op == RM_PCM_PLAY_SPATIAL || base.op == RM_PCM_UPDATE_SPATIAL ||
+               base.op == RM_PCM_PLAY_MIX || base.op == RM_PCM_UPDATE_MIX) {
+        int mix = base.op == RM_PCM_PLAY_MIX || base.op == RM_PCM_UPDATE_MIX;
+        source.sp.base = base;
+        cmd = &source.sp.base;
+        cmd->size = mix ? sizeof source : sizeof source.sp;
+        source.sp.lowpass_hz = FLOAT_FIELD(1, lowpass_hz);
+        source.sp.highpass_hz = FLOAT_FIELD(1, highpass_hz);
+        if (mix) float_array(L, 1, "send", source.send, 2);
+    }
+    lua_pushinteger(L, rm_host_pcm(lua_mod(L), cmd));
+    return 1;
+}
+#undef UINT_FIELD
+#undef FLOAT_FIELD
+
+static int l_scene_atlas_v1(lua_State *L) {
+    size_t n;
+    const uint8_t *rgba = (const uint8_t *)luaL_checklstring(L, 3, &n);
+    RmSceneAtlasV1 a = {sizeof a, 1, value_u32(L, 1), value_u32(L, 2), (uint32_t)n, rgba};
+    lua_pushinteger(L, n > UINT32_MAX ? -1 : rm_host_scene_atlas(lua_mod(L), &a));
+    return 1;
+}
+
+static int l_scene_submit_v1(lua_State *L) {
+    luaL_checktype(L, 2, LUA_TTABLE);
+    size_t n = lua_rawlen(L, 2);
+    if (!n || n % 3 || n > RM_SCENE_MAX_VERTICES_V1) { lua_pushinteger(L, -1); return 1; }
+    float span = lua_isnoneornil(L, 3) ? 0 : (float)value_number(L, 3);
+    RmSceneVertexV1 *v = lua_newuserdata(L, n * sizeof *v);
+    for (size_t i = 0; i < n; ++i) {
+        lua_rawgeti(L, 2, i + 1);
+        luaL_checktype(L, -1, LUA_TTABLE);
+        for (int j = 0; j < 7; ++j) {
+            lua_rawgeti(L, -1, j + 1);
+            if (j < 4) v[i].clip[j] = (float)value_number(L, -1);
+            else if (j < 6) v[i].uv[j - 4] = (float)value_number(L, -1);
+            else v[i].rgba = value_u32(L, -1);
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+    }
+    RmSceneDepthFadeV1 b = {{sizeof b, 1, value_u32(L, 1), (uint32_t)n, v}, span};
+    lua_pushinteger(L, rm_host_scene_submit(lua_mod(L), &b.batch));
+    return 1;
+}
+
+static int l_panel_focus(lua_State *L) {
+    lua_pushboolean(L, rm_host_panel_focus(lua_mod(L), luaL_checkinteger(L, 1), lua_toboolean(L, 2)));
+    return 1;
+}
+
 static int l_register_content(lua_State *L) {
     size_t len;
     const char *json = luaL_checklstring(L, 1, &len);
@@ -1336,7 +1573,7 @@ static int l_content_meta(lua_State *L) {
     lua_Integer id = 0;
     if (!arg_int(L, 2, &id) || id < 0 || id > 0xffff) return api_err(L, "content_meta: id must be 0..65535");
     size_t len = 0; const char *json = luaL_checklstring(L, 3, &len);
-    if (len > 8192) return api_err(L, "content_meta: metadata must be <= 8192 bytes");
+    if (memchr(json, 0, len)) return api_err(L, "content_meta: embedded NUL");
     if (rm_host_content_meta_set(m, kind, (uint32_t)id, json) != 0) return api_err(L, "%s", rm_host_last_error());
     lua_pushboolean(L, 1); return 1;
 }
@@ -1571,6 +1808,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"setting_text", l_setting_text},
         {"setting_float", l_setting_float},
         {"setting_action", l_setting_action},
+        {"setting_locale", l_setting_locale},
         {"hook", l_hook},
         {"hook_insn", l_hook_insn},
         {"insn_remove", l_insn_remove},
@@ -1589,6 +1827,11 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"ui_tree_end", l_ui_tree_end},
         {"asset_read", l_asset_read},
         {"shared_set", l_shared_set},
+        {"register_monsters_v2", l_register_monsters_v2},
+        {"pcm_v1", l_pcm_v1},
+        {"scene_atlas_v1", l_scene_atlas_v1},
+        {"scene_submit_v1", l_scene_submit_v1},
+        {"ui_panel_focus", l_panel_focus},
         {"register_content", l_register_content},
         {"forge_content", l_register_content},  // old name, same queue
         {"content_claim", l_content_claim},
@@ -1678,6 +1921,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"patch_remove", l_patch_remove},
         {"guest_call", l_guest_call},
         {"guest_alloc", l_guest_alloc},
+        {"guest_arena_stats", l_guest_arena_stats},
         {"guest_free", l_guest_free},
         {"guest_exec", l_guest_exec},
         {"guest_call_fp", l_guest_call_fp},
@@ -1708,6 +1952,30 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     lua_setfield(L, -2, "REPLACE");
     lua_pushinteger(L, RM_HOOK_OVERRIDE);
     lua_setfield(L, -2, "OVERRIDE");
+#define CONSTANT(k) do { lua_pushnumber(L, RM_##k); lua_setfield(L, -2, #k); } while (0)
+    CONSTANT(MONSTER_ENTRY); CONSTANT(MONSTER_END); CONSTANT(MONSTER_TARGET);
+    CONSTANT(MONSTER_DAMAGE); CONSTANT(MONSTER_ENRAGED); CONSTANT(MONSTER_REACTION);
+    CONSTANT(MONSTER_SLAIN); CONSTANT(MONSTER_RETIRED); CONSTANT(MONSTER_AREA_CHANGED);
+    CONSTANT(MONSTER_SPAWN); CONSTANT(MONSTER_SUSPEND); CONSTANT(MONSTER_SEEK);
+    CONSTANT(MONSTER_CAPTURED); CONSTANT(MONSTER_RIDING); CONSTANT(MONSTER_DEFAULT);
+    CONSTANT(CONTROL_SPEED); CONSTANT(CONTROL_TURN); CONSTANT(CONTROL_RAGE);
+    CONSTANT(CONTROL_ZONES); CONSTANT(CONTROL_DETACH); CONSTANT(CONTROL_REACTION);
+    CONSTANT(CONTROL_SPAWN_HP); CONSTANT(CONTROL_TRAVEL); CONSTANT(CONTROL_DROP);
+    CONSTANT(CONTROL_SHAKE); CONSTANT(CONTROL_GRIP); CONSTANT(HUNTER_ACTIVE);
+    CONSTANT(HUNTER_AIRBORNE); CONSTANT(MONSTER_BLIND); CONSTANT(MONSTER_ASLEEP);
+    CONSTANT(MONSTER_PARALYZED); CONSTANT(MONSTER_STUNNED); CONSTANT(HUNTER_RESTRAINED);
+    CONSTANT(MONSTER_SHOCK_TRAP);
+    CONSTANT(CONTROL_GATHER); CONSTANT(CONTROL_PLATFORM); CONSTANT(CONTROL_CARRY);
+    CONSTANT(CARRY_ACTIVE); CONSTANT(CARRY_RELEASING); CONSTANT(CARRY_RELEASED);
+    CONSTANT(HUNTER_HIT); CONSTANT(GATHER_ACTIVE); CONSTANT(GATHER_SPENT);
+    CONSTANT(PCM_STORE); CONSTANT(PCM_PLAY); CONSTANT(PCM_STOP);
+    CONSTANT(PCM_QUERY_SPATIAL); CONSTANT(PCM_PLAY_SPATIAL); CONSTANT(PCM_UPDATE_SPATIAL);
+    CONSTANT(PCM_QUERY_MIX); CONSTANT(PCM_SET_MIX); CONSTANT(PCM_PLAY_MIX);
+    CONSTANT(PCM_UPDATE_MIX); CONSTANT(PCM_MIX_V1);
+    CONSTANT(SCENE_VERSION_V1); CONSTANT(SCENE_ADDITIVE_V1); CONSTANT(SCENE_RADIAL_V1);
+    CONSTANT(SCENE_TEXTURED_V1); CONSTANT(SCENE_MAX_SIDE_V1); CONSTANT(SCENE_MAX_VERTICES_V1);
+    CONSTANT(SCENE_DEPTH_FADE_V1); CONSTANT(SCENE_SOFT_EDGE_V1);
+#undef CONSTANT
     lua_setglobal(L, "rm");
 }
 

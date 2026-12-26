@@ -62,6 +62,7 @@ struct Variant {
     actor: Option<Actor>,
     resource_template: Option<u16>,
     controller: Option<crate::species::controller::Controller>,
+    ailments: Option<crate::monster_ailments::Manifest>,
     #[serde(default)]
     names: Vec<Option<CString>>,
     id: u16,
@@ -520,13 +521,16 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
             .iter()
             .any(|m| m.controller.as_ref().is_some_and(|c| c.native))
     {
-        return Err("native monster registration requires a native controller".into());
+        return Err("monster callback requires a callback-enabled controller".into());
     }
     for m in &mut b.monsters {
         let api = SpeciesManager::current().ok_or("no species manager")?;
         if !seen.insert(m.id)
             || m.name.as_bytes().is_empty()
             || !api.is_available(MonsterKind(m.id))
+            || m.ailments
+                .as_ref()
+                .is_some_and(|r| !r.valid(MonsterKind(m.id)))
             || m.names.len() > LANGUAGE_SLOTS
             || m.names.iter().flatten().any(|n| n.is_empty())
             || [m.template, m.resource_template]
@@ -567,6 +571,8 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
             controller
                 .validate(present, m.resource_template.is_some(), owner)
                 .map_err(|e| format!("species {}: {e}", m.id))?;
+            controller
+                .validate_field(|i| item::registered(i) || items.iter().any(|v| v.data.id == i))?;
             controller.add_rewards(MonsterKind(m.id), &mut rewards)?;
         }
     }
@@ -663,6 +669,11 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
                 .ok_or("no species manager")?
                 .register(&variant)
                 .map_err(|e| format!("variant {}: {e:?}", m.id))?;
+        }
+        if let Some(rules) = m.ailments
+            && !rules.install(id)
+        {
+            return Err("monster ailment conflict".into());
         }
         if let Some(track) = m.bgm
             && !crate::bgm::fixed(id, track.path, track.track)

@@ -89,7 +89,7 @@ unsafe fn release_effect(node: u32, mode: u32) -> u32 {
     original!(node, mode)
 }}
 
-extern "C" fn enable() -> bool {
+pub(crate) extern "C" fn enable() -> bool {
     static ENABLED: AtomicBool = AtomicBool::new(false);
     if !on_game_thread() {
         return false;

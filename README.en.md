@@ -454,22 +454,21 @@ call guest functions and more. A mod lives in `runtime_mods\<id>\` with `mod.ini
 
 - `kind = lua`: LuaJIT (Linux default) or Lua 5.4 (Windows/Android default) with the full stdlib;
 - `kind = wasm`: WAMR (`wasm = mod.wasm`), with Fast-JIT by default on Linux and the interpreter or AOT on Windows and Android;
-- `kind = native`: ABI **v17** (`.so`/`.dll`; Linux/Windows; Android loads from app-private storage since PR #16; OHOS disabled for now) with
-  36 independent exports (content/instances/native interface discovery + arena/scene geometry+atlas/UI/Forge/input/...).
+- `kind = native`: ABI **v17** (`.so`/`.dll`; Linux/Windows; Android loads from app-private storage since PR #16; OHOS disabled for now) with optional exports that preserve the v17 and v13 tables.
 
 **Lua, Native and WASM share Relink’s built-in registry.** New mods do not require Forge or `mhgu-sdk.nro`. Leave existing SDK plugins in place, put new mods in `runtime_mods/<id>/` and restart. Both APIs write to the same game tables. If two entries claim the same ID in a table, the later registration fails. **Back up the entire save directory before switching setups.**
 
 | Feature | GU 1.4.0 support |
 | --- | --- |
 | Weapons, styles and Hunter Arts | Register weapons, independent weapon classes, styles, items, armor and Hunter Arts. Each equipped custom art has its own gauge and cost. |
-| Monsters and rewards | Register variants or standalone species, load behavior files and set capture and part-break rewards. Plugins supply ailment rules through the compatibility API. |
+| Monsters and rewards | Register variants or independent species, tune status buildup and set capture and part-break rewards. Independent species can use a behavior file or a [motion graph with per-frame decisions](docs/RUNTIME-MODS-MONSTERS.md). |
 | Trades, quests and maps | Buy, forge, upgrade and branch equipment. Register quests, localized maps and private icons. |
 | Equipment customization | Configure talisman tiers, skill pools, socket probabilities and effect/trait presets. Presets require matching templates. Eligible high-ID melee weapons support 14 infusions and ZR ashes. |
-| Saves, resources and interactions | Store extra data per character, preload ARC, MOD, TEX and LMT resources at quest start and select battle BGM per species. Plugins provide dynamic gathering points, surfaces for hunters to stand on and carry interactions through the compatibility API. |
+| Saves, resources and interactions | Store extra data per character, preload ARC, MOD, TEX and LMT resources at quest start and select battle BGM per species. Monster callbacks can toggle gather nodes and walkable surfaces attached to the body or a watched joint. |
 | Custom moves and SP arts | Use `moves` for inputs, hits, ground and air combos, landing follow-ups and projectiles. Moves support stamina costs, steering and optional blade sweeps. `hunter_arts` can use stock SP effects. |
 | Multiplayer playback | Custom moves default to offline play. Players in the same area with matching style packs and `sync` revisions can replay animations. Peers do not deal damage, spend resources or fire projectiles a second time. **This is not full combat state synchronization.** |
 
-The compatibility features above need plugin rules or callbacks, not just JSON. In mixed sessions, Relink reads a legacy sidecar only if the character has no Relink sidecar. It writes only the new file and never merges the two. Mod authors supply the assets.
+All three backends accept the same JSON and can use callbacks to select moves per instance, play independent PCM sounds and submit scene effects with private atlases. In offline solo play, `carry` lets hunters press A to pick up or put down a mod-drawn object without adding it to their pouch. In mixed sessions, Relink reads a legacy sidecar only if the character has no Relink sidecar. It writes only the new file and never merges the two. Mod authors supply the assets.
 
 For declarative Lua mods, the [SDK](sdk/runtime-mod/README.md) provides `mhgu.*` helpers. F1 → Mods → Runtime Mods shows dependencies, load order, settings and conflicts.
 Under **Load order on restart**, drag a row or use **Move up** or **Move down**. Save writes the order to `runtime_mods/enabled.txt`. **Current load order** shows what actually loaded this session. Dependencies and manifest ordering rules still apply on restart. Use `rmod_list.py` for an offline check. External mods such as Eden Browser and Anime Toon are not bundled.

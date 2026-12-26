@@ -1006,9 +1006,14 @@ local function native_json(value, depth)
 end
 
 -- Supply the same typed rows as Native/WASM alongside the higher-level helpers.
-local extra_rows = {}
-function M.native_rows(rows)
+local extra_rows, monster_think = {}, nil
+function M.native_rows(rows, think)
     assert(not finalized and is_table(rows), "expected native rows before finalize")
+    if think ~= nil then
+        assert(is_table(rows.monsters) and #rows.monsters > 0, "expected monster rows with callback")
+        assert(is_fn(think) and not monster_think, "expected one monster callback per batch")
+        monster_think = think
+    end
     extra_rows[#extra_rows+1] = rows
 end
 
@@ -1165,6 +1170,7 @@ local function native_batch()
     end
     if next(batch) then
         assert(is_fn(rm.register_content), "need a Relink host with register_content")
+        assert(not monster_think or is_fn(rm.register_monsters_v2), "need a Relink host with register_monsters_v2")
         return native_json(batch,0)
     end
 end
@@ -1602,7 +1608,9 @@ function M.finalize()
     run("install-hooks", install_runtime_hooks)
     registry:run_ready()
     if batch then
-        local ok, err = rm.register_content(batch)
+        local ok, err
+        if monster_think then ok, err = rm.register_monsters_v2(batch, monster_think)
+        else ok, err = rm.register_content(batch) end
         if not ok then error("mhgu (content): " .. tostring(err), 0) end
         rm.log("info", "mhgu: native rows queued for GU startup; check register_content result")
     end

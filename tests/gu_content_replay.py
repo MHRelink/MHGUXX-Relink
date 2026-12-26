@@ -15,7 +15,7 @@ from verify_style import (ART_CAPACITY, ART_READY, MANAGER, boot,
                           character_save, select_character, save_character, service)
 from verify_style import hunters, MENU_OPEN, MENU_UPDATE
 from verify_trade import A, B, UP, DOWN, RIGHT, Facility, setup_items
-from verify_hunter_party import replace
+from verify_hunter_party import action, replace, state
 
 SAVE = "save_0/relink-content-0.json"
 COMPAT = 0x277848
@@ -71,6 +71,7 @@ def load_adapter(g):
         code = g.alloc(4)
         g.stub(code, fn)
         g.put(services+4*i, code)
+    g.monster_callback = g.get(services+24)
     assert g.run(start, 0, services, count=45000000) == 0
     return apply
 
@@ -96,9 +97,9 @@ def start(elf, batches, equipment=None, mixed=False):
         assert g.run(g.compat, 0, count=45_000_000) == 0, g.logs[-5:]
     buf = g.alloc(65536)
 
-    def send(data, expected=0):
+    def send(data, expected=0, owner=0):
         g.cpu.mem_write(buf, data)
-        rc = g.run(entry, buf, len(data), 0, count=45_000_000)
+        rc = g.run(entry, buf, len(data), owner, count=45_000_000)
         assert rc == expected, (rc, g.logs[-6:])
 
     assert g.run(entry, buf, 65537) == g.run(entry, 0, 1) == 1
@@ -160,6 +161,161 @@ def legacy(g, send):
         assert all(g.run(g.get(stage+4), i) for i in (70, 71)), g.logs[-6:]
         print('frontier_maps.nro + Relink: both maps registered')
     print('Old SDK descriptor lookup, JSON scan, ABI registrations and duplicate protection OK')
+
+
+def controlled_species(g, send):
+    # Consume actual host batches, not re-serialized test copies. The callback itself
+    # runs in test-runtime-mod; here verify the GU side and coexisting service IDs.
+    registry = g.get(api_for(g, b'mhgu::MonsterRegistryV1', b'MGR1'))
+    ids = [0xb39, 0xc39]
+    g.inline_hooks.update((0x31B6E0, 0x31AAF4))
+    for owner, backend in enumerate(('native', 'lua', 'wasm'), 1):
+        raw = (Path(sys.argv[3]) / f'monster-{backend}.json').read_bytes()
+        send(raw, 2)  # missing callback
+        send(raw, owner=owner)
+        send(raw, 2, owner=owner)  # duplicate kind
+        ids.append(json.loads(raw)['monsters'][0]['id'])
+    assert all(g.run(g.get(registry+8), i) for i in ids)
+    print('Native, Lua and WASM controlled species registered together; unowned and duplicate batches rejected')
+
+    # Drive the actual ARM controller in a synthetic reaction pose. Stub the host
+    # decision, actor animation and node pool, not the GU registration/field logic.
+    actor, status, clip = g.alloc(0x10000), g.alloc(0x8000), g.alloc(32)
+    g.put(actor+0x1428, status)
+    g.put(actor+240, clip)
+    g.put(actor+0xf04, clip)
+    g.put(clip+8, 60)
+    g.put(actor+29664, 10)
+    g.put(actor+29728, 1)
+    g.put(status+880, 100)
+    g.put(status+884, 100)
+    g.put(0x188ca48, 0)
+    for addr in (0xADB3C, 0x7E084, 0xAFF40, 0xB0870, 0x2E846C):
+        replace(g, g.trampolines.get(addr, addr), lambda *_: 0)
+    replace(g, 0xB49E54, lambda *_: clip)
+    frames = []
+
+    def decide(owner, buf, size, _):
+        assert size == 500 and g.get(buf+104) == 436
+        frames.append((owner, g.get(buf+8), g.get(buf+432)))
+        g.put(buf+436, flags)
+        return 0xffffffff
+
+    def tick(kind):
+        g.put(actor+46576, kind)
+        g.put(actor+46580, kind)
+        g.run(g.hooks[0xADB3C], actor)
+
+    replace(g, g.monster_callback, decide)
+    flags = 0
+    tick(ids[2])
+    assert frames == [(1, ids[2], 0)], (frames, g.logs[-4:])
+    flags = 4096  # CONTROL_PLATFORM
+    tick(ids[3])
+    hunter, methods, quest = g.alloc(16384), g.alloc(32), g.alloc(4)
+    g.put(hunter, methods)
+    g.put(methods+20, quest)
+    g.stub(quest, lambda *_: 0x1886bb8)
+
+    def grounded(x):
+        g.cpu.mem_write(hunter+64, struct.pack('<f', x))
+        g.put(hunter+11984, 1)
+        g.run(g.hooks[0x2E846C], hunter)
+        return g.get(hunter+11984) == 0  # forced re-test only inside the surface
+
+    assert grounded(55) and not grounded(56)
+    flags = 0
+    tick(ids[3])
+    assert not grounded(0)
+
+    manager, node = g.alloc(64), g.alloc(128)
+    g.put(0x1889EC0, manager)
+    g.put(manager+36, node)
+    allocated, removed = [], []
+
+    def allocate(*_):
+        allocated.append(node)
+        g.put(node+112, 1)
+        return node
+
+    replace(g, g.trampolines[0x31B6E0], allocate)
+    replace(g, g.trampolines[0x31AAF4], lambda _, n, *_a: removed.append(n))
+    replace(g, 0x3191A0, lambda *_: 0)  # synthetic area zero
+    replace(g, 0x319358, lambda n, drops, *_: g.put(n+56, drops))
+    replace(g, 0x31ABAC, lambda *_: 0)
+    replace(g, 0x31B16C, lambda *_: node)
+    flags = 2048  # CONTROL_GATHER
+    tick(ids[4])
+    assert allocated == [node] and g.half(node+78) == 2 and g.get(node+100) == 18
+    assert g.get(g.get(node+56)) == 100 | 1 << 8 | 43 << 16
+    g.cpu.mem_write(status+64, struct.pack('<f', 25))
+    tick(ids[4])
+    assert frames[-1] == (3, ids[4], 512) and g.get(node+4) == g.get(status+64)
+    g.cpu.mem_write(node+78, bytes(2))
+    tick(ids[4])
+    assert frames[-1] == (3, ids[4], 1024) and allocated == [node]
+    flags = 0
+    tick(ids[4])
+    assert removed == [node]
+    flags = 2048
+    tick(ids[4])
+    g.put(actor+240, 0)  # model unload retires this instance
+    tick(ids[4])
+    assert removed == [node, node]
+    print('Per-owner callback, platform bounds, moving gather, exhaustion and release passed')
+
+    # Real GU field prop check with simulated player input and action selection.
+    players, network = g.alloc(40032), g.alloc(0x16280)
+    g.put(0x1885B58, players)
+    g.put(0x18843F0, network)
+    g.put(players+28, hunter)
+    replace(g, 0x276278, lambda *_: hunter)
+    replace(g, 0x2AB670, lambda a, group, slot, _: action(g, a, group, slot))
+    g.put(actor+240, clip)
+    g.put(hunter+5068, 1)
+    g.put(hunter+5078, 100)
+    g.put(hunter+9504, 97)
+    action(g, hunter, 1, 0)
+    flags = 8192  # CONTROL_CARRY
+
+    def pickup(press=True):
+        g.put(hunter+5116, 0x100 if press else 0)
+        g.put(hunter+5124, 0x100 if press else 0)
+        tick(ids[4])
+        return state(g, hunter)
+
+    g.cpu.mem_write(hunter+64, struct.pack('<f', 100.))
+    assert pickup() == (1, 0)  # outside pickup radius
+    g.cpu.mem_write(hunter+64, struct.pack('<f', 25.))
+    g.cpu.mem_write(network+1598, b'\x01')
+    assert pickup() == (1, 0)  # online
+    g.cpu.mem_write(network+1598, bytes(1))
+    assert pickup(False) == (1, 0)
+    g.put(hunter+5172, 64)
+    assert pickup() == (1, 0)  # item selector owns A
+    g.put(hunter+5172, 0)
+    g.put(hunter+12964, g.alloc(128))
+    assert pickup() == (1, 0) and g.get(hunter+12964)  # never replace a retail prop
+    g.put(hunter+12964, 0)
+    assert pickup() == (4096, 9)
+    assert g.run(0x2FFD60, hunter) == 2 and not g.get(hunter+12964)
+    assert pickup() == (4096, 9) and frames[-1][2] & 2048
+    pickup(False)
+    assert pickup() == (4096, 3)
+    pickup(False)
+    assert frames[-1][2] & 4096
+    g.put(hunter+12960, 0)
+    pickup(False)
+    assert frames[-1][2] & 8192
+    action(g, hunter, 1, 0)
+    assert pickup() == (4096, 9)
+    flags = 0
+    assert pickup(False) == (1, 0) and not g.half(hunter+12960)
+    flags = 8192
+    assert pickup() == (4096, 9)
+    action(g, hunter, 64, 25)
+    assert pickup(False) == (64, 25) and g.half(hunter+9504) == 97
+    print('Offline A-button field carry, release, cancellation and damage interruption passed')
 
 
 def tables(g, send):
@@ -1256,10 +1412,16 @@ if __name__ == '__main__':
         parsed = list(map(json.loads, batches))
         if baseline is None:
             baseline = parsed
+            expected = set('items armor weapons amulets effect_presets trait_presets quests maps '
+                           'monsters rewards icons resources styles controllers'.split())
+            covered = {key for batch in parsed for key, rows in batch.items() if rows}
+            assert covered == expected, covered ^ expected
         assert parsed == baseline, backend
         print(f'-- {backend} --')
         game, send = start(image, batches, mixed=True)
         tables(game, send)
+        if backend == 'lua':
+            controlled_species(*start(image, batches, mixed=True))
         styles(game)
         custom_moves(*start(image, batches))
         trade(start(image, batches, 31001)[0])

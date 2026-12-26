@@ -105,7 +105,7 @@ impl Controller {
             return Err("invalid watched joints or missing tail model/carve resources".into());
         }
         if self.native && owner == 0 {
-            return Err("native controller requires a native monster callback".into());
+            return Err("controller requires a registered monster callback".into());
         }
         for m in &self.moves {
             let bank = m.clip >> 8;

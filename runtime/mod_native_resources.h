@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-typedef struct {
+typedef struct RmGuestArenaStats {
     uint32_t size, version;
     uint32_t live_bytes, live_blocks;
     uint32_t reusable_bytes, free_blocks, largest_free;

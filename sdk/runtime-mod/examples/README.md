@@ -36,6 +36,10 @@ clang --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--
 
 把产物和源码示例中的 `content.json` 放到 `runtime_mods/forge-content-c/`，把 `native.ini` 或 `wasm.ini` 复制为该目录的 `mod.ini`。Linux 将 `native = bridge.dll` 改为 `native = bridge.so`；WASM 需宿主启用 `RM_WASM=1`。示例用相同游戏 ID，不可共装。测试输出目录含故意损坏的输入，不可当作安装包。
 
+### 怪物回调与音效测试源码
+
+[Lua](../../../tests/lua_monster_mod.lua)、[WASM](../../../tests/wasm_monster_mod.c) 和 [Native](../../../tests/native_monster_mod.c) 是 `make test-runtime-mod RM_WASM=1` 同时加载的测试模组。它们使用不同的物种号，依赖测试宿主提供的帧数据，且故意触发错误验证隔离，**不要直接装入游戏**。实际模组的最小动作图、逐帧回调和音效用法见[大型怪物控制器](../../../docs/RUNTIME-MODS-MONSTERS.md)。
+
 ### 试玩 Cross Grip 和 Twin Arc（GU 1.4.0，离线）
 
 1. 装备大剑，在道具箱「更改风格·狩技」选择 **Cross Grip**（60001）。两个槽可与已解锁、兼容的原版狩技 1..3 混用。在空槽按左右装备 **Twin Arc**（1001），X 卸下，空槽按 A 选择原版。
