@@ -13,19 +13,6 @@
 static const RmHostApi *host;
 static RmNativePcmV1 pcm;
 
-#if MONSTER_ABI == 2
-static RmNativeMagnetSpikeV1 get_ms;
-static RmNativeMagnetSpikeCommandV1 send_ms;
-static void on_ms(const RmHostApi *api, void *user, const char *name, double dt) {
-    RmHostApi copy = *api;
-    RmMagnetSpikeV1 s = {.size = sizeof s, .version = 2};
-    if (get_ms(api, &s) != -1) return;
-    s.version = 1;
-    if (get_ms(&copy, &s) != -1 || get_ms(api, &s) || s.units != 301 || s.mark_pos[2] != 7.f ||
-        send_ms(&copy, RM_MS_CHANGE_MODE) != -1 || send_ms(api, 32) != -1) return;
-    if (s.state == 90 || s.state == 99 || s.state == 100) send_ms(api, RM_MS_CHANGE_MODE);
-}
-#endif
 
 static uint32_t think(const RmMonsterFrameV1 *frame) {
     RmPcmV1 play = {.size = sizeof play, .op = RM_PCM_PLAY, .actor = frame->instance,
@@ -125,11 +112,28 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
         if (!send || !get || !send(&copy, view, &a) || !send(host, &other, &a) ||
             !get(host, &other, 1, &s) || !get(&copy, view, 1, &s) || !get(host, view, 16, &s)) return 0;
         if (!trace || !trace(&copy, view, &q, &result) || !trace(host, &other, &q, &result)) return 0;
+        RmNativeMonsterPoseV1 pose = (RmNativeMonsterPoseV1)SYM("rm_native_monster_pose_v1");
+        RmMonsterPoseV1 p = {.size = sizeof p, .version = 1, .instance = 0};
+        if (!pose || !pose(&copy, view, &p) || !pose(host, &other, &p)) return 0;
         RmNativeMonsterCombatV1 combat = (RmNativeMonsterCombatV1)SYM("rm_native_monster_combat_v1");
         RmMonsterCombatV1 r = {.size = sizeof r, .version = 1, .last_part = 99};
         if (!combat || !combat(&copy, view, &r) || !combat(host, &other, &r)) return 0;
+        if (view->base.flags & RM_MONSTER_SLAIN) {
+            return !pose(host, view, &p) && rm_monster_pose_joint(&p, 63) &&
+                   p.joint[63][3][2] == -56 && combat(host, view, &r) && send(host, view, &a) ? 14 : 0;
+        }
         if (get(host, view, 1, &s))
-            return send(host, view, &a) && trace(host, view, &q, &result) && combat(host, view, &r) ? 12 : 0;
+            return send(host, view, &a) && trace(host, view, &q, &result) && combat(host, view, &r) &&
+                   pose(host, view, &p) ? 12 : 0;
+        p.size--;
+        if (!pose(host, view, &p) || p.instance) return 0;
+        p.size++; p.version++;
+        if (!pose(host, view, &p) || p.instance) return 0;
+        p.version--;
+        if (pose(host, view, &p) || p.instance != view->base.instance || p.flags ||
+            !rm_monster_pose_joint(&p, 63) || rm_monster_pose_joint(&p, 64) || p.joint[63][3][2] != -41) return 0;
+        p.joint[63][3][2] = 0;
+        if (pose(host, view, &p) || p.joint[63][3][2] != -41) return 0;
         r.version++;
         if (!combat(host, view, &r) || r.last_part != 99) return 0;
         r.version--;
@@ -210,13 +214,6 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
 
 RM_NATIVE_EXPORT int rmod_init(const RmHostApi *api) {
     host = api;
-#if MONSTER_ABI == 2
-    get_ms = (RmNativeMagnetSpikeV1)SYM("rm_native_magnet_spike_v1");
-    send_ms = (RmNativeMagnetSpikeCommandV1)SYM("rm_native_magnet_spike_command_v1");
-    RmMagnetSpikeV1 ms = {.size = sizeof ms, .version = 1};
-    if (!get_ms || !send_ms || get_ms(api, &ms) != -1 || send_ms(api, RM_MS_X) != -1 ||
-        api->event_add(api, "game.magnet_spike", 10, on_ms, NULL, NULL)) return -1;
-#endif
     const char *needs[] = {"rm_native_pcm_v1", "rm_native_register_monsters_v2", "rm_native_absent"};
     if (rm_native_missing_export(api, needs, 2) || rm_native_missing_export(api, needs, 3) != needs[2] ||
         SYM("rmod_init") || SYM("") || rm_native_lookup(NULL, needs[0])) return -1;

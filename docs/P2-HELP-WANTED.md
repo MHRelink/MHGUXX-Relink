@@ -1,17 +1,13 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
-> 对应预览版：`0.29.0-preview`（2026-12-28，第五版；0.28.0-preview 已撤回；更早 0.27.0-preview / 0.26.0-preview / 0.25.0-preview）。**0.29 之后 master 已合入 PR #47/#48/#49（run203），当前基线见下；下一次预览版尚未构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run204 后；0.29.0-preview 之后；Forge 上限 1024/1022）：`make ci` **1559 checks** 双后端 + audio-pack 57 + docs-links **92/0** + hit-settle-csv 7 + rmod_check **23** + **test_mhgu_ports 25**（1 skipped）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` 379/379/384/0 hooks；`make leak-runtime-mod` **1299/0**（正常 1559/0）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`；0.29 后 #47/#48/#49 新增 hit_detail、magnet_spike×2、monster_world、monster_combat）。
+> 对应预览版：`0.30.0-preview`（2026-12-28，第六版；上一版 0.29.0-preview；0.28.0-preview 已撤回；更早 0.27.0-preview / 0.26.0-preview / 0.25.0-preview）。**0.30.0-preview 已包含 0.29 之后的 PR #47–#55、Forge 上限 1024 与 #41/#48 清理；当前基线见下；下一次预览版待本页未完成项推进后构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
+> 当前 master 基线（run207 后；0.30.0-preview 已发布；Forge 上限 1024/1022；内置内容 port 已清理；PR #54/#55 已合入）：`make ci` **1546 checks** 双后端 + audio-pack 57 + docs-links **92/0** + hit-settle-csv 7 + rmod_check **22**（`test_mhgu_ports` 已移除）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` 379/379/384/0 hooks；`make leak-runtime-mod` **1299/0**（正常 1559/0）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`；0.29 后 #47/#48/#49 新增 hit_detail、magnet_spike×2、monster_world、monster_combat）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
-## 可选内容 ports / 转换器（PR #41，0.27 之后）
+## 内置内容 ports / 转换器清理（run205，2026-12-28）
 
-**已做**：`runtime/gu/src/ports/` 可选控制器（默认 `frontier-maps` 70、`mh4u-maps` 60、`frontier-equipment`、`mhgu-utilities`/伤害数字 HUD、`tonfa` 17、`magnet-spike` 16；Cargo feature 选装 `accel-axe`、六极之型、`tarnished`、六个怪物包）；`ports` manifest 校验（重复/占号/缺模型/缺表拒绝）；低编号原版武器/原生派生；`sdk/runtime-mod/converters/` 离线导入与 4G/边境 PC 转换（不附游戏数据；MIT notices 已更新）。本地 `make ci` 1340 + `test_mhgu_ports` 18 + `test-gu-content` ports/HUD 断言通过。
-**仍缺（欢迎 PR/验证）**：
-- **真实游戏逐项验证**：可选 ports 控制器（极之型/穿龙棍/磁斩锤/怪物包）、伤害数字 HUD、转换产物（地图/动作/音效/特效/任务/图标）在游戏内的效果；run186 仅无 mod 城镇启动冒烟。PR 作者亦注明可选游戏数据回放、生成绑定后的控制器构建、完整实机行为未验证。
-- 转换器需要用户自备 MH4G/MH4U/Frontier PC 数据与上游 mhgu-mods 仓库；生成绑定/features 重编译流程（千剑山/蛇王龙/蛇帝龙、极之型、怪物包）需真机验证与文档示例。
-- `test-gu-replay` 仍需外部 Unicorn/夹具/`main.elf`；`GU_REPLAY_PORTS` 回放不等于实机战斗。
-- 旧 `-秘传珠兼容7`/legacy GUI 内容与新 `ports` 的混用/迁移矩阵（勿重复注册）。
+- PR #41 的内置 GU 内容 ports（`tonfa`、`magnet-spike`、`accel-axe`、`tarnished`、6 个极之型、6 个怪物包、`frontier-maps`/`mh4u-maps`、`frontier-equipment`、`mhgu-utilities`）、`ports` 内容字段与离线 converter 工具，以及 PR #48 的磁斩锤专用 API/事件/导出（`rm.magnet_spike_v1`、`rm.magnet_spike_command_v1`、`game.magnet_spike`、`rm_native_magnet_spike_v1`、`rm_native_magnet_spike_command_v1`、`RmMagnetSpikeV1`）已全部移除；审计与记录见 [`PR-AUDIT-GENERAL-API.md`](PR-AUDIT-GENERAL-API.md)。保留通用内容注册、自定义招式/狩技、怪物控制器/world/hit/飞行等通用 API。
+- 待补：真实游戏逐项验证通用注册/自定义内容（不依赖内置 port）；若以后要做“外部内容包”，应按通用 API/独立 mod 方案设计，不再以核心 feature + 转换器内置具体武器/怪物。
 
 ## Forge 窄桥（`FORGE-COEXISTENCE.md`；0.27 之后）
 
@@ -46,17 +42,31 @@
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
 
+## PR #54/#55 合入（run206，2026-12-28）
+
+- **#54（Akumi-xu）**：V2 怪物控制器可选**关节变换与相机快照**：`controller.pose_joints`（≤64 个 0..254，需 `actions`）→ `rm.monster_pose_v1()`/`rm.POSE_CAMERA`、`rm_monster_pose_v1`、`rm_native_monster_pose_v1`（动态查询；导出 55→**56**）。每 tick 只读仿真姿态（世界轴+原点+mask）与可选相机（eye/up/target/near/far/aspect/宿主调整后的垂直 FOV），终结动作期间继续采样，不重启攻击/回执/命令；ABI 17/RmHostApi 不变，声明时 GU packet 6076→9228（未声明旧长度不变）。
+- **#55（Akumi-xu）**：PCM 可选叠加峰值保护 `RM_PCM_SET_MIX_GUARDED`（11；沿用 `RmPcmMixConfigV1`/`rm_pcm_command`/Lua/WASM，无新导出/ABI）；先混 GU/普通/旧总线，再按槽位处理保护总线；按 5.1 前置左右与立体声下混逐样本联动衰减（约 5 ms 恢复、考虑正负相消），不重写已混信号、不修复既有过载；旧宿主可回退 `SET_MIX`。
+- 冲突处理：`sdk/runtime-mod/rmod_check.py` 保留 run205 清理后的 KNOWN_API（无 magnet）并加入 `monster_pose_v1`；`POSE_CAMERA` 自动合并。
+- 验证：`make -j12`；`make ci` **1546 checks** 双后端（+1）；`test-runtime-pcm`（Guarded PCM）通过；`test-gu-content` 371/371/383/0；`test_rmod_check.py` 22；`test-native-abi`、layering、docs 92/0；导出 56；`make leak-runtime-mod` 1546/0 正常 / 1298/0 skip-WASM。实机依据来自作者 Windows 60fps 离线任务（pose 52 关节/相机/终结姿态；PCM 全程峰值 −0.34 dBFS、压力测试 3→0 越界）与 Android ARM64 编译；本机未跑 Windows/Android 真机或联机。证据 `evidence/p2/run206-pr54-pr55.txt`。
+
+## 清理 PR #41/#48 遗留（run205，2026-12-28）
+
+- 删除 `runtime/gu/src/ports/`（254 文件）、`sdk/runtime-mod/converters/`（import_ports/ports.json/plugins/frontier 工具）、`tests/test_mhgu_ports.py`、`tests/gu_ports.py`、`tests/gu_content_replay.py`、`test-gu-replay`；`runtime/gu/Cargo.toml` 去 14 个 port features，`ports` content 字段移除（根字段 16→15）。
+- 删除 #48 磁斩锤专用接口：`game.magnet_spike`、Lua/WASM `magnet_spike_v1`/`magnet_spike_command_v1`、native `rm_native_magnet_spike_v1`/`rm_native_magnet_spike_command_v1`、`RmMagnetSpikeV1`/`RM_MS_*`、`gu:magnet_spike`、伤害数字/`gu_hud` HUD 桥；导出 57→55；WASM 事件号 15 移除。
+- 保留通用 API：#48 monster world/hit_detail/flight/probe/target/controller、#49 combat reports、#25/#27/#30/#34 通用内容/自定义招式/狩技/工房/怪物回调、#45/#46/#47 通用着色器/场景/HUD。
+- 验证：`make -j12`；`make test-gu-content` 通过（371/371/383/0 hooks）；`make test-runtime-mod` **1545/0** 双后端；`make test-rmod-sdk`（`test_rmod_check.py` 22）；`make test-native-abi`、`test-layering`、`test-settings`/`panel`/`locale`、`test-cheats`、`make ci`；docs 92/0；清理后实机城镇冒烟（`evidence/p2/run205-cleanup-*`）。详见 `PR-AUDIT-GENERAL-API.md`。
+
 ## Forge module/plugin 上限 1024（run204，2026-12-28）
 
 - **改动**：`runtime/rt.h` `MAX_MODULES 128→1024`（Forge 插件上限 `MAX_PLUGINS = 1022`）；`runtime/kernel.c` `MAX_REGIONS 1024→4096`（`_Static_assert(MAX_REGIONS >= 3 * MAX_MODULES + 128)`；每 module 3 regions）；`runtime/forge.c` 修正过期 hook 满错误文案。未改 `MAX_HOOKS 2048`、`MAX_INTERP_FNS 1024`、`MAX_KEPT 2048`、插件 guest 内存 140 MiB、scoped gates 256。
 - **验证**：Linux 实机（`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；Forge 加载 1022 个约 156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。证据 `evidence/p2/run204-forge-1024.txt`、`run204-forge-1024.log.txt`、`run204-forge-130-baseline.log.txt`。
 - **未验证**：512/1022 个真实带 hook/回调插件；hooks/interp/内存上限；Android/Windows；长时帧率；下一次预览版需重建。
 
-## 通用 API 边界：内置 port 与单武器接口（审查，2026-12-28）
+## 内置内容 port 与单武器接口清理（run205，2026-12-28）
 
-- 按 PR #51 的判定标准审查往期 PR（详见 [`PR-AUDIT-GENERAL-API.md`](PR-AUDIT-GENERAL-API.md)）：**#41**（内置 GU 内容 ports：tonfa/magnet-spike/accel-axe/tarnished/6 极之型/6 怪物包/maps/equipment/utilities，254 文件/85k 行）与 **#48**（磁斩锤 port + `rm.magnet_spike_v1`/`rm.magnet_spike_command_v1`/`game.magnet_spike` 等单武器专用 API）为同类遗留例外；#42 仅离线转换器；#25/#27/#30/#34 为通用 GU 内容/战斗 API；其余 PR 无同类问题；#51 已关闭。
-- 处理：冻结内置具体内容 port 与单武器专用 API 扩展（新内容走通用内容注册/通用控制器/独立 mod）；#41/#48 已合入（#41 在 0.29、#48 在其后 master），不回滚以免破坏存量 `ports`/magnet-spike 模组；文档标为 legacy/历史例外，中期迁移（拆外部内容包、以通用武器控制器 API 替换 magnet-spike 专用导出/事件）。
-- 待办：迁移方案与 issue（尚未实施）；新增内容请先按通用 API 方向设计。
+- 按 PR #51 判定标准审查往期 PR 后（详见 [`PR-AUDIT-GENERAL-API.md`](PR-AUDIT-GENERAL-API.md)），已**清理**：#41 内置 GU 内容 ports（`runtime/gu/src/ports/` 254 文件、Cargo features、`ports` content 字段、伤害数字/`gu_hud` 通道、`sdk/runtime-mod/converters/` 离线管线、`tests/test_mhgu_ports.py`/`gu_ports.py`/`gu_content_replay.py`、`test-gu-replay`）与 #48 磁斩锤专用 API/事件/导出（`game.magnet_spike`、Lua/WASM `magnet_spike*`、native 2 导出、`RmMagnetSpikeV1`/`RM_MS_*`；导出 57→**55**）。#42 离线导出随 `converters/` 一并移除。
+- 保留：#48 通用 monster world/hit_detail/flight/probe/target/controller 等 API、#49 通用扩展、#25/#27/#30/#34 通用内容/战斗注册；`ports` 不再是 content 字段。
+- 验证：`make ci` **1545**（−14）、`test-gu-content` **371/371/383/0**、`test_rmod_check.py` **22**、`rmod_check` 0/0、导出 55、docs 92/0；清理后实机城镇冒烟见 `evidence/p2/run205-cleanup-*`。后续类似 PR（内置具体内容/单武器专用 API）默认拒绝；新内容走通用注册/独立 mod。
 
 ## PR #47/#48/#49 合入（run203，2026-12-28）
 
@@ -75,7 +85,7 @@
   - Native 虚拟按键 `rm_native_touch_button_v2`（40B abi=2；spec 56B；state 40B；0.28 的 v1 移除）；导出 50→**52**。
 - **验证**：`test_touch_buttons.c`（轨迹/沿/多指/鼠标/隐身/仅展示/原始流 64 环）+ `make test-touch-buttons` 纳入 CI；无头 **1474**（+3；`touch-button-test` 隐身轮盘按钮 + `touch-stream-test` + native/WASM fixture + ABI）；`make ci` 1474、leak **1474/0** 正常 / **1283/0** skip-WASM、gu、`test-settings-panel` 通过；导出 52。真实游戏 run201（Linux town，本地轮盘探针不提交）：隐身触控区 `visible=false,hit=true,size=0.8` + HUD 自绘轮盘；鼠标按下→`OPEN raw_points=1 raw_events=1`→右上 `dx=0.12 sector=right`→上 `dy=-0.13 sector=up`→F12 截图（`run201-wheel.png`，无宿主按钮、扇区高亮）→松开 `CLOSE sector=up`；证据 `evidence/p2/run201-*`。
 - **未验证/边界**：Android/OHOS 真机多指/触屏（本机无头 finger 捕获 + 桌面鼠标实机）；WASM/native 实机；与内置触控/菜单手势重叠；64 事件溢出丢最旧；按钮坐标按窗口比例不随 4:3 黑边对齐；`touch_events` 需每帧读（否则丢最旧）。
-- **下一步**：下一次预览版（含 #47/#48/#49；Linux/Windows/Android + SHA256SUMS）待构建；0.29.0-preview 是合并前版本。
+- **下一步**：已在 0.30.0-preview 包含（#47/#48/#49 通用部分 + #50/#52–#55 + Forge 1024 + #41/#48 清理）；0.29.0-preview 是合并前历史版。
 
 ## 虚拟按键 API（run199，2026-12-28）
 
@@ -84,7 +94,7 @@
 - **验证**：`make test-touch-buttons`（C 单测）通过并纳入 `make ci`/workflow/`scripts/ci.sh`；无头 `test-runtime-mod` **1471**（+17；Lua fixture + native/WASM fixture + ABI 40/56/16B）；`make ci` 1471 双后端、`test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；leak **1471/0** 正常 / **1280/0** skip-WASM（valgrind 0/0）；gu-content 376/376/381/0；`test-settings-panel` 通过；导出 51。
   - Linux 实机 run199（town，本地探针不提交）：注册 `VBTN ZL`/`R`；鼠标点按→`vbtn state down=true pressed=true ... gameZL=true` / `h2down=true gameR=true`，松开归零；F12 截图可见两按钮，R 按下触发游戏连接菜单；`evidence/p2/run199-vbtn*`。
 - **未验证/边界**：Android/OHOS 真机多指/真实触屏（本机无头 finger 捕获 + 桌面鼠标）；WASM/native 实机；与内置触控/菜单手势重叠的实机；图标/摇杆/连发/长按/回调（用轮询或绑定游戏键）；`buttons` 不含键盘/鼠标/自定义动作名；坐标窗口比例不随 4:3 黑边对齐。
-- **下一步**：0.29.0-preview 已发布（合并前）；下一次预览版待重新构建，见 run203。
+- **下一步**：0.30.0-preview 已包含（run207）；见 run203/run206/run207。
 
 ## 画面比例自适应（1:1..10）+ 4:3 模组（run198，2026-12-28）
 
@@ -92,7 +102,7 @@
 - **4:3 模组 `aspect-43`**：**按用户要求不提交到仓库/发布包**，单独交付到用户下载目录（`~/Downloads/aspect-43/`、`aspect-43.zip`；供转交他人）；仓库只含宿主能力、测试、文档与证据。
 - **验证**：无头 `test-runtime-mod` **1454**（+4；`test_startup_aspect`）；`test-settings-panel`（F1 Display 行）与 `test-settings-locale` 通过；`make ci` 1454 双后端、`test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；leak **1454/0** 正常 / **1263/0** skip-WASM；gu-content 376/376/381/0；导出 50。Linux 实机 run198：4:3 模组/配置/窗口（960x720 居中 1.332；quest 内容框 1.335 HUD 完整；1024x768 铺满）；**Auto 奇怪比例**：5:4 → shape 1.250、1:1 → shape 1.000（HUD 可用）、16:10 → shape 1.600；截图/日志 `evidence/p2/run198-*`。
 - **未验证**：Windows/Android/OHOS 真机；触控布局在 5:4/1:1/4:3 下的位置；装备/商店/过场/FMV；FSR/HDR+窄比例；F1 预设的实机鼠标/手柄点击（headless `test-settings-panel` 通过）。
-- **后续**：虚拟按键 API（移动端触屏）已完成 run201；0.28 撤回，0.29.0-preview 重新发布；0.29 后 #47/#48/#49 已合入 master（run203），下一次预览版待构建。
+- **后续**：虚拟按键 API（移动端触屏）已完成 run201；0.28 撤回，0.29.0-preview 重新发布；0.30.0-preview 已包含 #47–#55、Forge 1024 与 #41/#48 清理（run207）。
 
 ## PR #46 合入：native scene 逐片元边缘光（run197，2026-12-28）
 
@@ -269,7 +279,7 @@
 
 ## 6. 重新生成 `generated/` 并全量回归（发布质量项）
 
-**现状**：`tools/neon.py` 在 `generated/`（2026-12-20 生成）之后有 NEON 修正（`ff9c689`、`2668dbe` 等），因此 `make dist` 的 `GEN_ID` 守卫生效（当前 `generated/gen.id=db4b154441ed87b3`，当前工具期望 `6eff9791d1cb95fd`）。本次 `0.29.0-preview`（以及 0.28/0.27/0.26/0.25）的 **Linux 归档沿用现有 `generated/` 构建**（运行时/测试/实机均基于它通过）；为快速发预览未在发布前跑完整 `make gen`。
+**现状**：`tools/neon.py` 在 `generated/`（2026-12-20 生成）之后有 NEON 修正（`ff9c689`、`2668dbe` 等），因此 `make dist` 的 `GEN_ID` 守卫生效（当前 `generated/gen.id=db4b154441ed87b3`，当前工具期望 `6eff9791d1cb95fd`）。本次 `0.30.0-preview`（以及 0.29/0.28/0.27/0.26/0.25）的 **Linux/Android/Windows 构建沿用现有 `generated/`***（运行时/测试/实机均基于它通过）；为快速发预览未在发布前跑完整 `make gen`。
 **需要帮忙 / 正式版前必做**：
 1. 在持有游戏文件的机器上 `make gen GAME=<含 exefs/romfs 的目录>` 重新生成 `generated/`（会更新 `generated/gen.id`）；
 2. `make -j8`、`make ci`、`make leak-runtime-mod`，并重跑真实 save 副本任务（run105/107/108/137/148/153 等）确认 NEON 修正无回归；

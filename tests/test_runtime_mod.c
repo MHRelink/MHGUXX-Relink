@@ -3723,7 +3723,6 @@ static uint32_t check_content_batch(Cpu *cpu, const char *json, uint32_t len) {
         CHECK(strstr(json, "\"quest_id\":11000021") && strstr(json, "\"materials\":[[5302,2]]"));
         CHECK(strstr(json, "\"icon_slot\":201") && strstr(json, "\"template\":57"));
         CHECK(strstr(json, "\"slots\":2"));
-        CHECK(strstr(json, "\"ports\":[\"mh4u-maps\"]"));
         CHECK(strstr(json, "\"sweep\":{") && strstr(json, "\"spine\":[1,1]"));
         CHECK(strstr(json, "\"controllers\":[{") && strstr(json, "\"input\":\"stock\""));
     }
@@ -3794,6 +3793,8 @@ static void test_monster_observations(uint32_t owner, RmMonsterViewV2 view) {
     test_monster_world(owner, view);
     f->move = 223;
     RmMonsterActions batch = {0};
+    batch.pose = (RmMonsterPoseV1){.size = sizeof batch.pose, .version = 1, .instance = f->instance,
+        .joint_count = 64, .joint_mask = {0, 0x80000000u}, .joint = {[63][3][2] = -41}};
     batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = f->instance,
                                           .hits = 2, .last_part = 6, .accepted = {[6] = 137}};
     batch.slots[1] = (RmMonsterActionStateV1){.kind = RM_ACTION_ATTACK, .status = RM_ACTION_ACTIVE, .remaining = 8};
@@ -3806,6 +3807,12 @@ static void test_monster_observations(uint32_t owner, RmMonsterViewV2 view) {
     CHECK(batch.commands[1].slot == 1 && batch.commands[1].kind == RM_ACTION_RESHAPE);
     CHECK(batch.commands[RM_ACTION_LIMIT - 1].data.bone.scale[2] == 1);
     CHECK(rm_monster_think(owner, &view, &plain) == 12);
+    // A later terminal tick has a fresh pose but no receipts or permission to attack.
+    f->flags = RM_MONSTER_SLAIN;
+    batch.combat = (RmMonsterCombatV1){0};
+    batch.slots[1] = (RmMonsterActionStateV1){0};
+    batch.pose.joint[63][3][2] = -56;
+    CHECK(rm_monster_actions(owner, &view, &plain, NULL, &batch, &terrain) == 14 && !batch.count);
     f->flags = RM_MONSTER_SUSPEND;
     CHECK(rm_monster_actions(owner, &view, &plain, NULL, &batch, &terrain) == RM_MONSTER_DEFAULT && batch.count == UINT32_MAX);
     f->move = 222;
@@ -3957,6 +3964,9 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     RmMonsterActions batch = {0};
     batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = v.base.instance,
         .event_count = 1, .events = {{.kind = RM_EVENT_DAMAGE, .part = 4, .amount = 91}}};
+    batch.pose = (RmMonsterPoseV1){.size = sizeof batch.pose, .version = 1, .instance = 7,
+        .flags = RM_POSE_CAMERA_V1, .fov = 48, .up = {0,1,0}, .target = {0,0,1}, .joint_count = 64,
+        .joint_mask = {0, 0x80000000u}, .joint = {[63][3][2] = -41}};
     batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = 7,
         .flags = RM_COMBAT_REACTION | RM_COMBAT_GUARDED, .reaction = 3, .part = 4, .secondary = 255,
         .bearing = -127.5f, .accepted = {[4] = 256, [7] = 12}, .last_part = 7, .hits = 3};
@@ -3983,35 +3993,6 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
           batch.commands[10].data.grip.rotation[3] == 1 && batch.commands[10].data.grip.weight == .75f);
 }
 
-static void test_magnet_event(void) {
-    RmMagnetSpikeV1 v = {.size = sizeof v, .version = 1, .flags = RM_MS_SOLO, .units = 301,
-        .allowed = (1u << RM_MS_SHOT) | (1u << RM_MS_ATTRACT) | (1u << RM_MS_CHANGE_MODE),
-        .mark_pos = {1,2,7}, .bind_goal = 99};
-    CHECK(rm_magnet_spike_frame(NULL) == 1);
-    v.state = 58;
-    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_ATTRACT); // WASM
-    v.state = 90;
-    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_CHANGE_MODE); // Native ahead of WASM
-    v.state = 99;
-    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_SHOT); // Lua ahead of Native
-    v.allowed &= ~(1u << RM_MS_SHOT);
-    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_CHANGE_MODE);
-    v.allowed |= 1u << RM_MS_SHOT;
-    v.state = 100;
-    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_CHANGE_MODE); // failed Lua callback rolled back
-    CHECK(runtime_mods_error_count("lua-monster") == 1);
-    v.state = 82;
-    v.commands = 1u << RM_MS_X;
-    CHECK(!rm_magnet_spike_frame(&v));
-    v.commands = v.flags = 0;
-    CHECK(!rm_magnet_spike_frame(&v));
-    v.flags = RM_MS_SOLO;
-    v.version = 2;
-    CHECK(!rm_magnet_spike_frame(&v));
-    v.version = 1;
-    CHECK(rm_magnet_spike_frame(&v) == 1u << RM_MS_SHOT);
-}
-
 static void test_script_monsters(void) {
     const char *ids[] = {"native-monster2", "lua-monster", "wasm-monster"};
     mod(ids[1], "", "");
@@ -4026,7 +4007,6 @@ static void test_script_monsters(void) {
         start(ids, 3);
         CHECK(runtime_mods_loaded_count() == 3);
         runtime_mods_content_drain(NULL, accept_monster_batch);
-        if (monster_result) test_magnet_event();
         CHECK(monster_count == 3);
         RmMonsterViewV2 v = {.base = {.size = sizeof v.base, .version = 1, .instance = 7, .hp = 20,
             .target = {0,16}, .move = 5, .flags = RM_MONSTER_SPAWN}, .size = sizeof v, .version = 2,

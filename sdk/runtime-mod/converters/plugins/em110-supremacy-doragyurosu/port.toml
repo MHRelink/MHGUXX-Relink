@@ -1,7 +1,0 @@
-source = "em095_c"
-target = 110
-target_variant = 9
-
-[combat]
-rank = 3
-base_hp = 7200

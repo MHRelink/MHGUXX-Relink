@@ -68,7 +68,7 @@
 - **混用**：检测 `mhgu-sdk.nro`、未打包 `mhgu_sdk_runtime.nro` 或导出 `relink_content_v1` 的兼容运行时；预检旧 MT 服务名、扫描 `nativeNX/table/{item,monster_reward,equipment,quest}` 与旧清单；至少一批新内容成功挂钩后，才发布旧 ABI 服务（含 `WCM1`/`WCM2`）并跳过重复的旧 SDK 运行时初始化；旧内容 NRO 仍执行自己的回调；日志出现 `legacy registrations now share Relink's GU tables`。旧服务名冲突、首批挂钩失败或无成功新批次则保留原 SDK。
 - **存档**：新版扩展档 `save_0/relink-content-<slot>.json`（0..2，≤2 MiB，迁移备份 `.v1.bak`/`.v2.bak`）。**仅混用且新版文件不存在**时只读尝试 `save_0/mhgu-sdk-<slot>.json`；不合并两文件；之后只写新版扩展档；改回仅旧 SDK 看不到这些更新。切模式前备份**整个存档目录**（含 `system`、`system_backup`、`mhgu-sdk-*.json`、`frontier-rm-*.bin` 等旧数据）。
 - **ID 冲突**：同一张表的 ID 不得重复；高编号武器挂起等类别时也会占号；冲突的新批次/条目被拒绝并记录。旧内容插件与新版内容不要同时声明同一 ID。
-- **测试**：`make test-gu-content` 覆盖仅新版、混用、旧档回退、双向 ID 冲突、无效批次、槽位往返等（无需游戏文件/上游 checkout）；`make test-gu-replay` 需要外部 Unicorn/上游夹具/`main.elf`（本机未跑）。`sdk/runtime-mod/examples/forge-content-c`（native/WASM 共用 C）与 `forge-bridge`（Lua，§5.3.8 内容）是同一批内容的三种写法，**只装一个**。
+- **测试**：`make test-gu-content` 覆盖仅新版、混用、旧档回退、双向 ID 冲突、无效批次、槽位往返等（无需游戏文件/上游 checkout）；`make test-gu-replay` 与 `tests/gu_content_replay.py` 已随内置 port 清理在 run205 移除。`sdk/runtime-mod/examples/forge-content-c`（native/WASM 共用 C）与 `forge-bridge`（Lua，§5.3.8 内容）是同一批内容的三种写法，**只装一个**。
 - **迁移**：旧 `mhgu-sdk`/`frontier_maps` 内容插件暂时不迁移就保留原样；要迁移到 Relink：按 §5.3.8 写 `content.json`/Lua/Native/WASM 批次，改用新 ID 或先移除旧声明；先离线副本验证 `register_content ... registered (rc=0)` 与旧档只读/新档重载。
 
 ## 3. F1 共存与安全启动

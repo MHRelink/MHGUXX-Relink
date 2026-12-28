@@ -34,7 +34,6 @@ int rm_gameplay_hook_allowed(uint32_t point_id, int is_apply, int apply_pending)
 // game.hit.settle alias) or -1 to let L0 use the generic point name.
 int rm_gameplay_event_names(uint32_t addr, int apply_pending, const char **out, int max);
 // WASM event callback kind for a game.* event name (3..15); L0 handles host.frame/host.settings_save itself.
-extern const char rm_gameplay_magnet_event[];
 int rm_gameplay_event_kind(const char *name);
 // Fill the structured hit context for the active call (game.hit.damage pending / apply-stage settle).
 int rm_gameplay_hit_context(uint32_t addr, int after, const uint32_t args[4], RmHitInfo *out, RmHitDetailV1 *detail);

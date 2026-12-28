@@ -33,17 +33,7 @@ static RmCatalogV1 row = {.size = sizeof row, .kind = "monster", .id = 6002};
 static int catalog(int op) { row.op = op; return rm_catalog_v1(&row); }
 #define REQUIRE(x) do { if (!(x)) return __LINE__; } while (0)
 
-static RmMagnetSpikeV1 ms = {.size = sizeof ms, .version = 1};
-RM_EXPORT("magnet") void magnet(int kind) {
-    if (kind != 15 || rm_magnet_spike_v1((void *)0xfffffffc) != -1 ||
-        rm_magnet_spike_v1((void *)((char *)&ms + 1)) != -1 || rm_magnet_spike_v1(&ms) ||
-        ms.units != 301 || ms.mark_pos[2] != 7.f || ms.bind_goal != 99) return;
-    if (ms.state == 58 || ms.state == 90) rm_magnet_spike_command_v1(RM_MS_ATTRACT);
-}
-
 int rmod_init(void) {
-    REQUIRE(rm_magnet_spike_v1(&ms) == -1 && rm_magnet_spike_command_v1(RM_MS_X) == -1);
-    REQUIRE(rm_event_add(RM_STR("game.magnet_spike"), 0, RM_STR("magnet")) > 0);
     REQUIRE(rm_monster_trace_v1(&ray, &result) == -1 && !result.flags);
     REQUIRE(rm_monster_world_v1(&world) == -1);
     REQUIRE(rm_monster_action_v1(&shot) == -1 && rm_monster_action_state_v1(0, &state) == -1);
@@ -184,6 +174,12 @@ uint32_t think(RmMonsterExchangeV2 *x) {
         RmMonsterActionV1 jump = {.size = sizeof jump, .version = 1, .kind = RM_ACTION_AIR_STEP,
                                    .data.air = {.dy = -42, .probe = 64}};
         REQUIRE(!rm_monster_action_v1(&jump));
+        RmMonsterPoseV1 pose = {.size = sizeof pose, .version = 1};
+        REQUIRE(rm_monster_pose_v1((void *)0xfffffffc) == -1);
+        REQUIRE(rm_monster_pose_v1((void *)((char *)&pose + 1)) == -1);
+        REQUIRE(!rm_monster_pose_v1(&pose) && pose.flags == RM_POSE_CAMERA_V1 && pose.fov == 48);
+        REQUIRE(rm_monster_pose_joint(&pose, 63) && pose.joint[63][3][2] == -41);
+        REQUIRE(!rm_monster_pose_joint(&pose, 62) && !rm_monster_pose_joint(&pose, 64));
         RmMonsterCombatV1 r = {.size = sizeof r, .version = 1};
         REQUIRE(rm_monster_combat_v1((void *)0xfffffffc) == -1);
         REQUIRE(rm_monster_combat_v1((void *)((char *)&r + 1)) == -1);
@@ -241,6 +237,12 @@ uint32_t think(RmMonsterExchangeV2 *x) {
         REQUIRE(!rm_scene_submit_v1(RM_SCENE_ADDITIVE_V1 | RM_SCENE_TEXTURED_V1 | RM_SCENE_DEPTH_FADE_V1, tri, 3, .25f));
         RmPcmMixConfigV1 cfg = {.base = {.size = sizeof cfg, .op = RM_PCM_SET_MIX, .actor = 7},
                                .ratio = 2, .release_s = .1f};
+        REQUIRE(!rm_pcm_v1(&cfg.base));
+        cfg.base.op = RM_PCM_SET_MIX_GUARDED;
+        cfg.base.actor = 8;
+        cfg.base.size--;
+        REQUIRE(rm_pcm_v1(&cfg.base) == -1);
+        cfg.base.size++;
         REQUIRE(!rm_pcm_v1(&cfg.base));
         RmPcmMixedV1 sound = {.sp = {.base = {.size = sizeof sound, .op = RM_PCM_PLAY_MIX, .actor = 7,
             .tag = 1, .count = 2, .rate = 48000, .left = 1, .right = .5f}}};

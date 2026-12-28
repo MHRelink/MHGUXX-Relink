@@ -248,11 +248,83 @@ static void release_case(void) {
     rm_pcm_drop_owner(&owner);
 }
 
+// A loud game transient and an independently limited actor can still clip
+// at the final fold. The opt-in bus must yield without changing the game.
+static void headroom_cases(void) {
+    int owner = 0;
+    int16_t samples[] = {16384, -16384, 8192};
+    RmPcmV1 store = {.size = sizeof store, .op = RM_PCM_STORE, .count = 3, .samples = samples};
+    RmPcmMixConfigV1 bus = {.base = {.size = sizeof bus, .op = RM_PCM_SET_MIX_GUARDED, .actor = 1},
+                            .ratio = 1, .release_s = .1f};
+    RmPcmMixedV1 hit = {.sp.base = {.size = sizeof hit, .op = RM_PCM_PLAY_MIX, .actor = 1,
+                                    .tag = 1, .count = 1, .rate = 48000, .left = 1, .right = .5f}};
+    RmPcmV1 stop = {.size = sizeof stop, .op = RM_PCM_STOP, .actor = 1};
+    assert(!rm_pcm_command(&owner, &store));
+    bus.base.size--;
+    assert(rm_pcm_command(&owner, &bus.base) < 0);
+    bus.base.size++;
+    bus.base.tag = 1;
+    assert(rm_pcm_command(&owner, &bus.base) < 0);
+    bus.base.tag = 0;
+    assert(!rm_pcm_command(&owner, &bus.base));
+    assert(!rm_pcm_command(&owner, &hit.sp.base));
+    float fold[6] = {.24f, 0, .5f, .25f, .1f, -.125f};
+    float peak = 0;
+    rm_pcm_mix(fold, 1, 48000, &peak);
+    float l = fold[0] - .24f;
+    assert(fabsf(fold[0] + .707f * .5f + .251f * .25f + .707f * .1f - .999f) < 1.e-6f);
+    assert(l > 0 && l < .5f && fabsf(l - peak) < 1.e-6f && fabsf(l - 2 * fold[1]) < 1.e-6f);
+    assert(fold[2] == .5f && fold[3] == .25f && fold[4] == .1f && fold[5] == -.125f);
+    // Recover smoothly across mix calls, then play at unity again.
+    float quiet[241 * 6] = {0};
+    assert(!rm_pcm_command(&owner, &hit.sp.base));
+    rm_pcm_mix(quiet, 241, 48000, NULL);
+    assert(quiet[0] > l && quiet[0] < .5f);
+    assert(!rm_pcm_command(&owner, &hit.sp.base));
+    quiet[0] = quiet[1] = 0.f;
+    rm_pcm_mix(quiet, 1, 48000, NULL);
+    assert(fabsf(quiet[0] - .5f) < 1.e-6f && fabsf(quiet[1] - .25f) < 1.e-6f);
+    assert(!rm_pcm_command(&owner, &stop));
+    // Right front is near -1. A cancelling center masks it in stereo.
+    assert(!rm_pcm_command(&owner, &bus.base));
+    hit.sp.base.first = 1;
+    assert(!rm_pcm_command(&owner, &hit.sp.base));
+    float front[6] = {0, -.875f, .625f};
+    rm_pcm_mix(front, 1, 48000, NULL);
+    assert(fabsf(front[1] + .999f) < 1.e-6f && fabsf(front[0] + .248f) < 1.e-6f);
+    assert(!rm_pcm_command(&owner, &stop));
+    // A pre-existing overload cannot be fixed by rewriting the dry mix.
+    assert(pcm_headroom(1.2f, 1.2f, .5f) == 0.f);
+    assert(pcm_headroom(1.2f, 1.2f, -.5f) == 1.f);
+    // Reserve the guarded bus first. A legacy bus must still mix in full
+    // before it. The right channel exposes the linked amount of reduction.
+    assert(!rm_pcm_command(&owner, &bus.base));
+    hit.sp.base.first = 0;
+    assert(!rm_pcm_command(&owner, &hit.sp.base));
+    bus.base.op = RM_PCM_SET_MIX;
+    bus.base.actor = hit.sp.base.actor = 2;
+    hit.sp.base.right = 0;
+    assert(!rm_pcm_command(&owner, &bus.base));
+    assert(!rm_pcm_command(&owner, &hit.sp.base));
+    float pair[6] = {.25f};
+    rm_pcm_mix(pair, 1, 48000, NULL);
+    assert(fabsf(pair[0] - .999f) < 1.e-6f && fabsf(pair[1] - .1245f) < 1.e-6f);
+    assert(!rm_pcm_command(&owner, &stop));
+    // Opting out retains the former additive behavior.
+    assert(!rm_pcm_command(&owner, &hit.sp.base));
+    pair[0] = .75f;
+    rm_pcm_mix(pair, 1, 48000, NULL);
+    assert(fabsf(pair[0] - 1.25f) < 1.e-6f);
+    rm_pcm_drop_owner(&owner);
+    puts("Guarded PCM: fold, front pair, linked release, cancellation, bus order and opt-out OK");
+}
+
 int main(void) {
     mixer_cases();
     spatial_cases();
     bus_cases();
     release_case();
+    headroom_cases();
     puts("test-runtime-pcm: OK");
     return 0;
 }

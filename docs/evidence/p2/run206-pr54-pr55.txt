@@ -1,0 +1,21 @@
+run206：PR #54（怪物控制器姿态/相机）与 PR #55（PCM 可选叠加峰值保护）合入（2026-12-28）
+
+== PR ==
+- #54 Akumi-xu「Monster controllers: expose opt-in joint transforms and camera snapshots」：24 文件 +391/−23；两个提交 9a5bc637、7c88bd45；合入提交 b81f4ba4。
+  - 通用 V2 控制器可选 `controller.pose_joints`（≤64 个 0..254，需 `actions`）；每 tick 只读仿真姿态（世界空间 X/Y/Z 轴+原点+mask；保留缩放；采样在绘制修改前）与可选相机（eye/up/target、near/far、aspect、经宿主 `camera_fovy` 调整后的垂直 FOV 度）；相机缺失不影响关节；终结动作期间继续采样（不重启攻击/回执/命令）。
+  - Lua `rm.monster_pose_v1()`/`rm.POSE_CAMERA`、WASM `rm_monster_pose_v1`、native `rm_native_monster_pose_v1(api,view,out)`（动态查询；导出 55→**56**）；ABI 17/RmHostApi 布局不变；未声明时旧 packet 长度（4648/6004/6076B）不变，声明时 GU packet 6076→9228B（快照 3152B，joint 偏移 80）。
+  - 冲突：`sdk/runtime-mod/rmod_check.py` 与 run205 清理冲突（magnet 行删除 vs #54 同行追加）；保留清理后的 KNOWN_API 并加 `monster_pose_v1`；`POSE_CAMERA` 自动合并。
+- #55 Akumi-xu「PCM: add opt-in headroom protection when mixing actor buses」：9 文件 +143/−12；提交 c7fd9dbc；合入提交 90f3c8eb。
+  - 可选 `RM_PCM_SET_MIX_GUARDED`（11，复用 `RmPcmMixConfigV1`/`rm_pcm_command`/Lua/WASM 入口；无新导出/ABI/资源）；`pcm_render_chunk` 先按原顺序混 GU/普通/旧总线，再按稳定槽位顺序处理保护总线；`pcm_guard_pair` 与 `services/audio.c` `to_device` 同系数（center=.707*s2+.251*s3；fold L/R + .707*s4/s5），逐样本检查 5.1 前置左右与立体声下混；`pcm_headroom` 允许正负相消、左右联动衰减，约 5ms（200/rate）恢复；只衰减当前总线、不重写已混信号、不修复既有过载；旧宿主拒绝可回退 `SET_MIX`。
+- 两个 PR 均为通用 API/混音能力，不新增内置具体内容/单武器接口；符合 run205 后的通用方向。
+
+== 验证 ==
+- `make -j12` OK。
+- `make ci`：`test-runtime-mod` **1546 checks** 双后端（LuaJIT + Lua54；+1，来自姿态用例；Guarded PCM 用例包含在 `test-runtime-pcm` 依赖）；`test_rmod_check.py` **22**；`test-gu-content` **371/371/383/0** hooks；`test-native-abi` v17；`test-layering`；docs 92/0；audio-pack 57；hit-settle 7；settings-locale 6；mod-shaders；touch-buttons；`ci_rc=0`。
+- `make leak-runtime-mod`：正常 **1546/0**；skip-WASM **1298/0**（valgrind 0 errors/0 leaks）；`leak_rc=0`。
+- `make test-runtime-pcm`：`Guarded PCM: fold, front pair, linked release, cancellation, bus order and opt-out OK`。
+- 作者验证：Windows 60fps 离线任务（pose：52 关节、头/口原点与观察吻合、79 组效果、倒地 3.9s 后扬尘；PCM：全程 95,642,880 立体声采样峰值 −0.34 dBFS、压力测试 3→0 越界）；Android ARM64 编译通过；未测真机/联机。
+- 本机未跑 Windows/Android 真机、联机；未重跑作者定向实机测试。
+
+== 状态 ==
+- master（合入 #54/#55 后）`b81f4ba4`；无 open PR；run205 清理后的基线变为 1546 checks / 56 导出 / 1298 skip-WASM；下一版预览版从该状态构建。

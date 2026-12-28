@@ -196,6 +196,12 @@ impl Controller {
                 return Err("invalid elemental damage rows or missing callback".into());
             }
         }
+        if self.pose_joints.len() > 64
+            || self.pose_joints.contains(&255)
+            || (!self.actions && !self.pose_joints.is_empty())
+        {
+            return Err("pose_joints requires actions and at most 64 joint IDs in 0..254".into());
+        }
         if self.combat && !self.actions {
             return Err("controller actions required for combat".into());
         }

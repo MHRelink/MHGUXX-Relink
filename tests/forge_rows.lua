@@ -41,7 +41,6 @@ m.style("test:zero", {name="No Arts",custom=true,style_id=60002,controller="regi
     moves={{id=5, button="x", motion=5102, ["end"]=45, hits={blade(1),blade(11,{direct={0,0,10}}),
         blade(21,{wide={0,0,10}}),blade(31,{offset={0,0,10}})}}}})
 m.native_rows({
-    ports={"mh4u-maps"},
     amulets={tiers={{id=15,name="Test",details="Tier",price=7777,rarity=10}},
         skill_pools={{pool=7,skill_type=42,min_value=3,max_value=10}},
         slot_pools={{pool=3,probs={10,30,40,20}}}},

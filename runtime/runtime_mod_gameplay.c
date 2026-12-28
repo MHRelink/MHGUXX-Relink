@@ -352,7 +352,6 @@ void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr, uint32_t sp) 
 // ---- event helpers / L1 initialization ----
 
 // WASM event callback kinds for MHGU points (host.frame=1 / host.settings_save=2 are handled by L0).
-const char rm_gameplay_magnet_event[] = "game.magnet_spike";
 int rm_gameplay_event_kind(const char *name) {
     if (!name) return 9;
     if (!strcmp(name, "game.update")) return 3;
@@ -367,7 +366,6 @@ int rm_gameplay_event_kind(const char *name) {
     if (!strcmp(name, "game.equip.icon_set")) return 12;
     if (!strcmp(name, "game.hit.settle")) return 13;
     if (!strcmp(name, "game.model.draw")) return 14;
-    if (!strcmp(name, rm_gameplay_magnet_event)) return 15;
     return 9;
 }
 

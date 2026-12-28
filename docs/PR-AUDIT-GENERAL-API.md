@@ -2,7 +2,7 @@
 
 > 背景：PR #51 试图把 3 把武器的 Frontier 极之型控制器（+8491 行、91 文件）以 feature + 私有交接 ZIP 的方式编进核心 GU 镜像，被判定不符合「通用模组 API」方向并关闭（见 PR #51 评论）。本文按同一标准回溯已合入的 PR。
 >
-> 审查基线：master `b5aff22e`（PR #53 后）；范围：已合入 PR #22–#53，以及 #1–#18 中涉及平台/API 的 PR。
+> 审查基线：master `b5aff22e`（PR #53 后）；清理完成：run205（2026-12-28）。范围：已合入 PR #22–#53，以及 #1–#18 中涉及平台/API 的 PR。
 
 ## 判定标准（「#51 同样的问题」）
 
@@ -17,9 +17,9 @@
 
 | PR | 作者 | 主要内容 | 判定 |
 |---|---|---|---|
-| **#41** | a3905579045-alt | 351 文件 / +85,021；`runtime/gu/src/ports/` 254 个文件：内置 tonfa、magnet-spike、accel-axe、tarnished、6 个极之型（great-sword/dual-blades/long-sword/sword-shield/switch-axe/gunlance）、6 个怪物包、frontier/mh4u maps、frontier-equipment、mhgu-utilities（伤害数字）+ 74 个 converter 文件；`Cargo.toml` 新增 accel-axe/tarnished/6 极之型/6 怪物 feature（`extreme` 聚合 6 风格） | **同样的问题（源头）**：具体内容端口直接编进核心 GU 镜像，feature/本地 mhgu-mods 转换输入；不是模组 API |
-| **#48** | a3905579045-alt | 69 文件 / +5,370；扩展 `runtime/gu/src/ports/magnet_spike`，新增 **磁斩锤专用公开 API**（Lua `rm.magnet_spike_v1`/`rm.magnet_spike_command_v1`、WASM `rm_magnet_spike_v1`/`rm_magnet_spike_command_v1`、native `rm_native_magnet_spike_v1`/`rm_native_magnet_spike_command_v1`、`game.magnet_spike` 事件）；另加通用 monster controller/world/flight/probe/target/hit_detail 与 Frontier 离线工具 | **部分同样的问题**：磁斩锤 port + 单武器专用 API 属于同类；其余 monster world/action/hit_detail 是通用 API，离线工具不是运行时问题 |
-| **#42** | a3905579045-alt | 16 文件 / +1,000；只改 `sdk/runtime-mod/converters`（`--frontier-monsters`、磁斩锤部件曲线、共享时钟解析）与测试/文档；**不改运行时** | 不是同类问题；离线内容转换工具（不新增运行时内容/API） |
+| **#41** | a3905579045-alt | 351 文件 / +85,021；`runtime/gu/src/ports/` 254 个文件：内置 tonfa、magnet-spike、accel-axe、tarnished、6 个极之型（great-sword/dual-blades/long-sword/sword-shield/switch-axe/gunlance）、6 个怪物包、frontier/mh4u maps、frontier-equipment、mhgu-utilities（伤害数字）+ 74 个 converter 文件；`Cargo.toml` 新增 accel-axe/tarnished/6 极之型/6 怪物 feature（`extreme` 聚合 6 风格） | **同样的问题（源头）→ 已清理（run205）**：具体内容端口直接编进核心 GU 镜像，feature/本地 mhgu-mods 转换输入；不是模组 API |
+| **#48** | a3905579045-alt | 69 文件 / +5,370；扩展 `runtime/gu/src/ports/magnet_spike`，新增 **磁斩锤专用公开 API**（Lua `rm.magnet_spike_v1`/`rm.magnet_spike_command_v1`、WASM `rm_magnet_spike_v1`/`rm_magnet_spike_command_v1`、native `rm_native_magnet_spike_v1`/`rm_native_magnet_spike_command_v1`、`game.magnet_spike` 事件）；另加通用 monster controller/world/flight/probe/target/hit_detail 与 Frontier 离线工具 | **部分同样的问题 → 已清理（run205）**：磁斩锤 port + 单武器专用 API 已移除；其余 monster world/action/hit_detail 等通用 API 保留 |
+| **#42** | a3905579045-alt | 16 文件 / +1,000；只改 `sdk/runtime-mod/converters`（`--frontier-monsters`、磁斩锤部件曲线、共享时钟解析）与测试/文档；**不改运行时** | 不是同类问题（离线内容转换工具）；其 `converters/` 已在 run205 随 port 管线一并移除 |
 | **#51** | a3905579045-alt | 91 文件 / +8,491；新增 hammer/hunting-horn/lance 三个极之型内置 C/Rust port（feature + ARM clang + 私有交接 ZIP），无新导出/API | **同样的问题 → 已关闭**（见 PR #51 评论） |
 | #25 | a3905579045-alt | 269 文件 / +68,170；建立内置 GU 内容注册后端（Lua/native/WASM 共用 `register_content`）、绑定层、音频工具 | 不是同类问题：通用内容注册基础设施；无具体武器 port/专用导出 |
 | #27 | a3905579045-alt | 52 文件 / +3,159；自定义招式、狩技、工房质变、武器战灰（通用注册与 GU 后端） | 不是同类问题：通用自定义内容机制，无内置具体武器 port |
@@ -28,18 +28,19 @@
 | #22–#24、#26、#28、#29、#31–#33、#35–#40、#43–#47、#49、#50、#52、#53 | 多位 | 场景/着色器/怪物/输入/触控/平台/UI/配置/修复等 | 不是同类问题：通用接口、平台支持、UI/配置或缺陷修复；#47（WASM 前景 HUD）本身是通用绘制 API |
 | #1–#18 | 多位 | 平台适配、native/guest/Forge/面板/场景等基础能力 | 不是同类问题（未见内置具体武器/怪物 port 或单武器公开 API） |
 
-## 已合入的遗留例外
+## 清理结果（run205，2026-12-28）
 
-1. **`runtime/gu/src/ports/` 内置内容包（#41 起，约 254 文件）**：`tonfa`、`magnet-spike`、`accel-axe`、`tarnished`、6 个极之型、6 个怪物包、`frontier`/`mh4u` maps、`frontier-equipment`、`mhgu-utilities`。默认镜像包含 tonfa/magnet-spike/maps/equipment/utilities；accel-axe/tarnished/6 极之型/6 怪物需 `Cargo.toml` feature 重编，并依赖本地 mhgu-mods/转换器输入。**与 #51 同一模式**。
-2. **磁斩锤专用公开接口（#48）**：`game.magnet_spike` 事件、`rm.magnet_spike_v1`/`rm.magnet_spike_command_v1`、WASM 同名、native 两个导出；文档 `docs/RUNTIME-MODS-API.md` §磁斩锤战斗接口。它是目前唯一一组单武器专用公开导出/事件（57 项导出中的 2 项）。#41 已有 magnet-spike 基础 port，#48 扩展并暴露了控制面。**与 #51 的「为具体武器单独加接口」同类，但已经合入并可能被现有模组使用**。
-3. **`ports` 内置名清单**：`docs/RUNTIME-MODS-API.md` 将 `frontier-maps`/`mh4u-maps`/`frontier-equipment`/`mhgu-utilities`/`tonfa`/`magnet-spike` 列为默认，`accel-axe`/`tarnished`/6 极之型/6 怪物列为选装；#51 关闭后仍是这些，无新增。
+已按通用模组 API 原则把 #41/#48 的问题处理干净（不再保留 legacy 内置内容）：
 
-## 处理建议（尚未改动已有功能，避免破坏兼容）
+1. **删除内置内容 port 与机制**：`runtime/gu/src/ports/` 整个目录（254 文件，tonfa/magnet-spike/accel-axe/tarnished/6 极之型/6 怪物包/frontier-maps/mh4u-maps/frontier-equipment/mhgu-utilities/伤害数字 + `tables`/`maps`/`frontier`/`mhxr_sdk`/`damage_numbers`）；`runtime/gu/Cargo.toml` 的 14 个 port feature；`ports` content 根字段（16→15）与 Rust/C 校验；`gu_hud`/`gu_damage_draw` 伤害数字 HUD/overlay 通道；`PortCheck`/`replay` 测试特性与 `GU_REPLAY`/`test-gu-replay`；`sdk/runtime-mod/converters/`（import_ports.py、ports.json、plugins/、frontier_* 等离线 port 管线）；`tests/test_mhgu_ports.py`、`tests/gu_ports.py`、`tests/gu_content_replay.py`。
+2. **删除 #48 单武器专用接口**：`game.magnet_spike` 事件、Lua `rm.magnet_spike_v1`/`rm.magnet_spike_command_v1`、WASM `rm_magnet_spike_v1`/`rm_magnet_spike_command_v1`（事件号 15 同时移除）、native `rm_native_magnet_spike_v1`/`rm_native_magnet_spike_command_v1`（导出 57→**55**）、`RmMagnetSpikeV1`/`RM_MS_*`/`RmNativeMagnetSpike*`、`gu:magnet_spike` HLE、`gu_content`/`overlay`/`runtime_mod` 对应代码，以及三端测试夹具里的磁斩锤用例。通用 `rm_native_monster_world_v1`、`rm_native_hit_detail_v1`、`rm_native_monster_combat_v1`、monster float/probe/target/controller 等保持。
+3. **保留通用能力**：#25/#27/#30/#34 的通用内容注册/自定义招式/狩技/工房质变/战灰/怪物回调、#40/#43/#44/#48 的通用怪物/世界/命中/飞行 API、#45/#46/#47 的通用着色器/场景 HUD，以及其余平台/UI/配置修复不受影响。
+4. **#42 说明**：#42 的离线导出器位于 `sdk/runtime-mod/converters/import_ports.py`，仅服务 port 内容管线，随 `converters/` 一并移除；若将来需要独立离线数据导出工具，按独立工具重新提交，不重新引入核心内置 port。
 
-- **立刻生效**：冻结内置内容 port 与单武器专用 API 的扩展；后续类似 PR 默认拒绝（#51 已按此关闭）。新武器/风格/怪物应通过通用机制交付：通用内容注册（#25/#27/#30/#34 已有基础）+ 通用控制器/事件/渲染 API，或作为独立 mod/内容包。
-- **#41/#48 的存量**：
-  - 不回滚已有代码（#41/#42/#44–#46 已进入 `0.29.0-preview`；#48 在 0.29 之后的 master）；回滚会破坏现有 `ports` 配置、存档/内容 ID 与 magnet-spike 模组。
-  - 文档上把 `ports` 内置内容与磁斩锤接口标为 **legacy built-in content / 历史例外**，不推荐新模组依赖；新能力走通用 API。
-  - 中期迁移（另开 issue/PR，不在本次改动）：(a) 将 `ports` 各内容包从核心 feature 拆为独立外部内容包/模块或数据驱动资源；(b) 用通用武器/动作控制器事件替换 `game.magnet_spike` 与两个 magnet-spike native 导出，保留别名过渡；(c) 迁移完成后收缩 `runtime/gu/src/ports/` 与相关 converter 核心依赖。
-- **#42**：仅离线工具，可保留；与通用 API 不冲突。
-- 审查记录：本文件；PR #51 已关闭并留评论，PR #53 已合入，master `b5aff22e`。
+验证基线见 `docs/README.md`、`docs/RUNTIME-MODS-STATUS.md` run205 与 `docs/evidence/p2/run205-cleanup-41-48.txt`：`test-runtime-mod` **1545**、`test-gu-content` **371/371/383/0** hooks、`test_rmod_check.py` **22**、导出 **55**、`docs-links` 92/0。
+
+## 后续政策
+
+- 冻结内置具体内容 port 与单武器专用 API：后续类似 PR 默认拒绝（#51 已按此关闭）。
+- 新武器/风格/怪物/地图内容走通用内容注册 + 通用控制器/事件/API，或作为独立 mod/内容包，而不是核心 feature + 重编客户端。
+- 若未来做外部内容包，只允许通用可加载机制；不得为核心增加具体武器/怪物实现或专用导出。

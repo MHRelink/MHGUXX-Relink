@@ -18,9 +18,6 @@
 #if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
 _Static_assert(sizeof(RmMonsterFrameV1) == 104 && offsetof(RmMonsterViewV2, base) == 0, "monster v1 prefix");
 _Static_assert(sizeof(RmMonsterViewV2) == 436 && sizeof(RmMonsterControlV2) == 64, "monster v2");
-_Static_assert(sizeof(RmMagnetSpikeV1) == 200 && offsetof(RmMagnetSpikeV1, units) == 76 &&
-               offsetof(RmMagnetSpikeV1, mark_pos) == 152 && offsetof(RmMagnetSpikeV1, bind_phase) == 184,
-               "magnet spike v1 ABI");
 _Static_assert(sizeof(RmHitDetailV1) == 40, "hit detail v1 ABI");
 _Static_assert(sizeof(RmMonsterWorldV1) == 1356 && offsetof(RmMonsterWorldV1, roster) == 140 &&
                offsetof(RmMonsterWorldV1, events) == 620, "monster world v1");

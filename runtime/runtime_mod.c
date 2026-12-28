@@ -1318,8 +1318,7 @@ static const char *event_perm_name(const char *name) {
 
 static int event_add_core(RmMod *mod, const char *name, int priority, int fn_ref, int is_native, void *nfn, void *nuser, int is_wasm, void *wfn, int *out_handle) {
     if (!name || strlen(name) > 39 || !event_perm_name(name)) { set_error("invalid event name"); return -1; }
-    if (strcmp(name, "host.frame") && strcmp(name, "host.settings_save") &&
-        strcmp(name, rm_gameplay_magnet_event) && !point_by_name(name)) {
+    if (strcmp(name, "host.frame") && strcmp(name, "host.settings_save") && !point_by_name(name)) {
         set_error("unknown or unavailable event '%s' (host.frame, host.settings_save, and the named game.* points are)", name);
         return -1;
     }
@@ -1354,7 +1353,7 @@ int rm_host_event_remove(RmMod *mod, int handle) {
 }
 
 void runtime_mods_events_emit(const char *name, double dt) {
-    if (!H->active || !name || strlen(name) > 39 || !strcmp(name, rm_gameplay_magnet_event)) return;
+    if (!H->active || !name || strlen(name) > 39) return;
     if (H->q_count >= (int)(sizeof H->event_q / sizeof H->event_q[0])) return;
     int t = H->q_tail;
     snprintf(H->event_q[t], sizeof H->event_q[t], "%s", name);
@@ -1363,31 +1362,7 @@ void runtime_mods_events_emit(const char *name, double dt) {
     H->q_count++;
 }
 
-// Only the active synchronous subscriber can read the value and submit an input.
-typedef struct {
-    const RmMagnetSpikeV1 *frame;
-    const RmMod *mod;
-    uint32_t request;
-} RmMagnetScope;
-static __thread RmMagnetScope magnet_scope;
-
-int rm_host_magnet_spike(const RmMod *mod, RmMagnetSpikeV1 *out) {
-    if (!mod || mod != magnet_scope.mod || !out || out->size != sizeof *out || out->version != 1) return -1;
-    *out = *magnet_scope.frame;
-    return 0;
-}
-
-int rm_host_magnet_command(const RmMod *mod, uint32_t id) {
-    const RmMagnetSpikeV1 *v = magnet_scope.frame;
-    if (!mod || mod != magnet_scope.mod || magnet_scope.request || id >= 32 ||
-        !(v->flags & RM_MS_SOLO) || v->commands || !(v->allowed & (1u << id))) return -1;
-    magnet_scope.request = 1u << id;
-    return 0;
-}
-
-static uint32_t dispatch_event(const char *name, double dt, const RmMagnetSpikeV1 *frame) {
-    RmMagnetScope saved = magnet_scope;
-    magnet_scope = (RmMagnetScope){.frame = frame};
+static void dispatch_event(const char *name, double dt) {
     RmEvent **list = __builtin_alloca((size_t)(H->nevents ? H->nevents : 1) * sizeof *list);
     int n = 0;
     for (int i = 0; i < H->nevents; i++) {
@@ -1407,8 +1382,6 @@ static uint32_t dispatch_event(const char *name, double dt, const RmMagnetSpikeV
     for (int i = 0; i < n; i++) {
         RmEvent *ev = list[i];
         if (ev->mod->hooks_disabled) continue;
-        magnet_scope.mod = frame ? ev->mod : NULL;
-        uint32_t previous = magnet_scope.request;
         if (ev->is_wasm) {
             int kind = !strcmp(name, "host.frame") ? 1 : !strcmp(name, "host.settings_save") ? 2
                      : rm_gameplay_event_kind(name);
@@ -1417,7 +1390,6 @@ static uint32_t dispatch_event(const char *name, double dt, const RmMagnetSpikeV
                 H->last_error[0] = 0;
                 snprintf(H->last_error, sizeof H->last_error, "[rm:%s] wasm event %s error: %.220s", ev->mod->id, name, err);
                 LOG("[rm] %s\n", H->last_error);
-                magnet_scope.request = previous;
                 callback_error(ev->mod);
             }
             continue;
@@ -1434,27 +1406,10 @@ static uint32_t dispatch_event(const char *name, double dt, const RmMagnetSpikeV
             H->last_error[0] = 0;
             snprintf(H->last_error, sizeof H->last_error, "[rm:%s] event %s error: %.240s", ev->mod->id, name, err);
             LOG("[rm] %s\n", H->last_error);
-            magnet_scope.request = previous;
             callback_error(ev->mod);
         }
     }
     t_lua_call = saved_call;
-    uint32_t request = magnet_scope.request;
-    magnet_scope = saved;
-    return request;
-}
-
-uint32_t rm_magnet_spike_frame(const RmMagnetSpikeV1 *frame) {
-    if (!H->active || magnet_scope.frame) return 0;
-    if (!frame) {
-        for (int i = 0; i < H->nevents; ++i) {
-            RmEvent *e = H->events[i];
-            if (e->active && e->mod->active && !e->mod->hooks_disabled && !strcmp(e->name, rm_gameplay_magnet_event)) return 1;
-        }
-        return 0;
-    }
-    if (frame->size != sizeof *frame || frame->version != 1) return 0;
-    return dispatch_event(rm_gameplay_magnet_event, 0, frame);
 }
 
 int runtime_mods_events_drain(void) {
@@ -1467,7 +1422,7 @@ int runtime_mods_events_drain(void) {
         H->q_head = (H->q_head + 1) % (int)(sizeof H->event_q / sizeof H->event_q[0]);
         H->q_count--;
         drained++;
-        dispatch_event(name, dt, NULL);
+        dispatch_event(name, dt);
     }
     return drained;
 }
@@ -4897,6 +4852,24 @@ int rm_script_monster_action_state(const RmMod *mod, uint32_t slot, RmMonsterAct
     return monster_action_state(script_actions(mod), slot, out);
 }
 
+static int monster_pose(const RmMonsterActions *batch, RmMonsterPoseV1 *out) {
+    if (!batch || !out || out->size != sizeof *out || out->version != 1 ||
+        batch->pose.size != sizeof *out || batch->pose.version != 1 ||
+        !batch->pose.joint_count || batch->pose.joint_count > RM_POSE_JOINTS_V1 ||
+        batch->pose.instance != monster_scope.view->base.instance) return -1;
+    *out = batch->pose;
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_monster_pose_v1(const RmHostApi *api, const RmMonsterViewV2 *view,
+                                               RmMonsterPoseV1 *out) {
+    return monster_pose(native_actions(api, view), out);
+}
+
+int rm_script_monster_pose(const RmMod *mod, RmMonsterPoseV1 *out) {
+    return monster_pose(script_actions(mod), out);
+}
+
 static int monster_combat(const RmMonsterActions *batch, RmMonsterCombatV1 *out) {
     if (!batch || !out || out->size != sizeof *out || out->version != 1 ||
         batch->combat.size != sizeof *out || batch->combat.version != 1) return -1;
@@ -5280,15 +5253,6 @@ static RmMod *native_scene_mod(const RmHostApi *api) {
     for (int i = 0; i < H->nmods; ++i)
         if (H->mods[i]->native_api == api && H->mods[i]->is_native) return H->mods[i];
     return NULL;
-}
-
-RM_NATIVE_EXPORT int rm_native_magnet_spike_v1(const RmHostApi *api, RmMagnetSpikeV1 *out) {
-    RmMod *m = g_native_running;
-    return m && api && m->native_api == api ? rm_host_magnet_spike(m, out) : -1;
-}
-RM_NATIVE_EXPORT int rm_native_magnet_spike_command_v1(const RmHostApi *api, uint32_t id) {
-    RmMod *m = g_native_running;
-    return m && api && m->native_api == api ? rm_host_magnet_command(m, id) : -1;
 }
 
 RM_NATIVE_EXPORT int rm_native_pcm_v1(const RmHostApi *api, const RmPcmV1 *cmd) {

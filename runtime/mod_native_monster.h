@@ -187,6 +187,27 @@ typedef struct RmMonsterCombatV1 {
 typedef int (*RmNativeMonsterCombatV1)(const struct RmHostApi *, const RmMonsterViewV2 *,
                                       RmMonsterCombatV1 *);
 
+// Optional rm_native_monster_pose_v1. Available in the active V2 callback
+// for controllers declaring actions and a nonempty pose_joints list.
+// Each entry is four float3 columns: X, Y, Z, world origin. Preserve axis
+// lengths for local offsets. This is the simulation pose, before draw edits.
+#define RM_POSE_JOINTS_V1 64
+#define RM_POSE_CAMERA_V1 1u
+typedef struct RmMonsterPoseV1 {
+    uint32_t size, version, instance, flags;
+    uint32_t joint_count, joint_mask[2];
+    float far_z, near_z, aspect, fov; // vertical degrees
+    float eye[3], up[3], target[3];  // camera fields require RM_POSE_CAMERA_V1
+    float joint[RM_POSE_JOINTS_V1][4][3];
+} RmMonsterPoseV1;
+typedef int (*RmNativeMonsterPoseV1)(const struct RmHostApi *, const RmMonsterViewV2 *,
+                                    RmMonsterPoseV1 *);
+static inline const float (*rm_monster_pose_joint(const RmMonsterPoseV1 *p, uint32_t index))[3] {
+    if (!p || p->size != sizeof *p || p->version != 1 || index >= RM_POSE_JOINTS_V1 ||
+        index >= p->joint_count || !(p->joint_mask[index / 32] & (1u << (index % 32)))) return NULL;
+    return p->joint[index];
+}
+
 // Optional rm_native_monster_trace_v1. Synchronous, read-only, scoped to
 // controller.actions and the active area. Does not consume an attack slot.
 // radius=0: segment. Positive radius: sphere sweep, or overlap if start=end.

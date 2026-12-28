@@ -34,7 +34,6 @@ use serde::Deserialize;
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 struct Batch {
-    ports: Vec<crate::ports::Port>,
     items: Vec<item::manifest::JsonItemEntry>,
     armor: Vec<manifest::ArmorEquipmentJson>,
     weapons: Vec<manifest::WeaponClass>,
@@ -360,7 +359,6 @@ impl Binding {
     }
 }
 
-static INSTALLED: Shared<BTreeSet<crate::ports::Port>> = Shared::new(BTreeSet::new());
 static BEHAVIOR: Shared<BTreeSet<MonsterKind>> = Shared::new(BTreeSet::new());
 pub(crate) fn has_behavior() -> bool {
     BEHAVIOR.with(|set| !set.is_empty())
@@ -395,7 +393,6 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
     } = &equipment;
     let mut rewards = monster_rewards::manifest::prepare(b.rewards)?;
     if !has_extras
-        && b.ports.is_empty()
         && items.is_empty()
         && quests.is_empty()
         && armor.is_empty()
@@ -419,27 +416,6 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
     let mut ids = BTreeMap::new();
     let mut slots = BTreeSet::new();
     let mut types = BTreeSet::new();
-    let mut ports = INSTALLED.with(|set| set.clone());
-    for &port in &b.ports {
-        if !ports.insert(port) {
-            return Err(format!("duplicate port {port:?}"));
-        }
-        if let Some(id) = port.style() {
-            if weapon::style::registered_entry(id.into()).is_some()
-                || b.styles.iter().any(|s| s.id == id)
-            {
-                return Err(format!("occupied port style {id}"));
-            }
-            if let Some(icon) = port.icon()
-                && (!types.insert(id)
-                    || !slots.insert(icon)
-                    || weapon::icon::registered(icon)
-                    || weapon::inventory::is_weapon_type_registered(WeaponId::new(id).unwrap()))
-            {
-                return Err(format!("occupied port weapon {id} or icon {icon}"));
-            }
-        }
-    }
     for row in &b.icons {
         if row.slot < 128
             || !valid_path(&row.path)
@@ -468,15 +444,6 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
     for w in extended {
         let id = w.equipment.id.get();
         let kind = w.equipment.weapon;
-        if (kind.get() == 17
-            && ports.contains(&crate::ports::Port::Tonfa)
-            && w.offhand_model.is_none())
-            || (kind.get() == 16
-                && ports.contains(&crate::ports::Port::MagnetSpike)
-                && w.model.is_none())
-        {
-            return Err(format!("missing port weapon model {id}"));
-        }
         if !types.contains(&kind.get()) && !weapon::inventory::is_weapon_type_registered(kind)
             || ids.insert(id, (kind.get(), w.levels.len())).is_some()
             || weapon::inventory::is_equipment_registered(id)
@@ -632,16 +599,6 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
     if !controllers.is_empty() {
         return Err("unbound controller".into());
     }
-    seen.clear();
-    for id in b.ports.iter().filter_map(|p| p.map()) {
-        if !seen.insert(id.into())
-            || StageManager::current()
-                .ok_or("no stage manager")?
-                .is_registered(MapId(id))
-        {
-            return Err(format!("duplicate port map {id}"));
-        }
-    }
     for m in &b.maps {
         if !MapId(m.id).is_custom()
             || !(1..=13).contains(&m.areas)
@@ -659,22 +616,7 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
     }
     seen.clear();
     let mut codes = BTreeSet::new();
-    for definition in b.ports.iter().flat_map(|p| p.species()) {
-        let kind = definition.id;
-        if let SpeciesIcon::Texture { code, .. } = definition.icon
-            && (!codes.insert(code) || crate::species::texture_taken(code))
-        {
-            return Err(format!("duplicate port icon {code}"));
-        }
-        if !seen.insert(kind.get())
-            || !SpeciesManager::current()
-                .ok_or("no species manager")?
-                .is_available(kind)
-        {
-            return Err(format!("duplicate port species {}", kind.get()));
-        }
-    }
-    if !crate::species::has_room(b.monsters.len() + seen.len()) {
+    if !crate::species::has_room(b.monsters.len()) {
         return Err("monster resource table full".into());
     }
     let mut overrides = BTreeSet::new();
@@ -766,15 +708,6 @@ pub(crate) fn apply(bytes: &[u8], owner: u32) -> Result<(), String> {
     if has_extras {
         equipment::scanner::validate_extras(&equipment)?;
     }
-    let prepared = b
-        .ports
-        .into_iter()
-        .map(crate::ports::Port::prepare)
-        .collect::<Result<Vec<_>, _>>()?;
-    for port in prepared {
-        port.install()?;
-    }
-    INSTALLED.with(|set| *set = ports);
     if has_extras {
         equipment::scanner::commit_extras(&mut equipment)?;
     }

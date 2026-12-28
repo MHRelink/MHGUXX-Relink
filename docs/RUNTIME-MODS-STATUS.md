@@ -10,11 +10,11 @@
 
 [三端入口](RUNTIME-MODS-API.md#外部武器风格模块-rms1)共用启动队列。`test-runtime-mod` 检查三端提交、复制和初始化回滚；`test-gu-content` 在默认 GU 镜像中检查同类两个外部控制器、无效镜像、重复 ID、帧更新与 HUD 调度。离线测试不代表实机菜单、输入、渲染或联机验收。以下历史轮次的数字不含该新增导出。
 
-## 当前状态快照（2026-12-28，run204 后；PR #45/#44/#46/#47/#48/#49 已合入；0.29.0-preview 为合并前发布；Forge 上限 1024/1022）
+## 当前状态快照（2026-12-28，run207 后；0.30.0-preview 第六预览版已发布；PR #54/#55 已合入；PR #41/#48 内置 port 与磁斩锤专用接口已清理；Forge 上限 1024/1022）
 
-- **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**92 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **25**（1 skipped）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1559 checks**）+ `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1299/0**（正常 1559/0）；
-  `tools/check_host_symbols.py` **57 项导出**；`rmod_check` 23；`test-gu-content` 379/379/384/0 hooks；近期 master CI 运行 success（`git log` / GitHub Actions）。
+- **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**92 文件 0 断链**）+ SDK/rmod_check（22 tests）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
+  （LuaJIT + Lua54，**1546 checks**）+ `test-runtime-pcm` + `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1298/0**（正常 1546/0）；
+  `tools/check_host_symbols.py` **56 项导出**；`rmod_check` 0/0；`test-gu-content` **371/371/383/0** hooks；`test_mhgu_ports`/`gu_ports`/`gu_content_replay`/`test-gu-replay` 已删除；近期 master CI success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -723,6 +723,30 @@
 - 实机（Linux town，`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个插件 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；加载 1022 个 ~156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。
 - 验证：`make -j12`、`make ci`（1559 双后端）等；`tests/test_cheats.c` 等模块桩随 `MAX_MODULES` 编译通过。未验证：真实带 hook/回调的 512/1022 插件包、Android/Windows、长时帧率；下一次预览版需重建。证据 `evidence/p2/run204-forge-1024.*`。
 
+## 0.30.0-preview 第六预览版发布（run207，2026-12-28）
+
+- **范围**：0.29.0-preview 之后 master 全部：PR #47–#55、run204 Forge 上限 1024/1022、run205 #41/#48 清理、run206 #54/#55；导出 52→**56**；ABI 17/992 B 不变；`ports`/内置 port/转换器/磁斩锤专用 API 移除（0.29→0.30 不兼容项见 `RELEASE-P2-PREVIEW.md`）。
+- **资产**（`dist/`；见 `RELEASE-P2-PREVIEW.md` 与 `evidence/p2/run207-*`）：
+  - `Linux-MHGUXX-Relink.0.30.0-preview.tar.gz`：65,956,279 B；sha256 `074ac26f2a2b7aa961ec078183e50470d53177a558d5796e5788e8e3a1945407`；`tar -tzf` 通过；解包实机 town 冒烟（`MHGUXX-Relink 0.30.0-preview`、`Runtime Mods: 0 loaded, 0 failed`、`run207-linux-smoke.png`）。
+  - `Windows-MHGUXX-Relink.0.30.0-preview.zip`：66,814,521 B；sha256 `c67faf5b7731c3a2fa1319a8c6e2e66538e4d79817122d4228a3ea6cc7c7938a`；CI `52247620286` success（tag `0.30.0-preview`，commit `3732fa1b`）+ 本地交叉 `mhgugame.dll`（98 MB；gamelib.id `a40a39ccca237293`；PE 导入 `mhguxx-relink.exe`、导出 `mhgugame_tables`/`mhgugame_cpu_needs`）；`unzip -t` 通过；未实机。
+  - `Android-MHGUXX-Relink.0.30.0-preview-arm64.apk`：168,950,725 B；sha256 `5cba20ef7f67028933c27b4e05769129cac6e0ec1ef51d0ac7c3aa6e6b0ca505`；package `io.github.morerokk.mhguxxrelink.preview`、versionCode **1495**、versionName `0.30.0-preview`、debug 签名；未真机。
+  - `SHA256SUMS-0.30.0-preview.txt`（自身 sha256 `ca2f6f23066dd755a02cf7836203b1e03d3c9f7397fede1d419727a5e4da1e56`）；GitHub pre-release `0.30.0-preview`；tag 指向最终发布文档提交。
+- **基线**：`make ci` 1546 双后端、test-runtime-pcm、gu 371/371/383/0、rmod_check 22、leak 1546/0 正常 / 1298/0 skip-WASM、导出 56、docs 92/0。
+- **未验证/限制**：Windows/Android 真机；联机双客户端；#54/#55 作者 Windows 离线/ARM64 编译；run205 后通用内容逐项实机回归；沿用现有 `generated/`（`make dist` GEN_ID 守卫已知差异）。证据 `run207-0.30-preview-release.txt`。
+
+## PR #54/#55 合入（run206，2026-12-28）
+
+- **#54（Akumi-xu）**：V2 怪物控制器可选姿态/相机快照（`pose_joints` ≤64，`rm.monster_pose_v1`/`rm_monster_pose_v1`/`rm_native_monster_pose_v1`；导出 55→**56**；ABI 17 不变；终结动作期间继续采样；packet 6076→9228 仅声明时）。
+- **#55（Akumi-xu）**：PCM 可选叠加峰值保护 `RM_PCM_SET_MIX_GUARDED`（11；沿用现有配置/命令/三端入口；无新导出/ABI；约 5ms 联动衰减、考虑相消、不重写已混信号）。
+- 冲突：`sdk/runtime-mod/rmod_check.py` 保留 run205 清理结果并加 `monster_pose_v1`。
+- 验证：`make -j12`；`make ci` **1546 checks** 双后端（+1）；`test-runtime-pcm` 通过；`test-gu-content` 371/371/383/0；`test_rmod_check` 22；`test-native-abi`、layering、docs 92/0；导出 56；`make leak-runtime-mod` 正常 **1546/0** / skip-WASM **1298/0**。作者 Windows 60fps 离线任务与 ARM64 编译验证；本机未跑 Windows/Android 真机、未联机；详见 `evidence/p2/run206-pr54-pr55.txt`。
+
+## 清理 PR #41/#48 遗留（run205，2026-12-28）
+
+- 按 `PR-AUDIT-GENERAL-API.md` 的审查，删除 PR #41 全部内置 GU 内容 ports（`runtime/gu/src/ports/` 254 文件 + `Cargo.toml` 14 features + `ports` content 字段 + `gu_hud`/伤害数字/overlay 通道 + `sdk/runtime-mod/converters/` 离线 port 管线 + `tests/test_mhgu_ports.py`/`gu_ports.py`/`gu_content_replay.py` + `test-gu-replay`），以及 PR #48 磁斩锤专用公开接口（`game.magnet_spike`、Lua/WASM `magnet_spike_v1`/`magnet_spike_command_v1`、native `rm_native_magnet_spike_v1`/`rm_native_magnet_spike_command_v1`、`RmMagnetSpikeV1`/`RM_MS_*`、`gu:magnet_spike`；导出 57→**55**，WASM 事件号 15 移除）。
+- 保留：#48 通用 monster world/hit_detail/flight/probe/target/controller 等 API、#49 通用 combat/pose/action 扩展、#25/#27/#30/#34 通用内容/自定义招式/狩技/工房/怪物回调、#45/#46/#47 通用着色器/场景/HUD；#42 离线导出随 `converters/` 移除。
+- 验证：`make -j12`；`test-gu-content` 通过（371/371/383/0 hooks）；`test-runtime-mod` **1545/0** 双后端；`test-rmod-sdk`（`test_rmod_check.py` 22）；`test-native-abi`、`test-layering`、`test-settings`/`panel`/`locale`、`test-cheats`、`make ci`；docs 92/0；`make leak-runtime-mod` 正常 1545/0 / skip-WASM 1297/0；清理后 Linux 实机城镇启动冒烟（`evidence/p2/run205-cleanup-*`）。
+
 ## PR #47/#48/#49 合入（run203，2026-12-28；0.29 发布后）
 
 - #47 WASM 前景 HUD；#48 怪物控制器 10–26/磁斩锤/world/Frontier 工具（导出 52→56）；#49 Akumi-xu 战斗回执 + 姿态/命中链扩展（导出 →**57**）。
@@ -745,7 +769,7 @@
 ## 0.28.0-preview 撤回；0.29.0-preview 第五预览版发布（2026-12-28）
 
 - **0.28.0-preview**：曾发布后按“虚拟按键 API 需更通用”撤回——GitHub release 与 tag `0.28.0-preview` 已删除，不再提供资产。
-- **0.29.0-preview**（当前 GitHub 预览版，tag 指向发布说明/资产提交；代码=`edc9bfd1` + 发布文档提交）：内容 = 0.28 的 PR #37–#46 / run185–199 + **run201 虚拟按键/触摸通用化 + 原始触摸流**（导出 52；基线 1474/1474·1283）。**0.29 之后 master 已合入 #47/#48/#49（run203，导出 57，基线 1559/1559·1299）；下一次预览版待重新构建。**
+- **0.29.0-preview**（上一版预览版，tag 指向发布说明/资产提交；代码=`edc9bfd1` + 发布文档提交）：内容 = 0.28 的 PR #37–#46 / run185–199 + **run201 虚拟按键/触摸通用化 + 原始触摸流**（导出 52；基线 1474/1474·1283）。**0.29 之后 master 已合入 #47/#48/#49（run203，导出 57，基线 1559/1559·1299）；下一次预览版待重新构建。**
 - 资产（见 `RELEASE-P2-PREVIEW.md`）：
   - `Linux-MHGUXX-Relink.0.29.0-preview.tar.gz`：66,055,815 B；sha256 `d24d9d694464164c9a0cffa302cd6a1bd3faa7cecff0d09660217fe31516f160`；`tar -tzf` 通过。
   - `Android-MHGUXX-Relink.0.29.0-preview-arm64.apk`：169,180,101 B；sha256 `85525d9c57eab890595b89d03fb7a8255f5216dc54dd466687b4d83d86b050b5`；`package io.github.morerokk.mhguxxrelink.preview`、`versionName 0.29.0-preview`、`versionCode 1467`、`arm64-v8a`、debug 签名；`aapt2`/`apksigner` 通过；未真机。

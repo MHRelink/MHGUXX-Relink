@@ -506,7 +506,7 @@ assert(rm.register_content([[
 ]]))
 ```
 
-**Verification:** GU 1.4.0 offline replay covers all three backends, coexistence with a legacy plugin, trades, icon slots, save round trips, moves, projectiles and SP arts. Multiplayer has only been tested through local packet replay. The full client still needs menu, combat, save and multiplayer checks. Runs 171/172 verified BGM replacement, not custom voice playback. See the [offline replay tests](tests/gu_content_replay.py).
+**Verification:** GU 1.4.0 offline replay covers all three backends, coexistence with a legacy plugin, trades, icon slots, save round trips, moves, projectiles and SP arts. Multiplayer has only been tested through local packet replay. The full client still needs menu, combat, save and multiplayer checks. Runs 171/172 verified BGM replacement, not custom voice playback. The old `tests/gu_content_replay.py` replay fixture was removed with the built-in ports (run205).
 
 Docs: [RM API reference](docs/RUNTIME-MODS-API.md) · [Guide](docs/RUNTIME-MODS-GUIDE.md) · [Roadmap](docs/RUNTIME-MODS-ROADMAP.md) ·
 [Status & evidence](docs/RUNTIME-MODS-STATUS.md) · [Native ABI policy](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [Preview release notes](docs/RELEASE-P2-PREVIEW.md) · [Help wanted / unfinished work (PRs welcome)](docs/P2-HELP-WANTED.md) · [Architecture layers](docs/RUNTIME-MODS-ARCHITECTURE.md) · examples under

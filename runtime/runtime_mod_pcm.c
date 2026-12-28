@@ -66,7 +66,8 @@ typedef struct PcmActorBus {
     uint32_t delay, hold, cursor, flush;
     RmPcmTank tank[2];
     float input[PCM_BLOCK][4]; // L, R, aux 0, aux 1
-    bool has_input;
+    bool has_input, guarded;
+    float guard_gain, guard_step;
 } RmPcmBus;
 
 static RmPcmBus pcm_buses[PCM_BUSES];
@@ -146,6 +147,7 @@ static int pcm_config_bus(const void *owner, const RmPcmMixConfigV1 *c) {
             // in the new rate/room state exclude every stale sample.
             b->owner = owner;
             b->actor = c->base.actor;
+            b->guarded = c->base.op == RM_PCM_SET_MIX_GUARDED;
             b->rate = 0;
             b->threshold = powf(10.f, c->threshold_db * .05f);
             b->slope = 1.f - 1.f / c->ratio;
@@ -164,6 +166,8 @@ static void pcm_bus_rate(RmPcmBus *b, uint32_t rate) {
     b->rate = rate;
     b->cursor = b->hold = b->flush = 0;
     b->gain = b->goal = 1.f;
+    b->guard_gain = 1.f;
+    b->guard_step = 200.f / rate;  // full recovery in at most 5 ms
     b->release = 1.f - expf(-1.f / (rate * b->release_s));
     b->delay = rate > PCM_MAX_HZ ? 0u : (uint32_t)(rate * b->attack_s + .5f);
     if (b->delay) memset(b->look, 0, b->delay * sizeof b->look[0]);
@@ -259,8 +263,30 @@ static void pcm_limit_stereo(RmPcmBus *b, float *l, float *r) {
     *l *= scale;
     *r *= scale;
 }
+// Bound the new contribution, never the existing signal. Opposite signs
+// may cancel even when the input alone would already clip on that output.
+static float pcm_headroom(float front, float folded, float add) {
+    if (add == 0.f) return 1.f;
+    float base = add > 0.f ? fmaxf(front, folded) : -fminf(front, folded);
+    float magnitude = fabsf(add);
+    if (base + magnitude <= .999f) return 1.f;
+    return fminf(1.f, fmaxf(0.f, .999f - base) / magnitude);
+}
+
+static void pcm_guard_pair(RmPcmBus *b, const float *sink, float *l, float *r) {
+    // Match services/audio.c to_device for both output modes. The device
+    // can change while a voice is playing. Link channels to preserve pan.
+    float center = .707f * sink[2] + .251f * sink[3];
+    float left = pcm_headroom(sink[0], sink[0] + center + .707f * sink[4], *l);
+    float right = pcm_headroom(sink[1], sink[1] + center + .707f * sink[5], *r);
+    b->guard_gain = fminf(b->guard_gain + b->guard_step, fminf(left, right));
+    *l *= b->guard_gain;
+    *r *= b->guard_gain;
+}
+
 static bool pcm_bus_flush(RmPcmBus *b, float *sink, uint32_t frames, float *trace_peak) {
-    if (!b->has_input && !b->flush && !b->tank[0].remaining && !b->tank[1].remaining && !b->hold && b->gain == 1.)
+    if (!b->has_input && !b->flush && !b->tank[0].remaining && !b->tank[1].remaining && !b->hold &&
+        b->gain == 1. && b->guard_gain == 1.f)
         return false;
     for (uint32_t i = 0; i < frames; i++) {
         float *a = b->input[i], l = a[0], r = a[1];
@@ -271,13 +297,14 @@ static bool pcm_bus_flush(RmPcmBus *b, float *sink, uint32_t frames, float *trac
         else if (b->flush)
             --b->flush;
         pcm_limit_stereo(b, &l, &r);
+        if (b->guarded) pcm_guard_pair(b, sink + 6 * i, &l, &r);
         sink[6 * i] += l;
         sink[6 * i + 1] += r;
         if (trace_peak) *trace_peak = fmaxf(*trace_peak, fmaxf(fabsf(l), fabsf(r)));
     }
     bool pending = b->flush || b->tank[0].remaining || b->tank[1].remaining;
     // Finish a release even if a short clip ended on the loudest sample.
-    if (b->hold || b->gain < .9999f) pending = true;
+    if (b->hold || b->gain < .9999f || b->guard_gain < 1.f) pending = true;
     if (!pending) b->gain = b->goal = 1.f;
     return pending;
 }
@@ -296,7 +323,7 @@ int rm_pcm_command(const void *owner, const RmPcmV1 *c) {
     if (!owner || !c || c->size < sizeof *c || c->reserved) return -1;
     const RmPcmSpatialV1 *sp = NULL;
     const RmPcmMixedV1 *mx = NULL;
-    if (c->op == RM_PCM_SET_MIX) {
+    if (c->op == RM_PCM_SET_MIX || c->op == RM_PCM_SET_MIX_GUARDED) {
         if (c->size != sizeof(RmPcmMixConfigV1)) return -1;
         return pcm_config_bus(owner, (const RmPcmMixConfigV1 *)c);
     }
@@ -485,8 +512,14 @@ static int pcm_render_chunk(float *sink, uint32_t frames, uint32_t rate, float *
         else
             active++;
     }
-    for (int i = 0; i < PCM_BUSES; i++)
-        if (pcm_buses[i].owner && pcm_bus_flush(pcm_buses + i, sink, frames, trace_peak)) active++;
+    // Keep the original sum (including non-opted-in buses) intact. Each
+    // guarded bus sees what is already present, in stable bus slot order.
+    for (int guarded = 0; guarded <= 1; guarded++) {
+        for (int i = 0; i < PCM_BUSES; i++) {
+            RmPcmBus *b = pcm_buses + i;
+            if (b->owner && b->guarded == guarded && pcm_bus_flush(b, sink, frames, trace_peak)) active++;
+        }
+    }
     return active;
 }
 void rm_pcm_mix(float *sink, uint32_t frames, uint32_t rate, float *trace_peak) {

@@ -121,15 +121,6 @@ class RmodCheckTest(unittest.TestCase):
         e, w = self.errors(self.make(lua=GOOD_LUA + "rm.magic_api(1, 2)\n"))
         self.assertTrue(any("rm.magic_api" in x for x in w), w)
 
-    def test_magnet_spike_api(self):
-        lua = GOOD_LUA + """
-rm.event('game.magnet_spike', function()
-    local v = rm.magnet_spike_v1()
-    if v.allowed > 0 then rm.magnet_spike_command_v1(rm.MS_SHOT) end
-end)
-"""
-        self.assertEqual(self.errors(self.make(lua=lua)), ([], []))
-
     def test_monster_action_api(self):
         lua = GOOD_LUA + """
 local w = rm.monster_world_v1()

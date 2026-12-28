@@ -84,7 +84,7 @@
 
 ## 安装
 
-**本仓库只提供源代码。** 正式发行版（Windows、Linux、Android、鸿蒙手机）仍通过我们的**网盘**发布——网盘转存用于维持开发开支；下载地址见社区公告或向维护者获取。**预览版（pre-release，如 `0.29.0-preview`）可直接在 GitHub Releases 发布**源码与可构建产物（如 Linux 归档、Windows 包、Android APK；以 release 资产为准）。本仓库本身不存放游戏文件或编译产物。也可以[从源码构建](#从源码构建)。
+**本仓库只提供源代码。** 正式发行版（Windows、Linux、Android、鸿蒙手机）仍通过我们的**网盘**发布——网盘转存用于维持开发开支；下载地址见社区公告或向维护者获取。**预览版（pre-release，如 `0.30.0-preview`）可直接在 GitHub Releases 发布**源码与可构建产物（如 Linux 归档、Windows 包、Android APK；以 release 资产为准）。本仓库本身不存放游戏文件或编译产物。也可以[从源码构建](#从源码构建)。
 
 你需要怪物猎人 XX 超究极版 1.4.0 的 `exefs` 和 `romfs` 文件夹。如果你用的是 Ryujinx，可以右键点击游戏（确保已安装 1.4.0 更新），然后选择提取游戏文件并预先打好补丁。Yuzu 也有类似功能，你也可以用其他工具提取游戏文件。
 
@@ -356,7 +356,6 @@ RoomPassword =       ; optional: a password for the room
 | 功能 | GU 1.4.0 支持的内容 |
 | --- | --- |
 | 武器、风格与狩技 | 注册武器及独立武器类别、风格、道具、防具和狩技。自定义狩技可选装，各槽独立蓄力和消耗。 |
-| 磁斩锤 | Lua、Native 和 WASM 通过 [game.magnet_spike](docs/RUNTIME-MODS-API.md#磁斩锤战斗接口) 读取斩打形态、磁力与强化、磁界弹标记、腾空和磁缚进度。离线单人可提交变形、发射、吸斥、回避和终结等输入，玩家操作优先；联机只读。 |
 | 怪物与奖励 | 注册变种、独立物种、图鉴和捕获／破坏奖励。可用行为文件、[动作图与逐帧决策](docs/RUNTIME-MODS-MONSTERS.md)，或接管指定原版物种的普通选招。三端共用[飞行与地形检测](docs/RUNTIME-MODS-MONSTERS.md#飞行与落地)、目标、肉质、异常和命中事件。离线单人支持[召唤预留小怪、撤回召唤物和请求换区](docs/RUNTIME-MODS-MONSTERS.md#单人增援撤退与换区)。可选联机回放动作与弹体表现，不复制完整战斗状态。 |
 | 交易、任务与地图 | 商店购买、工房生产、装备强化与派生；注册任务、多语言地图和私有图标。 |
 | 装备定制 | 设置护石等级、技能池、孔位概率和装备效果/特性预设。预设需要对应模板。部分高编号近战武器支持 14 种质变和 ZR 战灰。 |
@@ -366,15 +365,7 @@ RoomPassword =       ; optional: a password for the room
 
 三端都能用同一份 JSON 声明内容，也能用各自的回调按实例选招、播放独立 PCM 音效、提交场景特效和私有图集。本地单人可用 `carry` 让猎人按 A 搬运场景物件，物件由模组绘制，不加入道具袋。混用时，仅在该角色的新版扩展档不存在时读取旧档；后续只写新版，不合并、不回写旧档。资源文件由模组作者提供。
 
-**导入 mhgu-mods 的注册数据**：[转换器](sdk/runtime-mod/converters/import_ports.py) 对照 [上游 0f76432](https://github.com/a3905579045-alt/mhgu-mods/tree/0f76432b9c780df37a0de1ccea74eff04a1abcae)，收录 6 个怪物包的 9 个实体、87 件素材、17 行捕获/破坏奖励、18 个任务，以及古迹、千剑山、物种图标和出生点的转换参数。另有 7 份武器清单（29 把），旧 SDK 的防具、护石、道具等示例保留在独立目录，不自动安装。用 `python sdk/runtime-mod/converters/import_ports.py all --data-only --out gu-data` 导出注册批次和剥取、报酬等中间表。
-
-**没有 Vita 也能转换的内容**：用自备的 4G 明文 CCI 或 RomFS、GU 1.4.0 `romfs/nativeNX` 和[离线工具](sdk/runtime-mod/converters/build_port_tools.py)，可生成千剑山、蛇王龙和蛇帝龙的两个关联包，含场景、头尾实体、任务和声音。蛇王龙包需用生成的绑定启用 `em090-dalamadur` 重新编译；ARM 回放不等于实机战斗。
-
-**导入自备边境整合包**：[202612260750 版导入步骤](sdk/runtime-mod/README.md#边境整合包与-rust-绑定)支持 16 个包的数据导出。其中穿龙棍、磁斩锤、6 个极之型、古迹、遗物装备和伤害数字可生成 11 个 Relink 模组，极之型仍需重新编译。四只边境怪物可从成品 ARC 导出 Rust 资源声明（86 个资源槽、6 个音库引用），褪色者可提取三份特效路由。**资源声明不是完整战斗绑定**，还需生成怪物行为和褪色者招式数据。仓库只提供导入代码，不附带游戏资产或旧插件。
-
-**边境 PC 动作与时序**：`--frontier-motions` 导出 8 类武器的猎人动作、装备挂点和磁斩锤独立部件曲线。配合 `--frontier-effects` 可查输入窗口、换手时点和磁吸跨片段事件。`--frontier-media` 转换武器、怪物音库及部分 HUD、震动和音效事件。另支持部分图标和古迹小地图边界。磁斩锤可用 [`--magnet-spike-assets`](sdk/runtime-mod/README.md#直接导入磁斩锤) 直接导入本地完整转换结果，不需先打包 Forge 插件。
-
-**边境怪物动作**：`--frontier-monsters` 从本地明文 PAC 导出骨架、LMT 和粒子触发时序。普通 PC 客户端实测 25 组、854 个片段，HY5 覆盖前者，共 35 组、1,709 个片段。四个已注册怪物另有 639 条控制器标记和 99 组动作序列；它们的源 PAC 均为 ECD，未用其他怪物的动作替代。**这是离线转换，不是可直接安装的完整怪物包。** 见 [SDK 的导入步骤及缺件说明](sdk/runtime-mod/README.md#81-导入-mhgu-mods-注册数据)。
+**内置内容 port 已移除（run205；0.30.0-preview 起不再包含；0.29.0-preview 仍为历史版）**：按通用模组 API 原则，PR #41 的内置内容 port（穿龙棍、磁斩锤、爆速斧、褪色者、6 个极之型、6 个怪物包、古迹/千剑山地图、遗物装备、伤害数字）与离线 port 转换器、PR #48 的磁斩锤专用接口/事件/导出均已移除；不再通过 `Cargo.toml` feature 重编客户端来加入具体武器/怪物。新内容用通用注册接口（武器/风格/道具/护具/任务/地图/怪物/控制器）与自定义 `moves`/`hunter_arts`/脚本怪物回调；`ports` 不再是 content 字段，导出 57 → 55。审计与处理记录见 [docs/PR-AUDIT-GENERAL-API.md](docs/PR-AUDIT-GENERAL-API.md)。0.29.0-preview 是移除前的历史版本。
 
 Lua 作者也可用 [SDK](sdk/runtime-mod/README.md) 的 `mhgu.*` 声明内容。F1 → 模组 → 运行时模组可查看依赖、加载顺序、设置与冲突。
 在「重启后加载顺序」中拖动模组或选择「上移」「下移」，按「保存」将顺序写入 `runtime_mods/enabled.txt`。重启时仍会遵守依赖和模组清单中的排序规则。「当前加载顺序」显示本次启动的实际结果。`rmod_list.py` 可离线检查。项目不附带 Eden Browser、Anime Toon 等外部模组。
@@ -405,7 +396,7 @@ assert(rm.register_content([[
 ]]))
 ```
 
-**验证范围**：GU 1.4.0 离线回放覆盖三端注册、旧插件共存、装备交易与图标槽、存档读写、招式、弹道和 SP 狩技。联机只测试了本地数据包回放。完整客户端的菜单显示、实际战斗、存档往返与多人联机仍需实测。run171/172 验证的是 BGM 覆盖，不代表自定义语音已验证。参见[离线回放测试](tests/gu_content_replay.py)。
+**验证范围**：GU 1.4.0 离线回放覆盖三端注册、旧插件共存、装备交易与图标槽、存档读写、招式、弹道和 SP 狩技。联机只测试了本地数据包回放。完整客户端的菜单显示、实际战斗、存档往返与多人联机仍需实测。run171/172 验证的是 BGM 覆盖，不代表自定义语音已验证。旧 `tests/gu_content_replay.py` 回放夹具已随内置 port 清理移除（run205）。
 
 文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [预览版发布说明](docs/RELEASE-P2-PREVIEW.md) · [待补全/欢迎 PR](docs/P2-HELP-WANTED.md) · [分层架构](docs/RUNTIME-MODS-ARCHITECTURE.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 

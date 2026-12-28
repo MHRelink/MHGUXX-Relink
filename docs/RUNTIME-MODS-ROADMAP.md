@@ -200,7 +200,7 @@ BGM 替换验证的是“游戏格式文件覆盖播放”，不是自定义 Opu
 | 5 独立武器 | 注册/克隆/补丁/装备/UI、**原生名称（vtable+0xbc）**、**已有模型替换（model_id→swo170）**、**完整数值（base/level 表 + stats 扩展）**、**可见图标（含公会卡）**、**`obtain.box` 存档获取（run107/108）** 均已实机通过 | `RUNTIME-MODS-API.md` 武器/图标/获取章节、`RUNTIME-MODS-GUIDE.md` 教程 | 原生商店/工房/强化/派生 UI 注入、装备箱/商店/工房图标行与自定义网格仍待做；外部实机除外 |
 | 平台 | Windows：Lua 5.4 默认 + `RM_LUA=luajit` + WASM（WAMR interp+AOT，CI 两套测试）；Android：Lua 5.4 默认 + `RM_LUA=luajit` APK + WASM 默认；Linux 双后端+WASM | STATUS “平台后端矩阵”、README | Windows/Android 实机、Android LuaJIT JIT W^X |
 
-（以上为 2026-12-24 的 P5 收尾快照；当前基线见 `RUNTIME-MODS-STATUS.md`：`make ci` **1559 checks** 双后端 + `test-mod-shaders` + `test-touch-buttons` + audio-pack 57、`make leak-runtime-mod` **1299/0**（正常 1559/0）、57 项导出；分层架构 Phase 1/2 落地（L0 Host Hook 框架 / L1 MHGU 玩法框架：`runtime_mod_gameplay.c`、`mod_native_gameplay.h`、`check_layering.py` 守卫）；P2 预览版后新增统一 Runtime Mods 面板/依赖状态/`rmod_list` 模组清单（轮 35）、全平台 drop-in 自动加载/`# off:`/残留行忽略（轮 36）、PR #22 native 接口发现/guest arena 统计、PR #23 可选场景特效接口、PR #24 场景图集。）
+（以上为 2026-12-24 的 P5 收尾快照；当前基线见 `RUNTIME-MODS-STATUS.md`：`make ci` **1546 checks** 双后端 + `test-mod-shaders` + `test-touch-buttons` + audio-pack 57、`make leak-runtime-mod` **1298/0**（正常 1546/0）、**56** 项导出、docs 92/0、`test_mhgu_ports` 已随内置 port 清理移除（run205）；分层架构 Phase 1/2 落地（L0 Host Hook 框架 / L1 MHGU 玩法框架：`runtime_mod_gameplay.c`、`mod_native_gameplay.h`、`check_layering.py` 守卫）；P2 预览版后新增统一 Runtime Mods 面板/依赖状态/`rmod_list` 模组清单（轮 35）、全平台 drop-in 自动加载/`# off:`/残留行忽略（轮 36）、PR #22 native 接口发现/guest arena 统计、PR #23 可选场景特效接口、PR #24 场景图集。）
 
 ### 1. Windows 完整测试版 + 与 Forge 插件共存试跑
 

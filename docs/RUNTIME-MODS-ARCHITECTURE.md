@@ -45,7 +45,7 @@ L0  底层 Hook / 宿主框架（rm.* / host）
 - **P5 命中/结算跟踪**：`hit_track*`/`pending_hits`/`apply_*`/`dmg_*` 状态从 `struct RmHost` 移到 `RmGameplay G`（`runtime_mod_gameplay.c`）；
   `rm_gameplay_hook_enter`（原 `runtime_mod_hook_enter` 的跟踪块）、`rm_gameplay_sync_call`（原 `hit_sync_pending_args`）、
   `rm_gameplay_hit_context`（原 `rm_host_hit_context` 实现）、`rm_gameplay_hook_allowed`（`game.hit.settle` 仅 pending 时允许）、
-  `rm_gameplay_event_names`（`game.monster.apply` + `game.hit.settle` 别名）、`rm_gameplay_event_kind`（WASM `game.*` kind 3..15，其中 15 是控制器同步事件 `game.magnet_spike`，不进普通队列）
+  `rm_gameplay_event_names`（`game.monster.apply` + `game.hit.settle` 别名）、`rm_gameplay_event_kind`（WASM `game.*` kind 3..14，不含已移除的磁斩锤专用事件）
   全部归 L1。
 - **L0 保留的通用分发**：`runtime_mod_hook_enter` 只做通用 hook/event/around/terminal 调度，调用 `rm_gameplay_hook_enter`/`sync_call`/
   `is_apply_addr`/`apply_pending`/`hook_allowed`/`event_names`；`runtime_mod_hook_has` 用 `rm_gameplay_is_tracking_addr`；`hook_eligible`
@@ -59,7 +59,7 @@ L0  底层 Hook / 宿主框架（rm.* / host）
   include 允许的边界头并通过 12 个入口/2 个服务、`mod_native_gameplay.h`/兼容 include 存在；当前输出
   `layering: OK (11 L0 files game-agnostic; runtime/runtime_mod_gameplay.c L1 exports 12; boundary services 2)`。
 - **验证**：`make -j8`；`make test-runtime-mod` **983 checks / 0 failures**；`make leak-runtime-mod` **903/0**（valgrind 0 errors/0 leaks）；
-  `make ci`（含 test-layering、native-abi v17、docs-links 92/0、audio-pack 57、rmod_check 0/0、test_mhgu_ports 25（1 skipped）、test-settings-locale、双后端 1559）；真实游戏回归
+  `make ci`（含 test-layering、native-abi v17、docs-links、audio-pack 57、rmod_check 0/0、test-settings-locale、双后端 1546；run205 移除 `test_mhgu_ports` 与内置 port 回放；run206 合入 PR #54/#55）；真实游戏回归
   `docs/evidence/p2/run178-l1-gameplay-hit-regress.txt`（`onhit-real` drop-in + save 副本，quest 404/area 4：on_damage 11→5 →
   `hp 2204→2199 loss=5`；plcoll hit 59→29 → `2199→2170 loss=29`；13→6 → `2170→2164`；hit_context/on_settle 一致）。
 - **未动/后续**：`rm.content_*`/`rm.instance_*` 与 `mod_native_content.h` 仍为 L0 通用内容/实例目录（非 MHGU 表/地址，保留在 host；
@@ -68,9 +68,9 @@ L0  底层 Hook / 宿主框架（rm.* / host）
 
 ## 4. 分层守卫（已落地）
 
-- `make ci`：native-abi v17 守卫、**`test-layering`**（`tools/check_layering.py`）、docs-links（90/0）、audio-pack 57、rmod_check 0/0、
-  `test-runtime-mod` 双后端 1559。
-- `make leak-runtime-mod`：1559/0 正常、1299/0 skip-WASM（valgrind 0 errors/0 leaks）。
+- `make ci`：native-abi v17 守卫、**`test-layering`**（`tools/check_layering.py`）、docs-links（92/0）、audio-pack 57、rmod_check 0/0、
+  `test-runtime-mod` 双后端 1546（run206）。
+- `make leak-runtime-mod`：1546/0 正常、1298/0 skip-WASM（valgrind 0 errors/0 leaks）。
 - L1 真实回归：`run178` 命中账本；P2 场景/面板/音频证据见 `docs/evidence/p2/`。
 - 迁移期保持：`rm.*` API/v17 表、`mod.ini`/依赖/清单、mod 路径与示例行为不变。
 

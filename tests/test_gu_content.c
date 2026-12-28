@@ -19,15 +19,19 @@
 #define STAGE_MANAGER (MAIN_BASE + 0x21270e0)
 Module g_modules[MAX_MODULES];
 const char *g_save_dir;
+float camera_fovy(float fovy, float aspect) {
+    assert(aspect == 1.75f && fovy > 0.87f && fovy < 0.88f);
+    return fovy * 1.25f;
+}
 uint8_t g_fnhook[HLE_BASE >> 5];
 static uint32_t outer, heap = HEAP_BASE;
-static HostFn callbacks[16], monster_service, magnet_service;
+static HostFn callbacks[16], monster_service;
 static uint32_t reward_lookup;
 static uint32_t queue_hit, capture_health, hit_original, capture_original;
 static unsigned gather_hooks, ground_hooks;
 static unsigned enemy_updates, enemy_destroys, reward_hooks;
 static int count, hooks, prev, continued, weapons, levels;
-static bool full, mixed, collision, shared, invalid;
+static bool full, mixed, shared, invalid;
 static int descriptors, scans;
 static uint32_t stage;
 bool forge_has_legacy_sdk(void) { return mixed; }
@@ -147,7 +151,6 @@ uint32_t hle_register(const char *name, HostFn fn) {
     if (!strcmp(name, "gu:load")) load_slot = fn;
     if (!strcmp(name, "gu:store")) store_slot = fn;
     if (!strcmp(name, "gu:monster")) monster_service = fn;
-    if (!strcmp(name, "gu:magnet_spike")) magnet_service = fn;
     callbacks[count] = fn;
     return HLE_BASE + 16 * count++;
 }
@@ -204,11 +207,9 @@ void rt_dispatch(Cpu *c) {
     else if (c->pc == MAIN_BASE + 0xc31ca8) sweep_floor(c);
     else if (c->pc == MAIN_BASE + 0x183240) memcpy(G2H(c->r[0]), (float[4]){0,1,0,0}, 16);
     else if (c->pc == MAIN_BASE + 0x7cbdb4) {
-        // Only an optional port conflicts. Detect it before staging any batch.
-        if (collision && !strcmp(G2H(c->r[0]), "mhgu::DamageNumbersV1")) c->r[0] = 1;
-        else c->r[0] &= 0x7fffffff; // stand-in ID: address of the static name
+        c->r[0] &= 0x7fffffff; // stand-in ID: address of the static name
     }
-    else if (c->pc == MAIN_BASE + 0x7aef68) c->r[0] = collision && c->r[0] == 1 ? 4 : 0;
+    else if (c->pc == MAIN_BASE + 0x7aef68) c->r[0] = 0;
     else if (c->pc == MAIN_BASE + 0x13f0478) { ++scans; c->r[0] = 0x202; }
     else if (c->pc == MAIN_BASE + 0x7aedcc) {
         uint32_t storage = c->r[0], name = c->r[1];
@@ -217,7 +218,7 @@ void rt_dispatch(Cpu *c) {
             ST32(storage+4, name);
             return;
         }
-        assert(mixed && !full && !collision && hooks && !shared);
+        assert(mixed && !full && hooks && !shared);
         ST32(storage+4, name);
         assert(LD32(storage+36) != 0);
         if (!strcmp(G2H(name), "mhgu::Stage")) {
@@ -242,29 +243,6 @@ void guest_call(Cpu *c, uint32_t pc) {
 // Exercise the real guest serde, species preflight and factory setup without
 // requiring retail data. No actor construction or motion playback is simulated.
 static uint32_t test_owner;
-uint32_t rm_magnet_spike_frame(const RmMagnetSpikeV1 *v) {
-    if (!v) return 1;
-    assert(v->units == 301 && v->bind_goal == 99);
-    return 1u << RM_MS_SHOT;
-}
-static void test_magnet_service(void) {
-    Cpu c = {0};
-    magnet_service(&c);
-    assert(c.r[0] == 1);
-    RmMagnetSpikeV1 v = {.size = sizeof v, .version = 1, .units = 301, .bind_goal = 99};
-    uint32_t addr = STACK_BASE + 128;
-    memcpy(G2H(addr), &v, sizeof v);
-    c.r[0] = addr; c.r[1] = sizeof v - 1;
-    magnet_service(&c);
-    assert(!c.r[0]);
-    c.r[0] = addr; c.r[1] = sizeof v;
-    magnet_service(&c);
-    assert(c.r[0] == 1u << RM_MS_SHOT && !memcmp(G2H(addr), &v, sizeof v));
-    ST32(addr+4, 2);
-    c.r[0] = addr;
-    magnet_service(&c);
-    assert(!c.r[0]);
-}
 uint32_t rm_monster_batch_owner(void) { return test_owner; }
 uint32_t rm_monster_think(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
     assert(owner == 7 && view->base.instance == 9 && view->base.species == 180);
@@ -303,6 +281,15 @@ uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonst
     assert(h.position[1] == 1 && !h.distance && !h.fraction && !filters && !contacts);
     ST32(STAGE_MANAGER, 0);
     assert(batch->slots[15].remaining == 123.5f && batch->count == UINT32_MAX);
+    if (batch->pose.size) {
+        const float (*joint)[3] = rm_monster_pose_joint(&batch->pose, 63);
+        assert(joint && joint[3][2] == -41 && !rm_monster_pose_joint(&batch->pose, 62));
+        assert(!rm_monster_pose_joint(&batch->pose, 64));
+        if (!batch->combat.size) {
+            assert(batch->pose.flags == RM_POSE_CAMERA_V1);
+            assert(batch->pose.fov > 62.49f && batch->pose.fov < 62.51f);
+        } else assert(!batch->pose.flags);
+    }
     if (batch->combat.size) {
         assert(batch->combat.instance == view->base.instance && batch->combat.version == 1);
         assert(batch->combat.accepted[3] == 175 && batch->combat.last_part == 3);
@@ -361,13 +348,32 @@ static void monster_exchange(void) {
     batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = 9, .palicos = 4};
     batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = 9,
                                         .accepted = {[3] = 175}, .last_part = 3, .hits = 2};
-    for (int trial = 0; trial < 11; ++trial) {
+    for (int trial = 0; trial < 20; ++trial) {
         int enabled = trial % 3;
-        // Original actions, actions with the world observer, and optional combat credits.
+        // All three older layouts, poses with and without combat, then invalid tails.
         probe.r[2] = start - addr + (trial < 3 ? offsetof(RmMonsterActions, world) :
-                                     trial < 6 ? offsetof(RmMonsterActions, combat) : sizeof batch);
-        if (trial == 9) batch.combat.instance++;
-        if (trial == 10) --probe.r[2];
+                                     trial < 6 ? offsetof(RmMonsterActions, combat) :
+                                     trial < 9 ? offsetof(RmMonsterActions, pose) : sizeof batch);
+        batch.pose = (RmMonsterPoseV1){.size = sizeof batch.pose, .version = 1, .instance = 9,
+            .joint_count = 64, .joint_mask = {0, 0x80000000u}, .joint = {[63][3][2] = -41}};
+        if (trial == 12) {
+            batch.combat = (RmMonsterCombatV1){0};
+            batch.pose.flags = RM_POSE_CAMERA_V1;
+            batch.pose.fov = 50.f;
+            batch.pose.aspect = 1.75f;
+        }
+        if (trial == 13) batch.pose.instance++;
+        if (trial == 14) batch.pose.version++;
+        if (trial == 15) batch.pose.joint_count++;
+        if (trial == 16) batch.pose.joint_count = 0;
+        if (trial == 17) batch.pose.size--;
+        if (trial == 18) --probe.r[2];
+        if (trial == 19) {
+            probe.r[2] = start - addr + offsetof(RmMonsterActions, pose);
+            batch.combat.size = sizeof batch.combat;
+            batch.combat.version = 1;
+            batch.combat.instance = 10;
+        }
         ST32(observed, enabled);
         memcpy(G2H(start), &batch, sizeof batch);
         probe.r[0] = 7;
@@ -376,7 +382,8 @@ static void monster_exchange(void) {
         memcpy(&result, G2H(start), sizeof result);
         assert(!memcmp(&batch.world, &result.world, sizeof batch.world));
         assert(!memcmp(&batch.combat, &result.combat, sizeof batch.combat));
-        if (enabled == 2 || trial >= 9) {
+        assert(!memcmp(&batch.pose, &result.pose, sizeof batch.pose));
+        if (enabled == 2 || trial >= 13) {
             assert(probe.r[0] == RM_MONSTER_DEFAULT && !memcmp(&result, &batch, sizeof batch));
             continue;
         }
@@ -461,6 +468,8 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD(CONTROL "\"observations\":{}," MOVES FINISH),
         BAD(CONTROL "\"actions\":true," MOVES FINISH),
         BAD(CONTROL "\"native\":true,\"combat\":true," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"pose_joints\":[0]," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"actions\":true,\"pose_joints\":[255]," MOVES FINISH),
         BAD(CONTROL "\"callback\":true,\"attack_rows\":2,\"elemental_damage\":[[2,75,50]]," MOVES FINISH),
         BAD(CONTROL "\"callback\":true,\"attack_rows\":2,\"elemental_damage\":[[1,75,76]]," MOVES FINISH),
         BAD(CONTROL "\"callback\":true,\"attack_rows\":2,\"elemental_damage\":[[1,75,0]]," MOVES FINISH),
@@ -555,7 +564,7 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     }
     const char good[] = CONTENT(COMMON "\"resources\":[{\"slot\":35,\"path\":\"enemy\\\\demo\"}],"
                 "\"ailments\":{\"buildup_percent\":[50,0,100,100,200],\"allow_capture\":false},"
-                CONTROL "\"callback\":true,\"wide_moves\":true,\"grip_frames\":180,\"grip_pose\":true,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,\"combat\":true,"
+                CONTROL "\"callback\":true,\"wide_moves\":true,\"grip_frames\":180,\"grip_pose\":true,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,\"combat\":true,\"pose_joints\":[0,254],"
                 "\"jump_slain\":{\"move\":253,\"impact\":4,\"gravity\":0.3,\"speed\":30},"
                 "\"elemental_damage\":[[1,75,50]],"
                 GATHER "\"watch\":1,\"items\":[[100,1,43]]},\"platform\":{\"watch\":0,\"radius\":48},"
@@ -624,6 +633,10 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     puts("Common monster declaration, native ownership, slot 35, contacts and rejection paths OK");
 }
 #include "style_module_fixture.h"
+static uint32_t style_draw(unsigned op, const void *data, unsigned n, uint32_t value, float width) {
+    assert(0 && "fixture stores draw arguments without drawing primitives");
+    return 0;
+}
 static const void *style_source;
 static uint32_t style_len, loaded[2];
 const void *rm_style_batch(uint32_t *bytes) { *bytes = style_len; return style_source; }
@@ -650,10 +663,10 @@ static void style_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32_t
     code[4] = 0xe3a00000; // init rejects, ID and callbacks must remain free
     assert(send(c, style_json, sizeof style_json - 1) == 2);
     code[4] = 0xe3a00001;
-    assert(!gu_hud_enabled());
+    assert(!gu_styles_have_hud());
     assert(!send(c, style_json, sizeof style_json - 1));
     loaded[0] = last_hle;
-    assert(gu_hud_enabled() && !gu_hud_menu_enabled());
+    assert(gu_styles_have_hud());
     assert(send(c, style_json, sizeof style_json - 1) == 2);
     // init: api->attach(game_base, init, NULL); api->attach(NULL, init, NULL); return true.
     // The second target fails at commit. Undo the first hook and leave the same ID available.
@@ -688,7 +701,6 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     size_t n = fread(batch, 1, sizeof batch, f);
     assert(n && n <= RM_CONTENT_BATCH_MAX && feof(f));
     fclose(f);
-    if (collision) { assert(c && !send && !outer); return; }
     assert(c && send && !outer);
     assert(send(c, "{", 1) == 2);
     assert(strstr(rejection, "batch:"));
@@ -712,20 +724,10 @@ void runtime_mods_content_drain(Cpu *c, uint32_t (*send)(Cpu *, const char *, ui
     assert(LD32(RANGE) == 0xe51ff004u && interp_owns(LD32(RANGE+4)));
     assert(send(c, batch, (uint32_t)n) == 2);
     monster_batches(c, send);
-    static const char hud[] = "{\"ports\":[\"mhgu-utilities\",\"mh4u-maps\"]}";
-    assert(send(c, hud, sizeof hud - 1) == 0);
-    assert(send(c, hud, sizeof hud - 1) == 2);
-}
-static int hud_controls;
-static uint32_t hud_draw(unsigned op, const void *data, unsigned n, uint32_t value, float width) {
-    assert((op == 1 || op == 2) && strlen(data) == n && !width);
-    ++hud_controls;
-    return value;
 }
 int main(int argc, char **argv) {
     mixed = argc > 1;
     full = mixed && !strcmp(argv[1], "full");
-    collision = mixed && !strcmp(argv[1], "collision");
     invalid = mixed && !strcmp(argv[1], "invalid");
     g_modules[0] = (Module){.base=MAIN_BASE, .text_size=0x1400000};
     plat_commit(GUEST_BASE + MAIN_BASE, 0x2200000);
@@ -734,7 +736,6 @@ int main(int argc, char **argv) {
     plat_commit(GUEST_BASE + STACK_BASE, 0x100000);
     ST32(MAIN_BASE + 0x18a6190 + 56, 42);
     gu_content_init();
-    test_magnet_service();
     assert(outer && !hooks);
     args.r[0] = 123;
     args.r[13] = STACK_BASE + 0x100000;
@@ -742,22 +743,20 @@ int main(int argc, char **argv) {
     args.pc = outer;
     Cpu cpu = args;
     rt_dispatch(&cpu);
-    assert(continued == 1 && shared == (mixed && !collision && !invalid && !full));
+    assert(continued == 1 && shared == (mixed && !invalid && !full));
     assert(shared ? descriptors >= 30 : descriptors == 0);
-    assert((scans > 0) == (mixed && !collision));
-    assert(gu_hud_enabled() == (!collision && !invalid && !full));
-    assert(gu_hud_menu_enabled() == gu_hud_enabled());
+    assert((scans > 0) == mixed);
+    assert(gu_styles_have_hud() == (!invalid && !full));
     Cpu saved = cpu;
     gu_styles_update(&cpu, 0.5f);
-    gu_hud_frame(&cpu, hud_draw, 1, 0, 0, 0);
+    gu_styles_draw(&cpu, style_draw, 0, 720);  // minimized: frame callbacks still run, draws do not
     for (int i = 0; i < 2; ++i) if (loaded[i]) {
         assert(LD32(loaded[i]+132) == 0x3f000000 && !LD32(loaded[i]+136));
     }
-    gu_hud_frame(&cpu, hud_draw, 0, 1280, 720, 0.016f);
+    gu_styles_draw(&cpu, style_draw, 1280, 720);
     for (int i = 0; i < 2; ++i) if (loaded[i]) assert(LD32(loaded[i]+136) == 0x44a00000);
     assert(!memcmp(&cpu, &saved, sizeof cpu));
-    assert(gu_hud_enabled() ? hud_controls >= 3 : hud_controls == 0);
-    if (collision || invalid) { assert(!hooks && !prev); return 0; }
+    if (invalid) { assert(!hooks && !prev); return 0; }
     if (shared) {
         if (argc == 3) test_slots(argv[2]);
         // An old SDK client calls the versioned Stage service directly after RM has registered.

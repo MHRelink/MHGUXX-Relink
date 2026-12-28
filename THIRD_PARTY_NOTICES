@@ -54,15 +54,12 @@ below.
 - Forge (the MHGU plugin loader): the ImGui overlay's style (runtime/overlay.cpp) follows Forge's own. MIT License.
 - mhgu-mods (github.com/a3905579045-alt/mhgu-mods, base 2a3a72b175ca188f8f9a3ef362d293c6ef518c76,
   updates through 0f76432b9c780df37a0de1ccea74eff04a1abcae): adapted GU bindings, service ABI, equipment, menus,
-  content scanners, monster, combat and save runtime, a subset of crates/mhgu-monster-dsl, mhfz-sdk,
-  mhxr-sdk, mhgu-utilities-api, plugin controllers and manuals (runtime/gu/src/ports), offline replay tests,
-  registration manifests, examples, validation, quest and texture conversion code, plus the offline
-  4G and Frontier hunter, weapon part and monster motion, HUD, sound bank, native sound event and effects tools,
-  action timelines, controller conditions and observations adapted from plugin replays and manuals
-  (sdk/runtime-mod/converters).
-  MIT License, Copyright (c) 2026 super-wzk and mhgu-mods contributors; accel-axe: Copyright (c) 2026
-  knivesphere (Bilibili). See runtime/gu/LICENSE-MIT, sdk/runtime-mod/converters/LICENSE,
-  sdk/runtime-mod/converters/plugins/accel-axe/LICENSE and below. Game assets are not covered.
+  content scanners, monster, combat and save runtime, a subset of crates/mhgu-monster-dsl, registration manifests,
+  examples, validation, quest and texture conversion code.
+  MIT License, Copyright (c) 2026 super-wzk and mhgu-mods contributors. See runtime/gu/LICENSE-MIT and below.
+  Game assets are not covered. Built-in content controller ports and the offline port converter/replay tools
+  adapted from the same upstream (PR #41/#42/#48) were removed in run205; their upstream MIT attribution remains
+  here for the general GU/monster/content adaptations.
 - Relink GU Rust dependencies (runtime/gu/Cargo.lock): MIT and Unicode-3.0 notices below.
 - cimgui (third_party/cimgui): MIT License.
 - Dear ImGui (third_party/cimgui/imgui): MIT License.

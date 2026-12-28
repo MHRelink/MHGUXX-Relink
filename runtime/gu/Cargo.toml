@@ -16,21 +16,3 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
-
-[features]
-replay = []
-accel-axe = []
-dual-blades-extreme = []
-em007_11-varusaburosu = []
-em057_01-stygian-zinogre = []
-em057_11-howling-zinogre = []
-em090-dalamadur = []
-em110-supremacy-doragyurosu = []
-em111-voljang = []
-great-sword-extreme = []
-gunlance-extreme = []
-long-sword-extreme = []
-switch-axe-extreme = []
-sword-shield-extreme = []
-tarnished = []
-extreme = ["dual-blades-extreme", "great-sword-extreme", "gunlance-extreme", "long-sword-extreme", "switch-axe-extreme", "sword-shield-extreme"]

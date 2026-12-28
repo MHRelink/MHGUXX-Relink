@@ -326,6 +326,8 @@ impl Controller {
         exchange.view.signals |= s.field.signals() | s.jump.signals();
         let next = if self.actions && (!dead || s.actions.is_some()) {
             self.dispatch_actions(ctx, s, &mut exchange)
+        } else if dead && !self.pose_joints.is_empty() {
+            self.dispatch_terminal_pose(ctx, s, &mut exchange)
         } else {
             crate::host::monster(s.owner, &mut exchange)
         };

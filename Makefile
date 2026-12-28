@@ -505,7 +505,6 @@ bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 test-rmod-sdk:
 	@cmp -s runtime/mod_api.h sdk/runtime-mod/mod_api.h || { echo "sdk/runtime-mod/mod_api.h differs from runtime/mod_api.h"; exit 1; }
 	python3 tests/test_rmod_check.py
-	python3 tests/test_mhgu_ports.py
 	python3 tests/test_rmod_pack.py
 	python3 tests/test_rmod_new.py
 	python3 tests/test_rmod_audit.py
@@ -707,12 +706,10 @@ endif
 GU_CARGO ?= cargo
 GU_SOURCES := $(shell find runtime/gu/src runtime/gu/bindings/src runtime/gu/monster-dsl/src -name '*.rs' -o -name 'manual.txt') runtime/gu/monster-dsl/Cargo.toml runtime/gu/build.rs runtime/gu/Cargo.toml runtime/gu/Cargo.lock runtime/gu/bindings/Cargo.toml runtime/gu/layout.ld
 GU_IMAGE := $(O)/gu/armv7a-none-eabi/release/relink-gu
-GU_REPLAY := $(O)/gu-replay/armv7a-none-eabi/release/relink-gu
-$(GU_REPLAY): GU_FEATURES = --features replay
 # Cargo tracks optional external tables and feature switches; make cannot see those inputs.
 .PHONY: gu-check-inputs
-$(GU_IMAGE) $(GU_REPLAY): $(GU_SOURCES) Makefile gu-check-inputs
-	CARGO_TARGET_ARMV7A_NONE_EABI_RUSTFLAGS='-Ctarget-feature=+vfp3,+d32,-neon,-soft-float' $(GU_CARGO) build $(GU_CARGO_FLAGS) --manifest-path runtime/gu/Cargo.toml --locked --target armv7a-none-eabi --target-dir $(patsubst %/armv7a-none-eabi/release/relink-gu,%,$@) $(GU_FEATURES) --release
+$(GU_IMAGE): $(GU_SOURCES) Makefile gu-check-inputs
+	CARGO_TARGET_ARMV7A_NONE_EABI_RUSTFLAGS='-Ctarget-feature=+vfp3,+d32,-neon,-soft-float' $(GU_CARGO) build $(GU_CARGO_FLAGS) --manifest-path runtime/gu/Cargo.toml --locked --target armv7a-none-eabi --target-dir $(patsubst %/armv7a-none-eabi/release/relink-gu,%,$@) --release
 
 $(O)/rt/gu_content.o: $(GU_IMAGE)
 $(O)/rt/gu_content.o: RTFLAGS += -DGU_IMAGE='"$(GU_IMAGE)"'
@@ -726,12 +723,7 @@ test-gu-content: tests/test_gu_content.c $(O)/rt/gu_content.o $(O)/rt/interp.o r
 	  $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) mixed "$$d"; \
 	  rm "$$d/save_0/mhgu-sdk-0.json" "$$d/save_0/relink-content-0.json"; rmdir "$$d/save_0" "$$d"
 	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) invalid
-	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) collision
 	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) full
-
-.PHONY: test-gu-replay
-test-gu-replay: $(GU_REPLAY) test-runtime-mod
-	python3 tests/gu_content_replay.py "$(MHGU_MODS)" $(GU_REPLAY) $(O)/runtime-mod-test/mods
 
 $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)

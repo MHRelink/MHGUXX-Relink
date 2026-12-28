@@ -314,6 +314,38 @@ end
 - `MATERIAL` 的 `slot` 为模型材质号（0 至 255）。`MATERIAL_COLOR` 设置 `color` RGBA，`MATERIAL_LIGHT` 设置 `light` 漫反射光 RGB。RGB 分量范围 0 至 8，透明度范围 0 至 1，实际显示取决于着色器。`MATERIAL_BASE_MAP`、`MATERIAL_NORMAL_MAP`、`MATERIAL_SPECULAR_MAP` 可组合，从同一模型的 `source` 材质号借用对应底色、法线、高光贴图。所有来源均按本次绘制前的绑定读取，允许两个材质互换贴图。
 - 只在对应绘制阶段应用并随即恢复。持续效果需每次回调重发。不支持的着色器输入、缺少的贴图、无效模型槽和已移除的关节会被跳过。
 
+### 关节变换与相机
+
+#### Attachment transforms and camera
+
+在控制器中声明 `"callback":true,"actions":true,"pose_joints":[9,24]`。当前实例的 V2 回调可读取一次模拟姿态快照，同一帧多次查询得到相同内容。列表顺序决定返回槽位。上例中槽位 0 对应逻辑关节 9，槽位 1 对应逻辑关节 24。最多 64 个编号，每个为 0 至 254。省略列表或留空会关闭采集。可以单独使用，无需开启 `combat`。
+
+Set `callback` and `actions` to true and declare `pose_joints` in the controller. The active V2 callback can read the same simulation snapshot repeatedly. Up to 64 logical joint IDs in 0–254 are accepted. Slots follow declaration order, so `[9,24]` puts joint 9 in slot 0 and joint 24 in slot 1. Omit the list or leave it empty to disable sampling. Combat reports are independent.
+
+| 绑定 / Binding | 读取当前快照 / Read the current snapshot |
+| --- | --- |
+| Native | `rm_native_monster_pose_v1(api, view, &pose)` via `RmNativeMonsterPoseV1` |
+| WASM | `rm_monster_pose_v1(&pose)` |
+| Lua | `rm.monster_pose_v1()` returns a table or `nil` |
+
+C 端初始化 `RmMonsterPoseV1 pose = {.size = sizeof pose, .version = 1};`。返回 0 后用 `rm_monster_pose_joint(&pose, slot)` 读取，查询失败返回 -1。单个关节缺失时，对应的 `joint_mask` 位为 0，辅助函数返回 `NULL`，其余槽位不变。Lua 从 1 开始编号，按 `joint_count` 遍历并跳过空槽。每个关节依次存放 X、Y、Z 轴和世界坐标原点四个三维向量，保留轴长。快照采样早于仅供绘制的骨骼修改。
+
+Initialize the C result as shown above. On success (0), read a zero-based slot through `rm_monster_pose_joint(&pose, slot)`. The query returns -1 if unavailable. Missing joints clear the corresponding bit in `joint_mask[slot / 32]` and the helper returns `NULL`. In Lua, iterate from 1 to `joint_count` and skip nil entries. Each transform holds four float3 columns in order, the X, Y and Z axes followed by the world origin. Axis lengths are preserved. The snapshot precedes draw-only bone edits.
+
+```lua
+local pose = rm.monster_pose_v1()
+if pose and pose.joint[1] then
+    local z, origin = pose.joint[1][3], pose.joint[1][4]
+    -- Local offset (0, 0, 8) in GU units.
+    local point = {}
+    for i = 1, 3 do point[i] = origin[i] + 8 * z[i] end
+end
+```
+
+仅在 `flags` 包含 `RM_POSE_CAMERA_V1`（Lua 为 `rm.POSE_CAMERA`）时读取 `eye`、`up`、`target`、`near_z`、`far_z`、`aspect` 和 `fov`。垂直视角以度为单位，已应用宿主的视角调整。缺少相机时仍可读取关节。终结动作中的后续回调仍会更新姿态，战斗回执和动态攻击不会重启。若要绘制场景特效，可在控制器回调中保存数值，再由 `host.frame` 一次提交本次更新的图元。不要保留回调中的视图指针。旧宿主上，Native 和 Lua 模组应在注册前探测查询入口，缺少时省略 `pose_joints`。直接导入新函数的 WASM 需要支持此接口的宿主。
+
+Read the camera fields only when `flags` contains `RM_POSE_CAMERA_V1` (Lua `rm.POSE_CAMERA`). The vertical FOV is in degrees and includes the host projection adjustment. Missing camera data leaves joints usable. Later callbacks in a terminal motion still receive fresh transforms after combat reports and live attacks have ended. For scene effects, copy values in the controller callback and submit that update's batches together from `host.frame`. Never retain the callback's view pointer. Native and Lua mods can probe for the query before registration and omit `pose_joints` on older hosts. A WASM module importing the function requires a compatible host.
+
 ## 飞行与落地
 
 仅用动作图就能飞。以下是 `controller` 示例，替换为自己的动作槽和速度。`links` 在片段结束时检查本次移动后的飞行状态与是否受阻。起飞失败重新尝试；落地尚未完成时重复下降段。
@@ -551,9 +583,20 @@ static uint32_t decide(const RmMonsterViewV2 *v, RmMonsterControlV2 *out) {
 | `QUERY_SPATIAL`、`QUERY_MIX` | 用清零的基础结构分别查询。返回非零时退回已支持的操作。 |
 | `PLAY_SPATIAL`、`UPDATE_SPATIAL` | 每个活动音源使用唯一的非零 `tag`。用短渐变更新左右声级和高低通频率，频率为零时旁路。更新返回 0 表示成功，1 表示已结束，负值表示无效。 |
 | `SET_MIX`、`PLAY_MIX`、`UPDATE_MIX` | 可为单个实例配置双声道压限、前瞻与两路混响发送。`SET_MIX` 需零 `tag`。未分配到总线时可回退至移动声源。 |
+| `SET_MIX_GUARDED` | 使用与 `SET_MIX` 相同的参数。叠加时根据剩余余量临时衰减当前总线。失败时可尝试 `SET_MIX`。 |
 | `STOP` | 按 `actor,tag` 停止。`tag` 为零时释放该实例所有声部及总线。模组退出或初始化回退时回收采样页与播放状态。 |
 
 宿主总上限为 96 页、96 个同时播放的声部、6 条实例总线。混响和压限仅处理该实例显式送入的声部。模组负责计算声源距离、方向和遮挡。
+
+#### 叠加峰值保护 / Optional mix headroom
+
+单独压限的音源与 GU 的打击声相加时仍可能超过满幅。可在激活后使用命令 11 `RM_PCM_SET_MIX_GUARDED`，结构仍为 `RmPcmMixConfigV1`。成功后照常使用 `PLAY_MIX` 和 `UPDATE_MIX`。旧宿主会拒绝新命令，可以用原参数重试 `RM_PCM_SET_MIX`。Lua 先检查 `rm.PCM_SET_MIX_GUARDED` 是否存在，WASM 与 Native 通过返回码判断。`QUERY_MIX` 只确认基础总线能力。
+
+宿主先按原顺序混合 GU 和普通音源，再按槽位顺序加入开启保护的总线。每条受保护总线按样本同时检查 5.1 前置左右和立体声下混，左右联动降低增益，约 5 毫秒内恢复。已经混入的信号保持不变。这个功能不能修复原有失真，也不限制设备端的额外增益。
+
+An isolated actor limiter can still overload the output when combined with game hits. After activation, pass `RM_PCM_SET_MIX_GUARDED` (11) in the existing `RmPcmMixConfigV1`. Continue with `PLAY_MIX` and `UPDATE_MIX` on success. On an older host, retry with `RM_PCM_SET_MIX`. Check for `rm.PCM_SET_MIX_GUARDED` in Lua. WASM and Native can use the return code. `QUERY_MIX` checks basic mixing only.
+
+GU and ordinary sources retain their existing mix order. Guarded buses follow in slot order. Each protected bus checks both the front pair and stereo fold for every sample. Its channels share the reduction and recover in about 5 ms. This leaves previously mixed signals intact. It cannot repair existing clipping or protect against additional device gain.
 
 场景图集与绘制同样适用于三端。Lua 用 `rm.scene_atlas_v1(w,h,rgba)` 注册 RGBA8 字符串，再用 `rm.scene_submit_v1(flags, vertices, depth_span)` 提交三角形，顶点依次为 `{x,y,z,w,u,v,rgba}`，前四项是齐次裁剪坐标。WASM 用 `rm_scene_atlas_v1`、`rm_scene_submit_v1`，Native 用 `rm_native_scene_atlas_v1`、`rm_native_scene_submit_v1`。图集每模组一张，返回 0 表示已复制，不保证当前帧存在可绘制场景。见 [SDK 限制](../sdk/runtime-mod/README.md)。
 

@@ -2,6 +2,7 @@
 //! One controller owns its slots, independent of the two motion channels.
 mod combat;
 mod grip_pose;
+mod pose;
 pub(super) use grip_pose::install as install_grip_pose;
 mod render;
 pub(crate) use render::body_pass;
@@ -142,6 +143,7 @@ pub(crate) struct Packet {
     commands: [Command; LIMIT],
     world: World,
     combat: combat::Report,
+    pose: pose::Snapshot,
 }
 const _: () = {
     assert!(size_of::<Snapshot>() == 56);
@@ -150,7 +152,8 @@ const _: () = {
     assert!(core::mem::offset_of!(Packet, slots) == 1188);
     assert!(core::mem::offset_of!(Packet, world) == 4648);
     assert!(core::mem::offset_of!(Packet, combat) == 6004);
-    assert!(size_of::<Packet>() == 6076);
+    assert!(core::mem::offset_of!(Packet, pose) == 6076);
+    assert!(size_of::<Packet>() == 9228);
 };
 
 #[derive(Default, Clone, Copy)]
@@ -284,6 +287,7 @@ impl Packet {
             count: 0,
             world: World::default(),
             combat: combat::Report::new(frame.instance, reports),
+            pose: pose::Snapshot::empty(),
             commands: [Command {
                 size: 0,
                 version: 0,
@@ -598,6 +602,26 @@ impl Live {
 }
 
 impl Controller {
+    // Live attacks and their callbacks are gone after the first slain tick.
+    // Keep sampling the last motion for late attachments without reviving
+    // Active, replaying combat receipts or consuming any action commands.
+    pub(super) fn dispatch_terminal_pose(
+        &self,
+        ctx: &MonsterContext<'_>,
+        s: &mut State,
+        exchange: &mut Exchange,
+    ) -> u32 {
+        let f = s.frame;
+        let packet = s
+            .terminal_pose
+            .get_or_insert_with(|| Box::new(Packet::new(f, false)));
+        packet.pose.observe(ctx, f.instance, &self.pose_joints);
+        core::mem::swap(&mut packet.exchange, exchange);
+        let next = crate::host::monster_actions(s.owner, packet);
+        core::mem::swap(&mut packet.exchange, exchange);
+        next
+    }
+
     pub(super) fn dispatch_actions(
         &self,
         ctx: &mut MonsterContext<'_>,
@@ -628,6 +652,7 @@ impl Controller {
         // Only opted-in spawns allocate the larger exchange. A failed call
         // leaves the sentinel in place and drops all pending and live work.
         packet.world.observe(ctx, f, s.status);
+        packet.pose.observe(ctx, f.instance, &self.pose_joints);
         if self.sync_effects && f.flags & (SLAIN | REACTION) == 0 {
             packet.world.allow_sync();
         }

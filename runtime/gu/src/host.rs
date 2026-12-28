@@ -16,7 +16,6 @@ pub(crate) struct Services {
     store: unsafe extern "C" fn(u32, *const u8, usize, u32) -> i32,
     monster: extern "C" fn(u32, *mut c_void, usize) -> u32,
     hud: extern "C" fn(u32, *const (), u32, u32) -> u32,
-    magnet_spike: extern "C" fn(*const c_void, usize) -> u32,
 }
 static HOST: AtomicPtr<Services> = AtomicPtr::new(core::ptr::null_mut());
 pub(crate) unsafe fn init(ptr: *const Services) {
@@ -33,13 +32,6 @@ pub(crate) fn monster(owner: u32, frame: &mut crate::species::controller::Exchan
 pub(crate) fn monster_actions(owner: u32, packet: &mut crate::species::controller::Packet) -> u32 {
     let size = packet.wire_size();
     (host().monster)(owner, core::ptr::from_mut(packet).cast(), size)
-}
-
-pub(crate) fn magnet_spike(frame: Option<&crate::ports::magnet_spike::Frame>) -> u32 {
-    match frame {
-        None => (host().magnet_spike)(core::ptr::null(), 0),
-        Some(v) => (host().magnet_spike)(core::ptr::from_ref(v).cast(), size_of_val(v)),
-    }
 }
 
 pub(crate) fn hud(op: u32, data: *const (), value: u32, width: u32) -> u32 {

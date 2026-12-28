@@ -57,7 +57,6 @@ EXPORTS = ["runtime_mods_init", "runtime_mods_frame", "runtime_mods_shutdown", "
            "rm_native_forge_content_v1", "rm_native_register_content_v1", "rm_native_register_style_module_v1"]
 
 EXPORTS.append("rm_native_hit_detail_v1")
-EXPORTS.extend(["rm_native_magnet_spike_v1", "rm_native_magnet_spike_command_v1"])
 EXPORTS.append("rm_native_monster_observation_v1")
 EXPORTS.append("rm_native_ui_font_v1")
 EXPORTS.append("rm_native_render_v1")
@@ -67,7 +66,8 @@ EXPORTS.append("rm_native_call_v1")
 EXPORTS.append("rm_native_touch_button_v2")
 EXPORTS.append("rm_native_touch_stream_v1")
 EXPORTS.extend(["rm_native_monster_action_v1", "rm_native_monster_action_state_v1",
-                "rm_native_monster_trace_v1", "rm_native_monster_world_v1", "rm_native_monster_combat_v1"])
+                "rm_native_monster_trace_v1", "rm_native_monster_world_v1", "rm_native_monster_combat_v1",
+                "rm_native_monster_pose_v1"])
 EXPORTS += ["rm_native_guest_arena_stats", "rm_native_query_interface",
             "rm_native_shared_key_v1", "rm_native_catalog_v1", "rm_native_register_monsters_v1", "rm_native_register_monsters_v2", "rm_native_pcm_v1"]
 

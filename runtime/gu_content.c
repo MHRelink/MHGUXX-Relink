@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include "rt.h"
 #include "forge.h"
+#include "config.h"
 #include "interp.h"
 #include "runtime_mod_internal.h"
 
@@ -218,17 +219,6 @@ static int gu_trace(void *opaque, uint32_t area, const RmMonsterTraceV1 *q, RmMo
     return rc;
 }
 
-static void gu_magnet_spike(Cpu *c) {
-    uint32_t ptr = c->r[0], len = c->r[1];
-    RmMagnetSpikeV1 v;
-    _Static_assert(sizeof v == 200, "magnet spike ABI");
-    c->r[0] = 0;
-    if (!ptr && !len) c->r[0] = rm_magnet_spike_frame(NULL);
-    if (!ptr || len != sizeof v || !kernel_mapped(ptr, len)) return;
-    memcpy(&v, G2H(ptr), sizeof v);
-    if (v.size == sizeof v && v.version == 1) c->r[0] = rm_magnet_spike_frame(&v);
-}
-
 _Static_assert(sizeof(RmMonsterFrameV1) == 104, "monster frame ABI");
 static void gu_monster(Cpu *c) {
     uint32_t owner = c->r[0], src = c->r[1];
@@ -247,10 +237,12 @@ static void gu_monster(Cpu *c) {
                    offsetof(RmMonsterActions, world) == 3460 && sizeof(RmMonsterWorldV1) == 1356 &&
                    offsetof(RmMonsterActions, combat) == 4816 && sizeof(RmMonsterCombatV1) == 72 &&
                    offsetof(RmMonsterCombatV1, accepted) == 16 && offsetof(RmMonsterCombatV1, bearing) == 68 &&
-                   sizeof(RmMonsterActions) == 4888, "monster actions ABI");
+                   offsetof(RmMonsterActions, pose) == 4888 && sizeof(RmMonsterPoseV1) == 3152 &&
+                   offsetof(RmMonsterPoseV1, joint) == 80 && sizeof(RmMonsterActions) == 8040, "monster actions ABI");
     const uint32_t header = prefix + sizeof(RmMonsterObservationV1) + 4;
-    bool combat = c->r[2] == header + sizeof(RmMonsterActions);
-    bool world = combat || c->r[2] == header + offsetof(RmMonsterActions, combat);
+    bool pose = c->r[2] == header + sizeof(RmMonsterActions);
+    bool combat = c->r[2] == header + offsetof(RmMonsterActions, pose);
+    bool world = pose || combat || c->r[2] == header + offsetof(RmMonsterActions, combat);
     bool actions = world || c->r[2] == header + offsetof(RmMonsterActions, world);
     if (!owner || (!extended && !actions && c->r[2] != prefix) || !kernel_mapped(src, c->r[2])) return;
     memcpy(&view, G2H(src), sizeof view);
@@ -262,10 +254,27 @@ static void gu_monster(Cpu *c) {
         if (observed) memcpy(&obs, G2H(src + prefix), sizeof obs);
         RmMonsterActions batch;
         batch.combat = (RmMonsterCombatV1){0};
-        if (combat) {
+        batch.pose.size = 0;
+        if (pose) {
+            memcpy(&batch.pose, G2H(src + header + offsetof(RmMonsterActions, pose)), sizeof batch.pose);
+            if (batch.pose.size != sizeof batch.pose || batch.pose.version != 1 ||
+                batch.pose.instance != view.base.instance || !batch.pose.joint_count ||
+                batch.pose.joint_count > RM_POSE_JOINTS_V1) return;
+            if (batch.pose.flags & RM_POSE_CAMERA_V1) {
+                // The guest stores unscaled degrees. Use the same live FOV
+                // and aspect adjustment as the perspective matrix callers.
+                const float radians = 0.01745329252f;
+                float fov = camera_fovy(batch.pose.fov * radians, batch.pose.aspect) / radians;
+                if (fov > 1.f && fov < 179.f) batch.pose.fov = fov;
+                else batch.pose.flags &= ~RM_POSE_CAMERA_V1;
+            }
+        }
+        if (combat || pose) {
             memcpy(&batch.combat, G2H(src + header + offsetof(RmMonsterActions, combat)), sizeof batch.combat);
-            if (batch.combat.size != sizeof batch.combat || batch.combat.version != 1 ||
-                batch.combat.instance != view.base.instance) return;
+            // A pose may be requested without combat reporting.
+            if ((combat || batch.combat.size) &&
+                (batch.combat.size != sizeof batch.combat || batch.combat.version != 1 ||
+                 batch.combat.instance != view.base.instance)) return;
         }
         memcpy(batch.slots, G2H(src + header), sizeof batch.slots);
         batch.world.size = 0;
@@ -288,12 +297,9 @@ static void gu_monster(Cpu *c) {
     memcpy(G2H(src + sizeof view), &out, sizeof out);
 }
 
-static uint32_t hud_entry, staged_hud;
-static _Thread_local GuHudDraw hud_draw;
-static _Thread_local int hud_menu;
+static _Thread_local GuStyleDraw hud_draw;
 static bool have_draw;
-int gu_hud_enabled(void) { return hud_entry || have_draw; }
-int gu_hud_menu_enabled(void) { return hud_entry != 0; }
+int gu_styles_have_hud(void) { return have_draw; }
 
 // Updates do not depend on visible UI, the menu or the renderer.
 void gu_styles_update(void *cpu, float dt) {
@@ -306,50 +312,28 @@ void gu_styles_update(void *cpu, float dt) {
     }
 }
 
-void gu_hud_frame(void *cpu, GuHudDraw draw, int menu, float w, float h, float dt) {
-    if (!cpu || !draw || !gu_hud_enabled() || hud_draw) return;
+void gu_styles_draw(void *cpu, GuStyleDraw draw, float w, float h) {
+    if (!cpu || !draw || !have_draw || hud_draw || !(w > 0 && w <= 16384 && h > 0 && h <= 16384)) return;
     Cpu *c = cpu, saved = *c;
     hud_draw = draw;
-    hud_menu = menu;
-    if (hud_entry) {
-        c->r[0] = menu;
-        memcpy(&c->r[1], &w, 4);
-        memcpy(&c->r[2], &h, 4);
-        memcpy(&c->r[3], &dt, 4);
-        guest_call(c, hud_entry);
+    for (unsigned i = 0; i < nchannels; ++i) if (channels[i].draw) {
+        memcpy(&c->r[0], &w, 4);
+        memcpy(&c->r[1], &h, 4);
+        guest_call(c, channels[i].draw);
         *c = saved;
-    }
-    if (!menu && w > 0 && w <= 16384 && h > 0 && h <= 16384) {
-        for (unsigned i = 0; i < nchannels; ++i) if (channels[i].draw) {
-            memcpy(&c->r[0], &w, 4);
-            memcpy(&c->r[1], &h, 4);
-            guest_call(c, channels[i].draw);
-            *c = saved;
-        }
     }
     hud_draw = NULL;
 }
 
-static void gu_hud(Cpu *c) {
+static void gu_style_hud(Cpu *c) {
     uint32_t op = c->r[0] >> 8, n = c->r[0] & 255, p = c->r[1];
     c->r[0] = 0;
-    if (!op && !n && pending && !hud_entry && !staged_hud && in_text(p)) {
-        staged_hud = p;
-        c->r[0] = 1;
-        return;
-    }
-    if (!hud_draw || !p || !op || op > 7 || (op <= 2) != !!hud_menu) return;
-    if (hud_menu) {
-        for (n = 0; n < 128; ++n) {
-            if (p + n < p || !kernel_mapped(p + n, 1)) return;
-            if (!LD8(p + n)) break;
-        }
-        if (!n || n == 128) return;
-    } else if (op == 7) {  // one float2, then exactly n UTF-8 bytes
+    if (!hud_draw || !p) return;
+    if (op == 7) {  // one float2, then exactly n UTF-8 bytes
         if (!n || n > 120 || p > UINT32_MAX - 8 - n || !kernel_mapped(p, 8 + n)) return;
     } else if (op == 6) {
-        if (n != 2 || !kernel_mapped(p, 16)) return;
-    } else if (n < (op == 5 ? 3u : 2u) || n > 22 || !kernel_mapped(p, n * 8)) return;
+        if (n != 2 || p > UINT32_MAX - 16 || !kernel_mapped(p, 16)) return;
+    } else return;
     float width;
     memcpy(&width, &c->r[3], 4);
     c->r[0] = hud_draw(op, G2H(p), n, c->r[2], width);
@@ -375,7 +359,6 @@ static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
         return 1;
     }
     int before = count;
-    staged_hud = 0;
     refused = false;
     staging = module != NULL;
     uint32_t rc = submit(c, json, size, module ? loading.desc | 1u : 0);
@@ -411,7 +394,6 @@ static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
         channels[nchannels++].draw = loading.draw;
         have_draw |= loading.draw != 0;
     }
-    if (staged_hud) hud_entry = staged_hud;
     committed = true;
     count = 0;
     return 0;
@@ -455,10 +437,9 @@ void gu_content_init(void) {
     uint32_t services[] = {loader_find_symbol("memalign"), loader_find_symbol("free"),
         hle_register("gu:attach", gu_attach), hle_register("gu:log", gu_log),
         hle_register("gu:load", gu_load), hle_register("gu:store", gu_store),
-        hle_register("gu:monster", gu_monster), hle_register("gu:hud", gu_hud),
-        hle_register("gu:magnet_spike", gu_magnet_spike)};
+        hle_register("gu:monster", gu_monster), hle_register("gu:style_hud", gu_style_hud)};
     scratch = hle_try_alloc(RM_CONTENT_BATCH_MAX + sizeof services);
-    if (!services[0] || !services[1] || !services[8] || !scratch ||
+    if (!services[0] || !services[1] || !scratch ||
         !fnhook_set_outer(APP_RUN, hle_register("gu:run", app_run))) {
         LOG("[gu] startup unavailable: check GU 1.4.0 and runtime limits\n");
         runtime_mods_content_drain(NULL, NULL);

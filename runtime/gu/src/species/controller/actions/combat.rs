@@ -60,10 +60,12 @@ impl Report {
 
 impl Packet {
     pub(crate) fn wire_size(&self) -> usize {
-        if self.combat.size == 0 {
-            core::mem::offset_of!(Self, combat)
-        } else {
+        if self.pose.size != 0 {
             size_of::<Self>()
+        } else if self.combat.size != 0 {
+            core::mem::offset_of!(Self, pose)
+        } else {
+            core::mem::offset_of!(Self, combat)
         }
     }
 }

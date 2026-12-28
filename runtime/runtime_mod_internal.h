@@ -116,10 +116,6 @@ int rm_host_ui_font_load_file(RmMod *mod, const char *asset_path, float size_px)
 int rm_host_ui_font_load_mem(RmMod *mod, const void *data, uint32_t len, float size_px);
 int rm_host_ui_font_load_builtin(RmMod *mod, const char *name, float size_px);
 int rm_host_ui_font_use(RmMod *mod, int handle);
-// A null frame probes for subscribers; otherwise returns at most one command bit.
-uint32_t rm_magnet_spike_frame(const RmMagnetSpikeV1 *frame);
-int rm_host_magnet_spike(const RmMod *mod, RmMagnetSpikeV1 *out);
-int rm_host_magnet_command(const RmMod *mod, uint32_t command);
 uint32_t rm_monster_batch_owner(void);
 typedef struct {
     RmMonsterActionStateV1 slots[RM_ACTION_SLOTS];
@@ -127,6 +123,7 @@ typedef struct {
     RmMonsterActionV1 commands[RM_ACTION_LIMIT];
     RmMonsterWorldV1 world;
     RmMonsterCombatV1 combat;
+    RmMonsterPoseV1 pose;
 } RmMonsterActions;
 // Host-only bridge. No function pointer is carried in the mod's packet.
 typedef struct {
@@ -137,6 +134,7 @@ const RmMonsterWorldV1 *rm_script_monster_world(const RmMod *mod);
 uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonsterControlV2 *out,
                             const RmMonsterObservationV1 *obs, RmMonsterActions *actions,
                             const RmMonsterTerrain *terrain);
+int rm_script_monster_pose(const RmMod *mod, RmMonsterPoseV1 *out);
 int rm_script_monster_combat(const RmMod *mod, RmMonsterCombatV1 *out);
 int rm_script_monster_trace(const RmMod *mod, const RmMonsterTraceV1 *q, RmMonsterTraceResultV1 *out);
 int rm_script_monster_action(const RmMod *mod, const RmMonsterActionV1 *cmd);

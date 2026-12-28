@@ -1,0 +1,24 @@
+run205：清理 PR #41/#48 遗留（内置内容 ports / 单武器 magnet-spike API）（2026-12-28）
+
+== 结论 ==
+按「通用模组 API」原则把 #41/#48 的问题清干净：删除内置具体内容 port 与 #48 单武器专用接口/事件/导出；保留通用内容注册、自定义招式/狩技、怪物控制器/world/hit_detail/flight 等通用 API。PR #51 保持关闭；审计/清理记录见 docs/PR-AUDIT-GENERAL-API.md。
+
+== 删除/改动 ==
+- `runtime/gu/src/ports/` 整个目录（254 文件）：tonfa、magnet-spike、accel-axe、tarnished、6 个极之型、6 个怪物包、frontier/mh4u maps、frontier-equipment、mhgu-utilities/伤害数字、tables/maps/frontier/mhxr_sdk/damage_numbers 等。
+- `runtime/gu/Cargo.toml` 删除 14 个 port features（accel-axe/tarnished/6 极之型/6 怪物包/extreme）；`runtime/gu/src/main.rs` 去 `mod ports`/`OPTIONAL_SERVICES`/`PortCheck`/`replay`；`host.rs` 去 hud/magnet_spike 服务；`registry.rs` 去 `ports` 字段与 port 校验/安装。
+- `runtime/gu_content.c`/`runtime/overlay.cpp`/`runtime/runtime_mod.h`：删除伤害数字/`gu_hud`/`gu_damage_draw`/`GuHudDraw` 通道、`gu:magnet_spike` HLE；服务数组 9→7；`runtime/gu_content.c` 去掉 HUD/磁斩锤分支。
+- `ports` content 字段移除（根字段 16→15；`runtime/gu/src/registry.rs` `deny_unknown_fields` 会拒绝旧 `ports`）。
+- #48 磁斩锤专用公开接口移除：`game.magnet_spike` 事件（含 WASM 事件号 15）、Lua `rm.magnet_spike_v1`/`rm.magnet_spike_command_v1`、WASM `rm_magnet_spike_v1`/`rm_magnet_spike_command_v1`、native `rm_native_magnet_spike_v1`/`rm_native_magnet_spike_command_v1`（导出 57→**55**）、`RmMagnetSpikeV1`/`RM_MS_*`/`RmNativeMagnetSpike*`、`rm_gameplay_magnet_event`、`runtime_mod.c` magnet scope/event/rollback 与 `rm_magnet_spike_frame`。
+- `sdk/runtime-mod/converters/` 整个目录（import_ports.py、ports.json、plugins/、frontier_* 离线 port 管线；#42 离线导出也在此目录，随管线一并移除）；`tests/test_mhgu_ports.py`、`tests/gu_ports.py`、`tests/gu_content_replay.py`；Makefile `test_mhgu_ports.py`、`GU_REPLAY`/`test-gu-replay`、`GU_FEATURES`；`tests/test_gu_content.c` 的 HUD/磁斩锤/port collision 用例；`tests/test_runtime_mod.c` 的 `test_magnet_event` 与 ports JSON 断言；三端 fixture 的磁斩锤段落；`tests/test_native_abi.c` 的 `RmMagnetSpikeV1` 断言；`tests/test_rmod_check.py` 磁斩锤测试；`tests/forge_rows.lua` 的 `ports` 行；`tools/check_host_symbols.py` 去 2 个 magnet 导出。
+- 文档：`RUNTIME-MODS-API.md`（去 ports 字段/磁斩锤章节/表行/事件、根字段 15、导出 55）、`RUNTIME-MODS-GUIDE/ARCHITECTURE/NATIVE-ABI-POLICY`、`README*.md`、`sdk/runtime-mod/README.md`、`runtime/gu/README.md`、`P2-HELP-WANTED.md`、`RUNTIME-MODS-STATUS.md`、`FORGE-COEXISTENCE.md`、`THIRD_PARTY_NOTICES`（保留通用 mhgu-mods MIT 归因）。
+- 保留：通用内容注册（items/armor/weapons/styles/controllers/quests/maps/monsters/rewards/icons/resources）、`moves`/`hunter_arts`、工房质变/战灰、#32/#34/#36/#38/#40/#43/#44 怪物控制器/观察/命中/地形/飞行/探针/目标、#48 的 `rm_native_monster_world_v1`/`rm_native_hit_detail_v1`、#49 的 `rm_native_monster_combat_v1`/动作 27–30、#45/#46/#47 通用着色器/场景/HUD、#50/#52/#53。
+
+== 验证 ==
+- `make -j12` OK（Rust GU 重编 ~1m07s，host 链接）。
+- `make ci`：`test-runtime-mod` **1545 checks** 双后端（LuaJIT + Lua54；−14）、`test_rmod_check.py` **22**、`test_mhgu_ports` 移除、`docs-links` 92/0、`audio-pack` 57、hit-settle 7、native-abi v17、layering、settings-locale 6、mod-shaders、touch-buttons 全通过。
+- `make test-gu-content` 通过：**371/371/383/0** hooks（原 379/379/384/0；伤害数字/磁斩锤/port 钩子移除），invalid/full 路径保留，port collision 用例随 port 删除。
+- `make leak-runtime-mod`：正常 **1545/0**；`RM_TEST_SKIP_WASM=1` **1297/0**（valgrind 0 errors/0 leaks）。
+- `make test-settings` / `make test-settings-panel` / `make test-cheats` 通过。
+- 实机（Linux，town，现有存档 `.work/forge-limit/save`，mods 目录为空，本地探针不提交）：`Runtime Mods: 0 loaded, 0 failed`，城镇正常（`run205-cleanup.png`；`run205-cleanup.log.txt`）；另用空存档启动到新建猎人命名画面正常（未保留截图）。
+- 导出：`tools/check_host_symbols.py` **55**（57−2）；`rmod_check` 0/0；`test_mhgu_ports.py` 等已删除。
+- 未验证：清理后通用内容注册/怪物控制器/自定义招式等实机逐项回归（本次只做启动/城镇冒烟；现有 `make test-gu-content`/`test-runtime-mod` 覆盖无头逻辑）；Android/Windows 构建待 CI；旧 `ports` 内容批次会被新宿主拒绝（有意；0.29 历史版本仍含 port，见 `RELEASE-P2-PREVIEW.md`）。

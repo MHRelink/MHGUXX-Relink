@@ -99,7 +99,7 @@ pub unsafe fn legacy_services(commit: bool, optional: &[&CStr]) -> bool {
             u32,
         ) -> *mut u32 = core::mem::transmute(entry(0x7aedcc));
         if !commit {
-            // Runtime ports may publish services while the startup queue drains.
+            // Built-in adapters may publish optional services while the startup queue drains.
             for name in table
                 .keys()
                 .map(|(name, _)| *name)

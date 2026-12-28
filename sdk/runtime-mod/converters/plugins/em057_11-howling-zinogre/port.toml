@@ -1,7 +1,0 @@
-source = "em146_b"
-target = 57
-target_variant = 11
-
-[combat]
-rank = 7
-base_hp = 7200

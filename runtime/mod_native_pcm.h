@@ -10,7 +10,8 @@ struct RmHostApi;
 enum {
     RM_PCM_STORE = 1, RM_PCM_PLAY, RM_PCM_STOP,
     RM_PCM_QUERY_SPATIAL, RM_PCM_PLAY_SPATIAL, RM_PCM_UPDATE_SPATIAL,
-    RM_PCM_QUERY_MIX, RM_PCM_SET_MIX, RM_PCM_PLAY_MIX, RM_PCM_UPDATE_MIX
+    RM_PCM_QUERY_MIX, RM_PCM_SET_MIX, RM_PCM_PLAY_MIX, RM_PCM_UPDATE_MIX,
+    RM_PCM_SET_MIX_GUARDED
 };
 typedef struct RmPcmV1 {
     uint32_t size, op, actor, tag;
@@ -34,7 +35,11 @@ typedef struct RmPcmSpatialV1 {
 // or owner retirement. If unavailable, fall back to the spatial operations.
 // PLAY_MIX and UPDATE_MIX use the same nonzero actor/tag rules as SPATIAL.
 // All nested commands set base.size to the size of the complete structure.
+// Optional SET_MIX_GUARDED takes the same RmPcmMixConfigV1. It attenuates
+// only this bus when summing into the front pair or stereo fold would clip.
+// Try SET_MIX on failure. No new export or larger structure is required.
 #define RM_PCM_MIX_V1 1
+#define RM_PCM_MIX_GUARDED_V1 1
 typedef struct RmPcmRoomV1 {
     float decay_s, hf_ratio, predelay_s, wet;
     float delay_ms[12];

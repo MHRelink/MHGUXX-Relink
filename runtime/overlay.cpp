@@ -1957,17 +1957,7 @@ static int rm_ui_select_draw(const char *l, const char *opts, int idx) {
     return idx;
 }
 
-static uint32_t gu_content_draw(unsigned op, const void *data, unsigned count, uint32_t value, float width) {
-    if (op == 1) {
-        bool on = value != 0;
-        ImGui::Checkbox(static_cast<const char *>(data), &on);
-        return on;
-    }
-    if (op == 2) {
-        int size = (int)value;
-        ImGui::SliderInt(static_cast<const char *>(data), &size, 75, 150, "%d", ImGuiSliderFlags_AlwaysClamp);
-        return size;
-    }
+static uint32_t gu_style_draw(unsigned op, const void *data, unsigned count, uint32_t value, float width) {
     if (op == 7) {
         ImVec2 origin;
         memcpy(&origin, data, sizeof origin);
@@ -1976,19 +1966,12 @@ static uint32_t gu_content_draw(unsigned op, const void *data, unsigned count, u
         ImGui::GetForegroundDrawList()->AddText(nullptr, width, origin, value, s, s + count);
         return 1;
     }
-    ImVec2 points[22];
-    if (count > 22) return 0;
-    memcpy(points, data, count * sizeof *points);
-    for (unsigned i = 0; i < count; ++i)
-        if (!std::isfinite(points[i].x) || !std::isfinite(points[i].y)) return 0;
-    if (op == 6) {
-        if (count != 2 || !(width >= 0 && width < 128)) return 0;
-        ImGui::GetForegroundDrawList()->AddRectFilled(points[0], points[1], value, width);
-        return 1;
-    }
-    auto *list = ImGui::GetBackgroundDrawList();
-    if (op == 5) list->AddConcavePolyFilled(points, count, value);
-    else if (width > 0 && width < 128) list->AddPolyline(points, count, value, width, op == 4 ? ImDrawFlags_Closed : ImDrawFlags_None);
+    if (op != 6 || count != 2 || !(width >= 0 && width < 128)) return 0;
+    ImVec2 points[2];
+    memcpy(points, data, sizeof points);
+    for (const auto &p : points)
+        if (!std::isfinite(p.x) || !std::isfinite(p.y)) return 0;
+    ImGui::GetForegroundDrawList()->AddRectFilled(points[0], points[1], value, width);
     return 1;
 }
 
@@ -2017,7 +2000,8 @@ void overlay_frame(void *cpu) {
         e.kind = Ev::CLEAR;
         queue(e);
     }
-    bool open = g_open, free_render = forge_plugins_have(FORGE_IMGUI_FREE_RENDER) || gu_hud_enabled();
+    const bool style_hud = gu_styles_have_hud();
+    bool open = g_open, free_render = forge_plugins_have(FORGE_IMGUI_FREE_RENDER) || style_hud;
     uint64_t now = SDL_GetTicksNS();
     bool notice = notice_due(now) && !g_notice_hold;
     char line[256];
@@ -2126,10 +2110,6 @@ void overlay_frame(void *cpu) {
                 for (int i = 0; i < n; i++) ImGui::BulletText("%s", names[i]);
             }
             if (ImGui::CollapsingHeader("Plugin UI")) {
-                if (gu_hud_menu_enabled() && ImGui::TreeNode("MHGU Utilities")) {
-                    gu_hud_frame(cpu, gu_content_draw, 1, 0, 0, 0);
-                    ImGui::TreePop();
-                }
                 forge_imgui_run(cpu, FORGE_IMGUI_RENDER);
             }
         }
@@ -2138,10 +2118,7 @@ void overlay_frame(void *cpu) {
         if (!keep) set_open(false);
     }
     forge_imgui_run(cpu, FORGE_IMGUI_FREE_RENDER);
-    if (gu_hud_enabled()) {
-        const auto &hud_io = ImGui::GetIO();
-        gu_hud_frame(cpu, gu_content_draw, 0, hud_io.DisplaySize.x, hud_io.DisplaySize.y, hud_io.DeltaTime);
-    }
+    if (style_hud) gu_styles_draw(cpu, gu_style_draw, io.DisplaySize.x, io.DisplaySize.y);
 #ifdef MHGU_OHOS
 #endif
     // Hide the on-screen controls while a hardware controller is being used (ohos_gamepad.c's 8 s idle window):

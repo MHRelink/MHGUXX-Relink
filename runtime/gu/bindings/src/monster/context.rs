@@ -1716,7 +1716,7 @@ impl<'a> MonsterContext<'a> {
             .set(Field::at(23950), amount.min(threshold as u16) as i16);
     }
 
-    /// Optional fixed-rank profile for ports. GU uses separate half-step
+    /// Optional fixed-rank profile. GU uses separate half-step
     /// counters at boarding and dismount (0x2a3614 / 0x2a3710). Applying
     /// the profile after rank scaling avoids truncating odd DTT steps twice.
     /// Never enable riding or write to the native buildup/owner counters.

@@ -457,10 +457,6 @@ int rm_native_content_meta_set_v1(const struct RmHostApi *api, const char *kind,
 - `rm_native_catalog_v1(api,&row)` 使用 [RmCatalogV1](../runtime/mod_native_content.h) 值结构（8296 字节），和 WASM `rm_catalog_v1`、Lua `rm.content_*` / `rm.instance_*` 共用内容占号、区间分配、元数据与实例。旧 `rm_native_content_*`、`rm_native_instance_v1` 保留不变。
 - `rm_native_shared_key_v1(api,-1,NULL,0)` 刷新共享键列表并返回数量，再用从 0 开始的下标和 65 字节缓冲区读取键名。函数指针类型 `RmNativeSharedKeyV1` 在 [mod_native.h](../runtime/mod_native.h)。两项独立导出只接受当前执行模组的 API。
 
-## 磁斩锤独立导出
-
-用 [rm_native_lookup](../runtime/mod_native_lookup.h) 解析 `rm_native_magnet_spike_v1` 和 `rm_native_magnet_spike_command_v1`。两项可选，不改变 v13/v17 函数表。`api->event_add` 订阅 [game.magnet_spike](RUNTIME-MODS-API.md#磁斩锤战斗接口)；须在回调中使用原始 API 指针。`RmMagnetSpikeV1` 为 200 字节，调用前填 `size` 和 `version=1`，输出按值复制。命令传 `RM_MS_*` 编号。成功返回 0，拒绝返回 −1。旧宿主没有导出时跳过订阅。
-
 ## 大型怪物与 PCM 独立导出
 
 - `rm_native_monster_action_v1` 与 `rm_native_monster_action_state_v1` 只在启用 [controller.actions](RUNTIME-MODS-MONSTERS.md) 的本模组 V2 回调中有效。传入原始 API 和当前视图，按 [mod_native_monster.h](../runtime/mod_native_monster.h) 初始化 `size` 和 `version`。两项导出都存在时再注册该字段，旧宿主可省略。两个接口均按值复制，保留原 V2 交换区和 v13/v17 表布局。
@@ -584,17 +580,23 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
 - `rm_native_touch_stream_v1`：`RM_NATIVE_EXPORT const RmNativeTouchStreamV1 *rm_native_touch_stream_v1(void);`（`runtime/mod_native_touch_stream.h`；24B：`size,abi` + `points/events`；`abi=1`）。
   - `RmTouchPointV1` 32B（`id,source,x,y,start_x,start_y,dx,dy`）；`RmTouchEventV1` 36B（`id,source,phase,x,y,start_x,start_y,dx,dy`；phase 0 down/1 move/2 up/3 cancel）；`source` 0=触屏手指、1=桌面左键鼠标；坐标窗口比例，`dx/dy` 高度单位。
   - `points(api,out,max)` 返回当前指针数（≤10）；`events(api,out,max)` 从 64 条环形队列取最多 max 条并移除（未取走保留）；`max` 越界返回 -1；仅非菜单/输入/聊天/布局编辑时投递，状态切换/FocusLost 清空；Android/OHOS 真实手指 + 桌面左键；与 `rm.input_touch`（旧鼠标模拟触控）独立。
-- 验证：`tests/test_touch_buttons.c` + `test-touch-buttons`（轨迹/沿/多指/隐身/仅展示/鼠标/原始流/64 环/reset）；无头 1559 checks（`test-runtime-mod` + native/WASM fixture + `test_native_abi` 断言 40/56/40/24/32/36B；run201 时为 1474）；真实游戏 run201 轮盘探针（`visible=0,hit=1` 隐身区，鼠标按下→拖到右/上→松开：`dx=0.12 sector=right`、`dy=-0.13 sector=up`、`CLOSE sector=up`；`raw_points=1 raw_events=1`）；`make ci` 1559、leak 1559/0 正常 / 1299/0 skip-WASM、gu、settings-panel；当前导出 **57**。
+- 验证：`tests/test_touch_buttons.c` + `test-touch-buttons`（轨迹/沿/多指/隐身/仅展示/鼠标/原始流/64 环/reset）；无头 1559 checks（`test-runtime-mod` + native/WASM fixture + `test_native_abi` 断言 40/56/40/24/32/36B；run201 时为 1474）；真实游戏 run201 轮盘探针（`visible=0,hit=1` 隐身区，鼠标按下→拖到右/上→松开：`dx=0.12 sector=right`、`dy=-0.13 sector=up`、`CLOSE sector=up`；`raw_points=1 raw_events=1`）；`make ci` 1559、leak 1559/0 正常 / 1299/0 skip-WASM、gu、settings-panel；该轮导出 **57**。
   未验证：Android/OHOS 真机多指/触屏、WASM/native 实机、与内置触控/菜单手势重叠；`buttons` 不含键盘/鼠标/自定义动作名；按钮坐标按窗口比例，不随 4:3 黑边对齐。
 
 ## #47/#48/#49 合入后的新增导出与怪物控制器扩展（run203，2026-12-28）
 
-- 导出 52→**57** 项：#47/#48 增加 `rm_native_hit_detail_v1`、`rm_native_magnet_spike_v1`、`rm_native_magnet_spike_command_v1`、`rm_native_monster_world_v1`；PR #49 增加 `rm_native_monster_combat_v1`（直接导出函数，非 getter）：
+- 导出 52→**57** 项：#47/#48 增加 `rm_native_hit_detail_v1`、`rm_native_magnet_spike_v1`、`rm_native_magnet_spike_command_v1`、`rm_native_monster_world_v1`；PR #49 增加 `rm_native_monster_combat_v1`（直接导出函数，非 getter）。**run205 已移除 #48 的两个 magnet-spike 专用导出（55 项），PR #54 增加 `rm_native_monster_pose_v1`，现为 56 项**：
   `int rm_native_monster_combat_v1(const RmHostApi *api, const RmMonsterViewV2 *view, RmMonsterCombatV1 *out)`（`api,view` 对应当前回调；`out->size=sizeof, version=1`；返回 0 成功/-1 不可用）。
 - `RmMonsterCombatV1` 72B：`size,version,instance,flags,accepted[8],hits,last_part,reaction,part,secondary,bearing`（`flags`: `RM_COMBAT_REACTION=1`, `RM_COMBAT_GUARDED=2`；`accepted[0]` 对应部位 0；`last_part=255` 空）。
-- `RmMonsterWorldV1` 1356B（`rm_native_monster_world_v1`）；`RmHitDetailV1` 40B（`rm_native_hit_detail_v1`）；`RmMagnetSpikeV1` 200B + 命令导出；均不改 `RmHostApi` v17、`RmMonsterViewV2` 436B / `RmMonsterControlV2` 64B / `RmMonsterActionV1` 80B / `RmMonsterActionStateV1` 56B。
+- `RmMonsterWorldV1` 1356B（`rm_native_monster_world_v1`）；`RmHitDetailV1` 40B（`rm_native_hit_detail_v1`）；~~`RmMagnetSpikeV1` 200B + 命令导出~~（run205 已移除）；均不改 `RmHostApi` v17、`RmMonsterViewV2` 436B / `RmMonsterControlV2` 64B / `RmMonsterActionV1` 80B / `RmMonsterActionStateV1` 56B。
 - PR #49 新动作（opt-in，数值 **27–30**，与 #48 的 10–26 不冲突）：`RM_ACTION_POSE_PAIR`、`RM_ACTION_AIR_STEP`、`RM_ACTION_REACTION_GUARD`、`RM_ACTION_GRIP_JOINT`；`data.pose/air/grip` 并入既有 80B union（偏移：pose.weight=20、air.probe=20、grip.offset=32、grip.weight=44）。
 - 宿主↔Rust GU 的 `RmMonsterActions`/`Packet` 内部布局（非公开 mod ABI）：合并后 `world` 偏移 3460（C）/4648（Packet，含 1188B exchange 前缀）、`combat` 偏移 4816/6004，总大小 4888/6076；`gu_monster` 接受 actions-only（3460+header=4648）、actions+world（4816+header=6004，兼容 #48 与无 combat 包）和完整 world+combat（4888+header=6076）三种 wire size；#49 旧 3532 包未发布不保留。
 - PR #49 字段/行为：`combat:true` + `combat` 回执/`REACTION_GUARD`（`accepted`/`hits` 合计复用世界事件受理伤害入口，16 条事件队列溢出不影响合计）；`pose_pair`、`air_step`、`grip_pose`/`GRIP_JOINT`；`moves[].impact/impact_from/pose_track`、`hits[].strike/carry`、`on_slain` 单三元组或 1..16 组；`air_slain` 保持 #48 数字 move ID，新增 `jump_slain: {move,impact,gravity,speed}` 给 `AIR_STEP` 控制器跳跃；`AIR_STEP`/`FLIGHT`/`FOLLOW` 每帧互斥（声明飞行轨道优先）；`elemental_damage` 按属性耐性缩放声明的属性份额；`grip_slam.gravity` -4..0。
-- 验证：`make ci` **1559 checks** 双后端（LuaJIT+Lua54；较 0.29 的 1474 +85）+ `test-touch-buttons` + `test-mod-shaders` + audio 57 + docs 91/0 + hit-settle 7 + rmod_check 23 + test_mhgu_ports 25（1 skipped）+ settings-locale 6 + native-abi/layering；`make leak-runtime-mod` **1559/0** 正常 / **1299/0** skip-WASM（valgrind 0/0）；`make test-gu-content` 通过（`379/379/384/0` hooks/originals，较 0.29 的 376/376/381/0 +3 hooks）；`make test-settings-panel` 通过；导出 **57**。证据 `docs/evidence/p2/run203-pr49-merge.txt`。
+- 验证（run203 当时）：`make ci` **1559 checks** 双后端（LuaJIT+Lua54；较 0.29 的 1474 +85）；**run205 清理 #41/#48 后基线为 1545、导出 55；run206 合入 #54/#55 后为 1546、导出 56**（历史数字保留）+ `test-touch-buttons` + `test-mod-shaders` + audio 57 + docs 91/0 + hit-settle 7 + rmod_check 23 + test_mhgu_ports 25（1 skipped，run205 已连同 converters 删除）+ settings-locale 6 + native-abi/layering；`make leak-runtime-mod` **1559/0** 正常 / **1299/0** skip-WASM（valgrind 0/0）；`make test-gu-content` 通过（`379/379/384/0` hooks/originals，较 0.29 的 376/376/381/0 +3 hooks）；`make test-settings-panel` 通过；导出 **57**。证据 `docs/evidence/p2/run203-pr49-merge.txt`。
 - 未验证：合并后的真实游戏怪物狩猎（PR 作者在 Windows x64 做过 Lunagaron 单机全流程验证；本机 Linux 只做编译/无头测试/嵌入 GU adapter，未跑合并后实机狩猎）；Android/联机；`gu_content_replay` 目标因缺 `verify_equipment_registry` 模块未能运行（与本次合并无关，CI 不含该目标）。
+
+## 可选导出 `rm_native_monster_pose_v1` / Optional monster pose query
+
+- `int rm_native_monster_pose_v1(const RmHostApi *api, const RmMonsterViewV2 *view, RmMonsterPoseV1 *out)`
+- 当前 **56** 项独立导出（run205 清理后 55 + 本导出 1）。v17 宿主表仍为 992 B。新快照 3152 B，调用方填写 `size = sizeof *out`、`version = 1`。仅限声明了非空 `pose_joints` 的当前实例回调。见[关节变换与相机](RUNTIME-MODS-MONSTERS.md#关节变换与相机)。
+- The v17 host table, public controller view and command layouts are unchanged. The internal GU packet appends 3152 bytes at offset 6076 only when pose sampling is enabled. Earlier 4648, 6004 and 6076 byte action packets remain accepted. A zero-sized combat record in the 9228 byte packet means combat reporting is disabled.

@@ -31,12 +31,7 @@ KNOWN_API = {
     "net_tcp_connect", "net_tcp_listen", "net_udp_open", "net_ldn_open", "net_ldn_send", "net_ldn_sendto", "net_ldn_recv", "net_ldn_close", "proxy_create", "proxy_ready", "proxy_model", "proxy_draw", "proxy_destroy", "call_point", "shader_override", "shader_patch", "shader_clear", "touch_button_add", "touch_button_set", "touch_button_remove", "touch_button_state", "touch_points", "touch_events", "nvn_draw", "nvn_draws", "pcm_v1",
     "register_monsters_v2", "scene_atlas_v1", "scene_submit_v1", "setting_locale", "ui_panel_focus",
     "monster_observation_v1", "monster_cue_v1", "monster_spatial_v1",
-    "magnet_spike_v1", "magnet_spike_command_v1",
-    "MS_DRAWN", "MS_SOLO", "MS_EVADED", "MS_CHARGED", "MS_MARKED",
-    "MS_EVADE", "MS_X", "MS_A", "MS_CHORD", "MS_CHANGE_MODE", "MS_STEP_FORWARD",
-    "MS_STEP_RIGHT", "MS_MAGNET_ATTACK", "MS_STEP_BACK", "MS_BOOST", "MS_GUARD",
-    "MS_STEP_LEFT", "MS_SHOT", "MS_REPEL", "MS_ATTRACT",
-    "monster_action_v1", "monster_action_state_v1", "monster_trace_v1", "monster_world_v1", "monster_combat_v1",
+    "monster_action_v1", "monster_action_state_v1", "monster_trace_v1", "monster_world_v1", "monster_combat_v1", "monster_pose_v1",
     "OBS_PREVIOUS", "OBS_MOTION_END", "OBS_LIMIT", "OBS_REPLACED", "OBS_LOOP", "OBS_RELEASE",
     "OBS_REWIND", "OBS_POSE_ENTRY", "OBS_LISTENER", "OBS_CAMERA", "OBS_LOCAL_HIT", "OBS_EXTRA_JOINTS",
     "CUE_NONE", "CUE_CROSSED", "CUE_TAIL",
@@ -56,7 +51,7 @@ KNOWN_API = {
     "EVENT_PROJECTILE_HIT",
     "ACTION_LAUNCH", "ACTION_ATTACK", "ACTION_RESHAPE", "ACTION_CANCEL", "ACTION_BONE", "ACTION_MATERIAL",
     "ACTION_BREAK_HP", "ACTION_HIT_ZONE", "ACTION_TRAP_BONUS", "ACTION_POSE_PAIR",
-    "ACTION_REACTION_GUARD", "GUARD_FLINCH", "GUARD_SECONDARY", "COMBAT_GUARDED", "COMBAT_REACTION",
+    "ACTION_REACTION_GUARD", "GUARD_FLINCH", "GUARD_SECONDARY", "COMBAT_GUARDED", "COMBAT_REACTION", "POSE_CAMERA",
     "ACTION_GRIP_JOINT", "HUNTER_SLAMMED",
     "ACTION_AIR_STEP", "MONSTER_IN_FLIGHT", "MONSTER_LANDED",
     "ACTION_LIMIT", "ACTION_SLOTS", "ACTION_OVERRIDE", "ACTION_PIERCE", "ACTION_IGNORE_TERRAIN",
@@ -74,14 +69,15 @@ KNOWN_API = {
     "CONTROL_CARRY", "CARRY_ACTIVE", "CARRY_RELEASING", "CARRY_RELEASED",
     "CONTROL_GATHER", "CONTROL_PLATFORM", "HUNTER_HIT", "HUNTER_GUIDED", "HUNTER_STUNNED", "GATHER_ACTIVE", "GATHER_SPENT", "PCM_STORE", "PCM_PLAY",
     "PCM_STOP", "PCM_QUERY_SPATIAL", "PCM_PLAY_SPATIAL", "PCM_UPDATE_SPATIAL", "PCM_QUERY_MIX", "PCM_SET_MIX",
-    "PCM_PLAY_MIX", "PCM_UPDATE_MIX", "PCM_MIX_V1", "SCENE_VERSION_V1", "SCENE_ADDITIVE_V1", "SCENE_RADIAL_V1",
+    "PCM_PLAY_MIX", "PCM_UPDATE_MIX", "PCM_SET_MIX_GUARDED", "PCM_MIX_V1", "PCM_MIX_GUARDED_V1",
+    "SCENE_VERSION_V1", "SCENE_ADDITIVE_V1", "SCENE_RADIAL_V1",
     "SCENE_TEXTURED_V1", "SCENE_MAX_SIDE_V1", "SCENE_MAX_VERTICES_V1", "SCENE_DEPTH_FADE_V1",
     "SCENE_SOFT_EDGE_V1",
     "mod_loaded", "mod_version", "BEFORE", "AROUND", "AFTER", "REPLACE", "OVERRIDE",
 }
 EVENTS = {"host.frame", "host.settings_save", "game.update", "game.hit", "game.monster.apply", "game.monster.aggro",
           "game.reaction.rank", "game.net.action", "game.equip.lookup", "game.hit.damage", "game.hit.settle",
-          "game.equip.icon_rect", "game.equip.icon_set", "game.magnet_spike"}
+          "game.equip.icon_rect", "game.equip.icon_set"}
 PAGES = {"display", "graphics", "controls", "multiplayer", "network", "friends", "misc", "mods", "cheats", "menu"}
 KNOWN_SECTIONS = {"mod", "dependencies", "optional_dependencies", "conflicts", "load_order"}
 REQUIRED = ("id", "name", "version", "kind", "api", "game")

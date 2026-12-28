@@ -84,7 +84,7 @@
 
 ## 安装
 
-**本仓库只提供源代码。** 正式发行版（Windows、Linux、Android、鸿蒙手机）仍通过我们的**网盘**发布——网盘转存用于维持开发开支；下载地址见社区公告或向维护者获取。**预览版（pre-release，如 `0.29.0-preview`）可直接在 GitHub Releases 发布**源码与可构建产物（如 Linux 归档、Windows 包、Android APK；以 release 资产为准）。本仓库本身不存放游戏文件或编译产物。也可以[从源码构建](#从源码构建)。
+**本仓库只提供源代码。** 正式发行版（Windows、Linux、Android、鸿蒙手机）仍通过我们的**网盘**发布——网盘转存用于维持开发开支；下载地址见社区公告或向维护者获取。**预览版（pre-release，如 `0.30.0-preview`）可直接在 GitHub Releases 发布**源码与可构建产物（如 Linux 归档、Windows 包、Android APK；以 release 资产为准）。本仓库本身不存放游戏文件或编译产物。也可以[从源码构建](#从源码构建)。
 
 你需要怪物猎人 XX 超究极版 1.4.0 的 `exefs` 和 `romfs` 文件夹。如果你用的是 Ryujinx，可以右键点击游戏（确保已安装 1.4.0 更新），然后选择提取游戏文件并预先打好补丁。Yuzu 也有类似功能，你也可以用其他工具提取游戏文件。
 
@@ -394,7 +394,7 @@ assert(rm.register_content([[
 ]]))
 ```
 
-**验证范围**：GU 1.4.0 离线回放覆盖三端注册、旧插件共存、装备交易与图标槽、存档读写、招式、弹道和 SP 狩技。联机只测试了本地数据包回放。完整客户端的菜单显示、实际战斗、存档往返与多人联机仍需实测。run171/172 验证的是 BGM 覆盖，不代表自定义语音已验证。参见[离线回放测试](tests/gu_content_replay.py)。
+**验证范围**：GU 1.4.0 离线回放覆盖三端注册、旧插件共存、装备交易与图标槽、存档读写、招式、弹道和 SP 狩技。联机只测试了本地数据包回放。完整客户端的菜单显示、实际战斗、存档往返与多人联机仍需实测。run171/172 验证的是 BGM 覆盖，不代表自定义语音已验证。旧 `tests/gu_content_replay.py` 回放夹具已随内置 port 清理移除（run205）。
 
 文档：[RM API 参考](docs/RUNTIME-MODS-API.md) · [制作教程](docs/RUNTIME-MODS-GUIDE.md) · [路线图](docs/RUNTIME-MODS-ROADMAP.md) · [状态与证据](docs/RUNTIME-MODS-STATUS.md) · [Native ABI 政策](docs/RUNTIME-MODS-NATIVE-ABI-POLICY.md) · [预览版发布说明](docs/RELEASE-P2-PREVIEW.md) · [待补全/欢迎 PR](docs/P2-HELP-WANTED.md) · [分层架构](docs/RUNTIME-MODS-ARCHITECTURE.md) · 示例 [`sdk/runtime-mod/examples/`](sdk/runtime-mod/examples/)
 

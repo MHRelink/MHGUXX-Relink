@@ -1,0 +1,37 @@
+run207：0.30.0-preview 第六版预览版发布（2026-12-28）
+
+== 版本 ==
+- `0.30.0-preview`（第六版）= 0.29.0-preview 之后 master 的全部内容：PR #47–#55、run204（Forge 上限 1024/1022 + regions 4096）、run205（清理 #41/#48 内置内容 ports/转换器/磁斩锤专用 API）、run206（#54 怪物姿态/相机 + #55 PCM 叠加峰值保护）。0.29.0-preview 仍作为上一版 pre-release 保留（0.28 已撤回）。
+
+== 源码/测试 ==
+- 代码：`b81f4ba4`（#54 合并）+ `3732fa1b`（run206 文档）；发布文档提交与 tag 见下。
+- `make ci` **1546 checks** 双后端（LuaJIT + Lua54）；`test-runtime-pcm`（Guarded PCM）通过；`test-gu-content` **371/371/383/0** hooks；`test_rmod_check.py` 22；`test-native-abi`、layering、docs 92/0、audio-pack 57、hit-settle 7、settings-locale 6、mod-shaders、touch-buttons；`ci_rc=0`。
+- `make leak-runtime-mod`：正常 **1546/0**、skip-WASM **1298/0**（valgrind 0 errors/0 leaks）。
+- 导出 **56**（`tools/check_host_symbols.py`；run205 清理磁斩锤 2 项后 55，PR #54 加 `rm_native_monster_pose_v1`）。
+- `make test-settings`/`test-settings-panel`/`test-cheats` 通过（#53 后未变）。
+- 沿用现有 `generated/`（2026-12-20）构建游戏代码（与 0.29 相同；`make dist` 的 GEN_ID 守卫仍按已知差异跳过，未重新 `make gen`）。
+
+== Linux ==
+- `make -j12 VERSION=0.30.0-preview` + `python3 tools/dist.py build dist linux 0.30.0-preview`。
+- `Linux-MHGUXX-Relink.0.30.0-preview.tar.gz`：**65,956,279 bytes**；sha256 `074ac26f2a2b7aa961ec078183e50470d53177a558d5796e5788e8e3a1945407`；`tar -tzf` 通过（26 项）。
+- 实机冒烟 run207（Linux x86_64，解包产物 + 存档副本 `.work/forge-limit/save`，空 mods）：`MHGUXX-Relink 0.30.0-preview`、`Runtime Mods: 0 loaded, 0 failed (Lua luajit + native)`、town 正常、截图 `run207-linux-smoke.png`（942x1014）、无 FATAL/`[gu]` error；`run207-linux-smoke.log.txt`。
+
+== Android ==
+- `ANDROID_HOME=/opt/android-sdk JAVA_HOME=/usr/lib/jvm/java-21-openjdk make -j12 PLATFORM=android ABI=arm64-v8a VERSION=0.30.0-preview APP_ID=io.github.morerokk.mhguxxrelink.preview`。
+- `Android-MHGUXX-Relink.0.30.0-preview-arm64.apk`：**168,950,725 bytes**；sha256 `5cba20ef7f67028933c27b4e05769129cac6e0ec1ef51d0ac7c3aa6e6b0ca505`。
+- `aapt2 dump badging`：package `io.github.morerokk.mhguxxrelink.preview`、versionCode **1495**、versionName `0.30.0-preview`、native-code `arm64-v8a`；`apksigner`：`CN=Android Debug`（debug 签名）；未真机。
+
+== Windows ==
+- 先创建并推送 tag `0.30.0-preview`（指向 `3732fa1b`），`gh workflow run windows-runtime.yml --ref 0.30.0-preview` → run **`52247620286`** state success（commit `3732fa1b`，`build-info.txt` version=0.30.0-preview）。
+- 下载 artifact `windows-runtime-no-gamedll`（`scripts/check_windows_artifact.py` OK；`gamelib.id` = `a40a39ccca237293`，与 0.29 相同，gamelib 源未变）；用 clang 交叉编译 390 个 `generated/{main,sdk}/*.c` + `gamelib_entry.c`（`--target=x86_64-w64-windows-gnu -O2 -fno-strict-aliasing -ffp-contract=off -fno-math-errno -fvisibility=hidden -march=x86-64-v2 -D_FILE_OFFSET_BITS=64 -Iruntime`，`-DGAMELIB_ID='"a40a39ccca237293"'`），链接 `mhgugame.dll`（98 MB；PE32+ x86-64；导入 `mhguxx-relink.exe`，导出 `mhgugame_tables`/`mhgugame_cpu_needs`）。
+- `Windows-MHGUXX-Relink.0.30.0-preview.zip`：**66,814,521 bytes**；sha256 `c67faf5b7731c3a2fa1319a8c6e2e66538e4d79817122d4228a3ea6cc7c7938a`；`unzip -t` 通过；`mhguxx-relink.exe`/updater 含 `0.30.0-preview` 版本串；未在 Windows/Wine 实机运行。
+
+== 发布 ==
+- `SHA256SUMS-0.30.0-preview.txt`（Linux/Windows/Android；sha256 自身 `ca2f6f23066dd755a02cf7836203b1e03d3c9f7397fede1d419727a5e4da1e56`）。
+- GitHub pre-release `0.30.0-preview`（第六版；tag 指向最终发布文档提交）；`docs/RELEASE-P2-PREVIEW.md` 已重写为本版说明。
+- 未附：OHOS HAP、4:3 模组（单独交付下载目录）、Windows/Android 真机验证、联机双客户端验证、清理后通用内容逐项实机回归（run205 只做启动/城镇冒烟；#54/#55 实机依据为作者 Windows 60fps 离线任务）。
+
+== 发布结果（发布后补记）==
+- GitHub pre-release：https://github.com/MHRelink/MHGUXX-Relink/releases/tag/0.30.0-preview （title `0.30.0-preview — Runtime Mods P2 预览版（第六版）`，`isPrerelease=true`）。
+- tag `0.30.0-preview` → `ee1682c0`（最终发布文档提交；代码与 `3732fa1b` 相同，Windows artifact 从该 tag 构建）；release 4 资产 digest 与 `SHA256SUMS-0.30.0-preview.txt` 一致：Linux `074ac26f…` / Windows `c67faf5b…` / Android `5cba20ef…` / SHA256SUMS `ca2f6f23…`；从仓库根 `sha256sum -c dist/SHA256SUMS-0.30.0-preview.txt` 通过。
+- master CI（`ee1682c0`，docs-only）：runtime-mods success。

@@ -1728,6 +1728,31 @@ static int l_guest_arena_stats(lua_State *L) {
 }
 // Build the extra table only when the controller asks for it. Invalid
 // joints are absent, and joint_count includes those holes.
+static int l_monster_pose_v1(lua_State *L) {
+    RmMonsterPoseV1 state = {.size = sizeof state, .version = 1};
+    const RmMonsterPoseV1 *v = &state;
+    if (rm_script_monster_pose(lua_mod(L), &state)) { lua_pushnil(L); return 1; }
+    lua_createtable(L, 0, 14);
+    FIELD(v, size); FIELD(v, version); FIELD(v, instance); FIELD(v, flags);
+    FIELD(v, joint_count); VECTOR(joint_mask);
+    if (v->flags & RM_POSE_CAMERA_V1) {
+        FIELD(v, far_z); FIELD(v, near_z); FIELD(v, aspect); FIELD(v, fov);
+        VECTOR(eye); VECTOR(up); VECTOR(target);
+    }
+    lua_createtable(L, (int)v->joint_count, 0);
+    for (uint32_t i = 0; i < v->joint_count; ++i) {
+        if (!rm_monster_pose_joint(v, i)) continue;
+        lua_createtable(L, 4, 0);
+        for (int axis = 0; axis < 4; ++axis) {
+            PUSH_VECTOR(v->joint[i][axis]);
+            lua_rawseti(L, -2, axis + 1);
+        }
+        lua_rawseti(L, -2, (int)i + 1);
+    }
+    lua_setfield(L, -2, "joint");
+    return 1;
+}
+
 static int l_monster_observation_v1(lua_State *L) {
     const RmMonsterObservationV1 *v = rm_script_monster_observation(lua_mod(L), NULL);
     if (!v) { lua_pushnil(L); return 1; }
@@ -1793,34 +1818,6 @@ static int l_monster_combat_v1(lua_State *L) {
         lua_rawseti(L, -2, i + 1);
     }
     lua_setfield(L, -2, "accepted");
-    return 1;
-}
-
-static int l_magnet_spike_v1(lua_State *L) {
-    RmMagnetSpikeV1 s = {.size = sizeof s, .version = 1};
-    if (rm_host_magnet_spike(lua_mod(L), &s)) { lua_pushnil(L); return 1; }
-    const RmMagnetSpikeV1 *v = &s;
-    lua_createtable(L, 0, 48);
-    FIELD(v, size); FIELD(v, version); FIELD(v, flags); FIELD(v, commands); FIELD(v, allowed); FIELD(v, mode);
-    FIELD(v, active_mode); FIELD(v, group); FIELD(v, slot); FIELD(v, state); FIELD(v, step); FIELD(v, cycles);
-    FIELD(v, clip);
-    FIELD(v, frame); FIELD(v, blend);
-    FIELD(v, flight); FIELD(v, landing); FIELD(v, guard_hits);
-    FIELD(v, charge_frames);
-    FIELD(v, units); FIELD(v, capacity); FIELD(v, segment); FIELD(v, boost_capacity); FIELD(v, boosts); FIELD(v, cooling);
-    FIELD(v, slash_charge); FIELD(v, impact_charge);
-    FIELD(v, slash_frames); FIELD(v, impact_frames);
-    FIELD(v, shots); FIELD(v, range); FIELD(v, mark_slot); FIELD(v, mark_species); FIELD(v, mark_set_id); FIELD(v, mark_revision);
-    FIELD(v, mark_row); FIELD(v, mark_part);
-    FIELD(v, mark_frames); VECTOR(mark_pos);
-    FIELD(v, bind_species); FIELD(v, bind_set_id); FIELD(v, bind_revision); FIELD(v, bind_value); FIELD(v, bind_threshold); FIELD(v, bind_phase);
-    FIELD(v, bind_ticks); FIELD(v, bind_progress); FIELD(v, bind_goal);
-    return 1;
-}
-static int l_magnet_spike_command_v1(lua_State *L) {
-    lua_Integer id;
-    lua_pushboolean(L, arg_int(L, 1, &id) && id >= 0 && id < 32 &&
-                    !rm_host_magnet_command(lua_mod(L), (uint32_t)id));
     return 1;
 }
 
@@ -2124,7 +2121,7 @@ static int l_pcm_v1(lua_State *L) {
             lua_pushinteger(L, -1); return 1;
         }
         base.count = (uint32_t)(n / 2);
-    } else if (base.op == RM_PCM_SET_MIX) {
+    } else if (base.op == RM_PCM_SET_MIX || base.op == RM_PCM_SET_MIX_GUARDED) {
         bus.base = base;
         cmd = &bus.base;
         cmd->size = sizeof bus;
@@ -2504,10 +2501,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"register_monsters_v2", l_register_monsters_v2},
         {"monster_observation_v1", l_monster_observation_v1},
         {"monster_action_v1", l_monster_action_v1},
-        {"magnet_spike_v1", l_magnet_spike_v1},
-        {"magnet_spike_command_v1", l_magnet_spike_command_v1},
         {"monster_world_v1", l_monster_world_v1},
         {"monster_combat_v1", l_monster_combat_v1},
+        {"monster_pose_v1", l_monster_pose_v1},
         {"monster_action_state_v1", l_monster_action_state_v1},
         {"monster_trace_v1", l_monster_trace_v1},
         {"monster_cue_v1", l_monster_cue_v1},
@@ -2669,11 +2665,6 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(OBS_PREVIOUS); CONSTANT(OBS_MOTION_END); CONSTANT(OBS_LIMIT); CONSTANT(OBS_REPLACED);
     CONSTANT(OBS_LOOP); CONSTANT(OBS_RELEASE); CONSTANT(OBS_REWIND); CONSTANT(OBS_POSE_ENTRY);
     CONSTANT(OBS_LISTENER); CONSTANT(OBS_CAMERA); CONSTANT(OBS_LOCAL_HIT); CONSTANT(OBS_EXTRA_JOINTS);
-    CONSTANT(MS_DRAWN); CONSTANT(MS_SOLO); CONSTANT(MS_EVADED); CONSTANT(MS_CHARGED);
-    CONSTANT(MS_MARKED); CONSTANT(MS_EVADE); CONSTANT(MS_X); CONSTANT(MS_A); CONSTANT(MS_CHORD);
-    CONSTANT(MS_CHANGE_MODE); CONSTANT(MS_STEP_FORWARD); CONSTANT(MS_STEP_RIGHT); CONSTANT(MS_MAGNET_ATTACK);
-    CONSTANT(MS_STEP_BACK); CONSTANT(MS_BOOST); CONSTANT(MS_GUARD); CONSTANT(MS_STEP_LEFT);
-    CONSTANT(MS_SHOT); CONSTANT(MS_REPEL); CONSTANT(MS_ATTRACT);
     CONSTANT(CUE_NONE); CONSTANT(CUE_CROSSED); CONSTANT(CUE_TAIL);
     CONSTANT(ACTION_LAUNCH); CONSTANT(ACTION_ATTACK); CONSTANT(ACTION_RESHAPE);
     CONSTANT(ACTION_FLIGHT); CONSTANT(ACTION_PROBE); CONSTANT(ACTION_TARGET); CONSTANT(ACTION_THREAT);
@@ -2697,6 +2688,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(ACTION_HIT_ZONE); CONSTANT(ACTION_BREAK_HP); CONSTANT(ACTION_TRAP_BONUS); CONSTANT(ACTION_POSE_PAIR);
     CONSTANT(ACTION_REACTION_GUARD); CONSTANT(GUARD_FLINCH); CONSTANT(GUARD_SECONDARY);
     CONSTANT(COMBAT_GUARDED); CONSTANT(COMBAT_REACTION);
+    lua_pushinteger(L, RM_POSE_CAMERA_V1); lua_setfield(L, -2, "POSE_CAMERA");
     CONSTANT(ACTION_GRIP_JOINT); CONSTANT(HUNTER_SLAMMED);
     CONSTANT(ACTION_AIR_STEP); CONSTANT(MONSTER_IN_FLIGHT); CONSTANT(MONSTER_LANDED);
     CONSTANT(ACTION_SLOTS); CONSTANT(ACTION_LIMIT); CONSTANT(ACTION_OVERRIDE);
@@ -2722,7 +2714,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(PCM_STORE); CONSTANT(PCM_PLAY); CONSTANT(PCM_STOP);
     CONSTANT(PCM_QUERY_SPATIAL); CONSTANT(PCM_PLAY_SPATIAL); CONSTANT(PCM_UPDATE_SPATIAL);
     CONSTANT(PCM_QUERY_MIX); CONSTANT(PCM_SET_MIX); CONSTANT(PCM_PLAY_MIX);
-    CONSTANT(PCM_UPDATE_MIX); CONSTANT(PCM_MIX_V1);
+    CONSTANT(PCM_UPDATE_MIX); CONSTANT(PCM_SET_MIX_GUARDED);
+    CONSTANT(PCM_MIX_V1); CONSTANT(PCM_MIX_GUARDED_V1);
     CONSTANT(SCENE_VERSION_V1); CONSTANT(SCENE_ADDITIVE_V1); CONSTANT(SCENE_RADIAL_V1);
     CONSTANT(SCENE_TEXTURED_V1); CONSTANT(SCENE_MAX_SIDE_V1); CONSTANT(SCENE_MAX_VERTICES_V1);
     CONSTANT(SCENE_DEPTH_FADE_V1); CONSTANT(SCENE_SOFT_EDGE_V1);

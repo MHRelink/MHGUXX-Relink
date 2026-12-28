@@ -59,6 +59,8 @@ pub(crate) struct Controller {
     zones: Vec<[u8; 10]>,
     #[serde(default)]
     combat: bool,
+    #[serde(default)]
+    pose_joints: Vec<u8>,
     // (HDE row, expected total power, elemental share). The element
     // itself is carried by the live GU contact and still drives blights.
     #[serde(default)]
@@ -119,7 +121,7 @@ struct Encounter {
     riding: Option<[u16; 3]>,
 }
 
-// Optional per-species capture and break rewards for fixed-rank ports. Let
+// Optional per-species capture and break rewards for fixed-rank content. Let
 // the game roll its bonus slots and present them in the native results tab.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -416,6 +418,7 @@ struct State {
     jump: actions::Jump,
     field: field::Active,
     actions: Option<Box<actions::Active>>,
+    terminal_pose: Option<Box<actions::Packet>>,
     flying: bool,
     fall_overrun: f32,
     stock_choice: Option<u8>,
