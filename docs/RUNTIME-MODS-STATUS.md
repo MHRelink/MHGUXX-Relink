@@ -8,7 +8,6 @@
 
 ## 当前状态快照（2026-12-28，run204 后；PR #45/#44/#46/#47/#48/#49 已合入；0.29.0-preview 为合并前发布；Forge 上限 1024/1022）
 
-- **可选极之型**：原六种之外，新增[大锤、狩猎笛、长枪](../sdk/runtime-mod/README.md#极之型大锤狩猎笛和长枪)三个独立 feature。GU 1.4.0 ARM 回放验证风格选择、大锤五档释放、狩猎笛演奏与命中去重、长枪突刺与格挡蓄槽、HUD 退出清理；渲染、动作资源、音效与联机仍需实机确认。
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**91 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **25**（1 skipped）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
   （LuaJIT + Lua54，**1559 checks**）+ `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1299/0**（正常 1559/0）；
   `tools/check_host_symbols.py` **57 项导出**；`rmod_check` 23；`test-gu-content` 379/379/384/0 hooks；近期 master CI 运行 success（`git log` / GitHub Actions）。

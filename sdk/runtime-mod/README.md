@@ -239,7 +239,7 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 
 ### 8.1 导入 mhgu-mods 注册数据
 
-[import_ports.py](converters/import_ports.py) 用 Python 3.11+（读取边境图标和小地图时另需 Pillow），离线读取 [mhgu-mods 0f76432](https://github.com/a3905579045-alt/mhgu-mods/tree/0f76432b9c780df37a0de1ccea74eff04a1abcae) 的 46 份 JSON 和 9 份 TOML（含示例和参考参数）。[ports.json](converters/ports.json) 列出 23 个可选包、转换工具和需要的本地文件。它不是 Forge 后端，也不会执行上游 `package.py`。在仓库根目录运行，`--out` 必须指向**不存在**的目录：
+[import_ports.py](converters/import_ports.py) 用 Python 3.11+（读取边境图标和小地图时另需 Pillow），离线读取 [mhgu-mods 0f76432](https://github.com/a3905579045-alt/mhgu-mods/tree/0f76432b9c780df37a0de1ccea74eff04a1abcae) 的 46 份 JSON 和 9 份 TOML（含示例和参考参数）。[ports.json](converters/ports.json) 列出 20 个可选包、转换工具和需要的本地文件。它不是 Forge 后端，也不会执行上游 `package.py`。在仓库根目录运行，`--out` 必须指向**不存在**的目录：
 
 ```sh
 python sdk/runtime-mod/converters/import_ports.py --list
@@ -255,31 +255,10 @@ python sdk/runtime-mod/converters/import_ports.py tonfa magnet-spike --plugins p
 | `em007_11-varusaburosu`、`em057_01-stygian-zinogre`、`em057_11-howling-zinogre`、`em090-dalamadur`、`em110-supremacy-doragyurosu`、`em111-voljang` | 6 份 `port.toml`，含蛇王龙、蛇帝龙各自独立的头尾。9 份 `gathering*.json` → 45 份 PSB（默认、下位、上位、默认、G），保留各部位的剥取次数。5 份素材清单 87 件、5 份捕获/破坏奖励清单 17 行、6 份任务清单 18 项。每个包按实际数据导出，没声明的行不补空壳。 |
 | `frontier-maps`、`mh4u-maps` | 古迹 70、千剑山 60。导出源区域、位移/偏移、地图缩放和小地图投影。运行时控制器登记九语言名称，千剑山同步可破坏地形；选极吼雷狼龙或蛇王龙时自动加入所需地图包并声明依赖。 |
 | `tonfa`、`magnet-spike`、`accel-axe`、`tarnished`、`frontier-equipment` | 4 个独立类别共 13 把，另有 `w00/w01/w11` 共 16 把和对应的源行、主副手比例。保留原清单中的模型、商店、生产、强化、派生与预设字段。 |
-| `*-extreme`、`mhgu-utilities` | 大剑、双剑、太刀、斩斧、片手剑、铳枪，以及另从交接包导入的大锤、狩猎笛、长枪的极之型控制器。`mhgu-utilities` 提供伤害数字。没有独立装备表时只输出 `ports`，不会创建假装备。 |
+| `*-extreme`、`mhgu-utilities` | 大剑、双剑、太刀、斩斧、片手剑、铳枪的极之型控制器，以及伤害数字。没有独立装备表时只输出 `ports`，不会创建假装备。 |
 | [旧 SDK 的 14 个示例](converters/plugins/mhgu-sdk-runtime/examples) | 道具、防具、护石、武器、效果和词条预设、怪物奖励、任务。**不是正式包**，有占位路径、外部类型和重复任务 ID；请挑选、修改后再用 `--tables`。`all` 不安装这些例子，也不自动套用 `converters/tools` 下的参考 TOML。 |
 
 **只转换数据**：`--data-only` 在 `converter/<包名>/` 写出 `content.json` 和 `profile.json`。前者是 §8 的三端共用批次（每批上限 65536 字节）；后者是源参数与资源索引，含物种图标代码和路径、出生点、镜像任务、难度、文本及多实体分组，不传给注册接口。`--tables` 改为把指定目录的表合并到 `converter/tables/content.json`，支持旧版 `item/`、`monster_reward/`、`quest/` 内的数组或对象、`equipment/` 及 Relink 的内容行；不接受 `ports` 或原始 `quest.json` 资产配置，按包名导入这些内容。ID、字段和依赖的最终检查由 GU 注册层完成。
-
-#### 极之型大锤、狩猎笛和长枪
-
-参数 `--frontier-handoff` 读取自备的 `边境极之型_大锤狩猎笛长枪_源码交接_20261227.zip`。只用这个参数时，`all` 仅选下列三项，也可写一个或多个具体包名。各项使用 Relink 内置注册，**不加载原 NRO，不需要 Forge 注册后端**。Lua、Native、WASM 提交相同的 `content.json`，同一风格只提交一次。
-
-| 包名（同名 Cargo feature） | 武器 / 风格 ID | 玩法 | 任务动作包 |
-| --- | --- | --- | --- |
-| `hammer-extreme` | 大锤 2 / 51002 | 原地按住 R 挥转，推摇杆按住 R 蓄力，五档松开双连砸。 | `w02.arc` |
-| `hunting-horn-extreme` | 狩猎笛 12 / 51212 | 拔刀后按 R 演奏，A、X、X+A 切换音色；演奏中短按 R+A 重奏，按住至出音转为樱音。音响攻击需要 20 次有效命中及匹配旋律。 | `w12.arc` |
-| `lance-extreme` | 长枪 3 / 51003 | 拔刀后同向双推并保持奔跑，格挡蓄积三色槽，释放时按槽数结算。 | `w03.arc` |
-
-```sh
-# 只导入新三种；输出目录必须不存在
-python sdk/runtime-mod/converters/import_ports.py all --frontier-handoff "path/to/边境极之型_大锤狩猎笛长枪_源码交接_20261227.zip" --out fz-three
-# MSYS2 构建示例；需要支持 ARMv7-A 的 clang，也可用 GU_CLANG 指定可执行文件
-RELINK_GU_ASSETS="$(cygpath -m "$PWD/fz-three/plugins")" GU_CARGO_FLAGS="--features hammer-extreme,hunting-horn-extreme,lance-extreme" make PLATFORM=windows
-```
-
-[读取器](converters/tools/frontier_handoff.py) 核对固定的 SHA-256 清单和选中成员。三项合计导出 12 份本地编译输入到 `plugins/<包名>/target/assets/`，动作事件表到 `converter/<包名>/events.csv`，动作包到 `runtime_mods/gu-<包名>/romfs/nativeNX/arc/player/quest/`。编译后只安装 `runtime_mods/` 下所选模组；不要同时启用覆盖同一 ARC 的其他包。`--data-only` 不生成模组，全部写到 `converter/`。不带交接 ZIP 的 `all --data-only` 只给新三项生成注册和配置，旧的 `all --plugins` 不会因此要求新 ZIP。
-
-**与旧六种合用**：在下节生成 11 个模组的命令中追加 `hammer-extreme hunting-horn-extreme lance-extreme` 到包名列表，另加 `--frontier-handoff "path/to/交接包.zip"`，一次导入到新目录。使用同一输出目录的 `plugins/`，编译选项为 `--features extreme,hammer-extreme,hunting-horn-extreme,lance-extreme`。两份包合计 14 个模组通过注册及重复拒绝回放；动作、HUD 测试使用模拟猎人，不代表实机或联机战斗验证。
 
 #### 边境整合包与 Rust 绑定
 
@@ -381,7 +360,7 @@ python sdk/runtime-mod/converters/import_ports.py em007_11-varusaburosu em057_11
 
 **启用模组**：省略 `--data-only` 生成 `runtime_mods/gu-<包名>/`（含最小 Lua 入口、`content.json`，以及选定的 RomFS 输出）。Native/WASM 可改用 [C 入口](examples/forge-content-c/main.c) 提交相同 JSON，不要再同时开 Lua 入口。`--plugins` 指向**可信的本地转换结果**，按清单只读 `<包名>/target/assets/`；导入 `bindings.rs` 时按 `port.toml` 核对每个实体的 `SPECIES` 常量；缺件或物种不符会停止，不覆盖旧目录。穿龙棍和磁斩锤的 12 份运行时表随模组写入 `romfs/nativeNX/relink/`。未由上述步骤生成的模型、贴图、动作、声音和场景归档需自行配齐，仓库不分发游戏资产。
 
-**需要重新编译的包**：6 个怪物、9 个极之型、爆速斧和褪色者。使用工具打印的 `RELINK_GU_ASSETS`（输出的 `plugins` 绝对路径）和 `GU_CARGO_FLAGS`（选中的 Cargo features）构建客户端，例如在 MSYS2 中：
+**需要重新编译的包**：6 个怪物、6 个极之型、爆速斧和褪色者。使用工具打印的 `RELINK_GU_ASSETS`（输出的 `plugins` 绝对路径）和 `GU_CARGO_FLAGS`（选中的 Cargo features）构建客户端，例如在 MSYS2 中：
 
 ```sh
 # 千剑山、蛇王龙和蛇帝龙
@@ -391,7 +370,7 @@ RELINK_GU_ASSETS="$(cygpath -m "$PWD/speartip/plugins")" GU_CARGO_FLAGS="--featu
 RELINK_GU_ASSETS="$(cygpath -m "$PWD/howling/plugins")" GU_CARGO_FLAGS="--features em057_11-howling-zinogre" make PLATFORM=windows
 ```
 
-多包请一次导入并用打印的完整 feature 列表；`extreme` 仍只选旧六种，新三种各自显式启用。**`.rs`、`.h`、`.inc` 是编译输入，只能使用可信来源**。转换器不会载入 NRO，也不会自动安装到游戏目录。备份存档后再复制成品到客户端；同一包的旧 NRO、`nativeNX/table` 和新批次三者不要重复加载。`registered` 只证明表已登记，不证明场景、动画或联机可用。
+多包请一次导入并用打印的完整 feature 列表；`extreme` 可选中全部六个极之型。**生成的 `.rs` 会作为 Rust 源码编译，只能使用可信来源**。转换器不会载入 NRO，也不会自动安装到游戏目录。备份存档后再复制成品到客户端；同一包的旧 NRO、`nativeNX/table` 和新批次三者不要重复加载。`registered` 只证明表已登记，不证明场景、动画或联机可用。
 
 ## 9. WASM
 

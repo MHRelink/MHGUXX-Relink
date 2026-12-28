@@ -10,7 +10,6 @@ import subprocess
 import tempfile
 import zlib
 
-from tools import frontier_handoff as handoff
 from tools import frontier_pack as release
 from tools.dalamadur import prepare_quests
 from tools.frontier_effects import MOD, MRL, TEX, build_effects, check_material, effect_tables, geometry_rows
@@ -525,28 +524,15 @@ def write_mod(base, name, batch, dependency):
 def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_quests=None, gu_native=None,
            mh4u_dat=None, frontier_dat=None, mh4u_tools=None, frontier_motions=None, frontier_media=None,
            frontier_effects=None, frontier_monsters=None, magnet_spike_assets=None, frontier_pack=None,
-           monster_bindings=None, vita_elf=None, frontier_handoff=None):
+           monster_bindings=None, vita_elf=None):
     if not names and not table_dir or table_dir and names:
         raise ValueError("select ports or --tables, not both")
     if names == ["all"]:
-        if frontier_pack or frontier_handoff:
-            names = [n for n, port in PORTS.items() if (frontier_pack and release.supported(n, port))
-                     or (frontier_handoff and n in handoff.SOURCES)]
-        else:
-            # Preserve the original all --plugins build when no handoff is supplied.
-            names = [n for n in PORTS if data_only or n not in handoff.SOURCES]
+        names = [n for n in PORTS if not frontier_pack or release.supported(n, PORTS[n])]
     if len(set(names)) != len(names) or set(names) - PORTS.keys():
         raise ValueError("unknown or duplicate port; see --list")
     if output.exists() or output.is_symlink():
         raise ValueError(f"output already exists: {output}")
-    trio = set(names).intersection(handoff.SOURCES)
-    if frontier_handoff:
-        if not trio or (not frontier_pack and (plugins or set(names) != trio)) or any((table_dir, magnet_spike_assets,
-                mh4u_quests, gu_native, mh4u_dat, frontier_dat, mh4u_tools, frontier_motions, frontier_media,
-                frontier_effects, frontier_monsters, monster_bindings, vita_elf)):
-            raise ValueError('--frontier-handoff requires handoff ports without other source converters')
-    elif trio and (not data_only or frontier_pack):
-        raise ValueError('missing --frontier-handoff for ' + ', '.join(sorted(trio)))
     if vita_elf and (not monster_bindings or frontier_pack):
         raise ValueError('--vita-elf requires --monster-bindings without --frontier-pack')
     if monster_bindings:
@@ -565,7 +551,7 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
                 raise ValueError('expected a plain Vita ELF')
         monster_bindings = directory(monster_bindings)
     if frontier_pack:
-        if (not set(names) - trio or any(not release.supported(n, PORTS[n]) for n in names if n not in trio)
+        if (not names or any(not release.supported(n, PORTS[n]) for n in names)
                 or any((magnet_spike_assets, mh4u_quests, gu_native, mh4u_dat, frontier_dat, mh4u_tools,
                         frontier_motions, frontier_media, frontier_effects, frontier_monsters))):
             raise ValueError('--frontier-pack requires packaged ports without other source converters')
@@ -646,7 +632,6 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
         stage = Path(tmp).resolve() / "out"
         if frontier_pack:
             release.unpack(frontier_pack, stage.parent)
-        handoff_data = handoff.read(frontier_handoff, trio, PORTS) if frontier_handoff else {}
         monster_data = None
         if frontier_monsters:
             controllers = json.loads(read_archive(frontier_monsters.with_suffix('.json'), 1), object_pairs_hook=unique)
@@ -662,14 +647,7 @@ def export(names, output, plugins=None, data_only=False, table_dir=None, mh4u_qu
                 frontier_motions=frontier_motions, frontier_effects=frontier_effects, plugins=plugins,
                 monster_data=monster_data)
             assets = battle_assets(magnet_spike_assets) if magnet_spike_assets else None
-            if name in handoff_data:
-                arc, events, headers = handoff_data[name]
-                bank = dest / f"arc/player/quest/w{info['weapon']:02}.arc"
-                bank.parent.mkdir(parents=True, exist_ok=True)
-                bank.write_bytes(arc)
-                files['events.csv'] = events
-                files.update(headers)
-            elif frontier_pack:
+            if frontier_pack:
                 assets = release.port_assets(stage.parent, name, info, batch, files, dest)
                 if monster_bindings and name in GENERATORS:
                     tag = json.loads(files['profile.json'])['actors']['body']['tag']
@@ -727,7 +705,6 @@ def main():
     parser.add_argument("ports", nargs="*", help="port names or all")
     parser.add_argument("--plugins", type=Path, help="trusted local mhgu-mods/plugins with target/assets")
     parser.add_argument("--frontier-pack", type=Path, help="original 202612260750 Frontier .7z (bsdtar, data only from NRO)")
-    parser.add_argument("--frontier-handoff", type=Path, help="20261227 Hammer / Hunting Horn / Lance source ZIP")
     parser.add_argument("--monster-bindings", type=Path, help="trusted monster tools for ARC resources or a full Frontier build")
     parser.add_argument("--vita-elf", type=Path, help="matching plain Frontier Vita ELF for full monster bindings")
     parser.add_argument("--magnet-spike-assets", type=Path, help="trusted local magnet-spike-battle output with icon.tex")
@@ -755,14 +732,14 @@ def main():
         features = export(args.ports, args.out, args.plugins, args.data_only, args.tables, args.mh4u_quests,
                           args.gu_native, args.mh4u_dat, args.frontier_dat, args.mh4u_tools, args.frontier_motions,
                           args.frontier_media, args.frontier_effects, args.frontier_monsters, args.magnet_spike_assets,
-                          args.frontier_pack, args.monster_bindings, args.vita_elf, args.frontier_handoff)
+                          args.frontier_pack, args.monster_bindings, args.vita_elf)
     except (KeyError, OSError, TypeError, ValueError, AttributeError, IndexError, StopIteration,
             struct.error, zlib.error, subprocess.CalledProcessError) as e:
         parser.error(str(e))
     if features:
         print(f'RELINK_GU_ASSETS={(args.out.resolve() / "plugins").as_posix()}')
         print('GU_CARGO_FLAGS="--features ' + ','.join(features) + '"')
-    if not args.data_only and not args.mh4u_tools and not args.magnet_spike_assets and not args.frontier_pack and not args.frontier_handoff:
+    if not args.data_only and not args.mh4u_tools and not args.magnet_spike_assets and not args.frontier_pack:
         print("Provide matching local RomFS resources separately; do not load duplicate NRO or table rows.")
 
 

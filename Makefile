@@ -703,7 +703,7 @@ endif
 
 # Pure ARM32, even on 64-bit hosts. The game table ABI uses guest pointers.
 GU_CARGO ?= cargo
-GU_SOURCES := $(shell find runtime/gu/src runtime/gu/bindings/src runtime/gu/monster-dsl/src -name '*.rs' -o -name '*.c' -o -name '*.h' -o -name 'manual.txt') runtime/gu/monster-dsl/Cargo.toml runtime/gu/build.rs runtime/gu/Cargo.toml runtime/gu/Cargo.lock runtime/gu/bindings/Cargo.toml runtime/gu/layout.ld
+GU_SOURCES := $(shell find runtime/gu/src runtime/gu/bindings/src runtime/gu/monster-dsl/src -name '*.rs' -o -name 'manual.txt') runtime/gu/monster-dsl/Cargo.toml runtime/gu/build.rs runtime/gu/Cargo.toml runtime/gu/Cargo.lock runtime/gu/bindings/Cargo.toml runtime/gu/layout.ld
 GU_IMAGE := $(O)/gu/armv7a-none-eabi/release/relink-gu
 GU_REPLAY := $(O)/gu-replay/armv7a-none-eabi/release/relink-gu
 $(GU_REPLAY): GU_FEATURES = --features replay

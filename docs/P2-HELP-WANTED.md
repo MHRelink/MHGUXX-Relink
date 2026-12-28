@@ -6,7 +6,7 @@
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
 
-**已做**：`runtime/gu/src/ports/` 可选控制器（默认 `frontier-maps` 70、`mh4u-maps` 60、`frontier-equipment`、`mhgu-utilities`/伤害数字 HUD、`tonfa` 17、`magnet-spike` 16；Cargo feature 选装 `accel-axe`、九种极之型（原六种及[大锤、狩猎笛、长枪](../sdk/runtime-mod/README.md#极之型大锤狩猎笛和长枪)）、`tarnished`、六个怪物包）；`ports` manifest 校验（重复/占号/缺模型/缺表拒绝）；低编号原版武器/原生派生；`sdk/runtime-mod/converters/` 离线导入与 4G/边境 PC 转换（不附游戏数据；MIT notices 已更新）。本地 `make ci` 1340 + `test_mhgu_ports` 18 + `test-gu-content` ports/HUD 断言通过。
+**已做**：`runtime/gu/src/ports/` 可选控制器（默认 `frontier-maps` 70、`mh4u-maps` 60、`frontier-equipment`、`mhgu-utilities`/伤害数字 HUD、`tonfa` 17、`magnet-spike` 16；Cargo feature 选装 `accel-axe`、六极之型、`tarnished`、六个怪物包）；`ports` manifest 校验（重复/占号/缺模型/缺表拒绝）；低编号原版武器/原生派生；`sdk/runtime-mod/converters/` 离线导入与 4G/边境 PC 转换（不附游戏数据；MIT notices 已更新）。本地 `make ci` 1340 + `test_mhgu_ports` 18 + `test-gu-content` ports/HUD 断言通过。
 **仍缺（欢迎 PR/验证）**：
 - **真实游戏逐项验证**：可选 ports 控制器（极之型/穿龙棍/磁斩锤/怪物包）、伤害数字 HUD、转换产物（地图/动作/音效/特效/任务/图标）在游戏内的效果；run186 仅无 mod 城镇启动冒烟。PR 作者亦注明可选游戏数据回放、生成绑定后的控制器构建、完整实机行为未验证。
 - 转换器需要用户自备 MH4G/MH4U/Frontier PC 数据与上游 mhgu-mods 仓库；生成绑定/features 重编译流程（千剑山/蛇王龙/蛇帝龙、极之型、怪物包）需真机验证与文档示例。

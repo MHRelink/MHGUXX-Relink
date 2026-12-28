@@ -390,39 +390,6 @@
       "shell_parameters.bin"
     ]
   },
-  "hammer-extreme": {
-    "converter": "frontier-handoff",
-    "style": 51002,
-    "weapon": 2,
-    "build": [
-      "values.inc",
-      "jungle_ids.h",
-      "particles.inc"
-    ]
-  },
-  "hunting-horn-extreme": {
-    "converter": "frontier-handoff",
-    "style": 51212,
-    "weapon": 12,
-    "build": [
-      "scores.inc"
-    ]
-  },
-  "lance-extreme": {
-    "converter": "frontier-handoff",
-    "style": 51003,
-    "weapon": 3,
-    "build": [
-      "lance_attack_profiles.inc",
-      "lance_edges.inc",
-      "lance_events.inc",
-      "s4_motion_ids.h",
-      "guard_layers.inc",
-      "curve_times.inc",
-      "extra_layers.inc",
-      "group4001.inc"
-    ]
-  },
   "long-sword-extreme": {
     "converter": "mhfz-weapon-port",
     "motion_bank": "frontier_ls",

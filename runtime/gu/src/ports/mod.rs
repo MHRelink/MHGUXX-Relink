@@ -1,4 +1,4 @@
-//! Controller ports from mhgu-mods 0f76432 and the 20261227 Frontier handoff.
+//! MIT controller ports from mhgu-mods 0f76432. Opt in separately for each controller.
 #[cfg(feature = "accel-axe")]
 mod accel_axe;
 mod damage_numbers;
@@ -22,12 +22,6 @@ mod frontier;
 mod great_sword_extreme;
 #[cfg(feature = "gunlance-extreme")]
 mod gunlance_extreme;
-#[cfg(any(
-    feature = "hammer-extreme",
-    feature = "hunting-horn-extreme",
-    feature = "lance-extreme"
-))]
-mod handoff;
 #[cfg(feature = "long-sword-extreme")]
 mod long_sword_extreme;
 pub(crate) mod magnet_spike;
@@ -91,12 +85,6 @@ pub(crate) enum Port {
     #[cfg(feature = "gunlance-extreme")]
     #[serde(rename = "gunlance-extreme")]
     GunlanceExtreme,
-    #[cfg(feature = "hammer-extreme")]
-    HammerExtreme,
-    #[cfg(feature = "hunting-horn-extreme")]
-    HuntingHornExtreme,
-    #[cfg(feature = "lance-extreme")]
-    LanceExtreme,
     #[cfg(feature = "long-sword-extreme")]
     #[serde(rename = "long-sword-extreme")]
     LongSwordExtreme,
@@ -169,12 +157,6 @@ impl Port {
             Self::GreatSwordExtreme => Some(10),
             #[cfg(feature = "gunlance-extreme")]
             Self::GunlanceExtreme => Some(15),
-            #[cfg(feature = "hammer-extreme")]
-            Self::HammerExtreme => Some(51002),
-            #[cfg(feature = "hunting-horn-extreme")]
-            Self::HuntingHornExtreme => Some(51212),
-            #[cfg(feature = "lance-extreme")]
-            Self::LanceExtreme => Some(51003),
             #[cfg(feature = "long-sword-extreme")]
             Self::LongSwordExtreme => Some(12),
             #[cfg(feature = "switch-axe-extreme")]
@@ -228,14 +210,6 @@ impl Port {
         }
     }
     pub(crate) fn prepare(self) -> Result<Prepared, String> {
-        #[cfg(any(
-            feature = "hammer-extreme",
-            feature = "hunting-horn-extreme",
-            feature = "lance-extreme"
-        ))]
-        if !handoff::prepare(self) {
-            return Err(format!("unsupported GU 1.4.0 weapon ABI for {self:?}"));
-        }
         if self == Self::MhguUtilities && !damage_numbers::available() {
             return Err("duplicate damage numbers service".into());
         }
@@ -349,12 +323,6 @@ impl Prepared {
             Port::GreatSwordExtreme => great_sword_extreme::install(),
             #[cfg(feature = "gunlance-extreme")]
             Port::GunlanceExtreme => gunlance_extreme::install(),
-            #[cfg(feature = "hammer-extreme")]
-            Port::HammerExtreme => handoff::install(port),
-            #[cfg(feature = "hunting-horn-extreme")]
-            Port::HuntingHornExtreme => handoff::install(port),
-            #[cfg(feature = "lance-extreme")]
-            Port::LanceExtreme => handoff::install(port),
             #[cfg(feature = "long-sword-extreme")]
             Port::LongSwordExtreme => long_sword_extreme::install(),
             #[cfg(feature = "switch-axe-extreme")]
