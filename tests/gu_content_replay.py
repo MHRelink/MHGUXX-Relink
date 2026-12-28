@@ -67,8 +67,22 @@ def load_adapter(g):
         g.files[(SAVE, backup) if backup else SAVE] = bytes(g.cpu.mem_read(addr, size))
         return 0
 
+    g.hud_entries, g.hud_draws = {}, []
+
+    def hud(code, addr, value, width):
+        op, count = divmod(code, 256)
+        if not op:
+            assert count in (0, 1) and count not in g.hud_entries and base < addr < text_end
+            g.hud_entries[count] = addr
+        elif op in (6, 7):
+            assert (count == 2 if op == 6 else 0 < count <= 120)
+            size = 16 if op == 6 else 8 + count
+            record = bytes(g.cpu.mem_read(addr, size))
+            g.hud_draws.append(record if op == 6 else record[8:].decode())
+        return 1
+
     for i, fn in enumerate((lambda align, size, *_: g.alloc(size), lambda *_: 0, attach, log, load, store,
-                            lambda *_: 0xffffffff, lambda *_: 1, lambda *_: 0)):
+                            lambda *_: 0xffffffff, hud, lambda *_: 0)):
         code = g.alloc(4)
         g.stub(code, fn)
         g.put(services+4*i, code)
@@ -166,6 +180,146 @@ def legacy(g, send):
         assert all(g.run(g.get(stage+4), i) for i in (70, 71)), g.logs[-6:]
         print('frontier_maps.nro + Relink: both maps registered')
     print('Old SDK descriptor lookup, JSON scan, ABI registrations and duplicate protection OK')
+
+
+def optional_ports(g, send, names):
+    from gu_ports import ports
+    from unicorn import UC_HOOK_CODE, arm_const as arm
+    from verify_style import setup_controller, CHANGE_ACTION
+    chosen = {ports.PORTS[n]['weapon']: ports.PORTS[n]['style'] for n in names if n in ports.handoff.SOURCES}
+    # Capture registered controller pointers without adding test-only entry points to the guest.
+    register, selected = service(g)
+    controllers = {}
+
+    def capture(cpu, *_):
+        desc = cpu.reg_read(arm.UC_ARM_REG_R0)
+        controllers[g.get(desc)] = g.get(desc+20)
+
+    trace = g.cpu.hook_add(UC_HOOK_CODE, capture, begin=register, end=register)
+    for name in names:
+        batch, _ = ports.registration(name)
+        payload = ports.encode(batch)
+        send(payload)
+        if name in ports.handoff.SOURCES:
+            send(payload, 2)
+        print('Optional port registered:', name)
+    g.cpu.hook_del(trace)
+    if not chosen:
+        return
+    if 'mhgu-utilities' not in names:
+        send(b'{"ports":["mhgu-utilities"]}')
+    assert g.hud_entries.keys() == {0, 1}
+    frame = g.hud_entries[1]
+    g.run(frame, 1, 0, 0, 0)
+    g.files[SAVE] = character_save(chosen)
+    select_character(g, 0)
+    for weapon, style in chosen.items():
+        assert g.run(selected, weapon) == style, (weapon, style, g.logs[-4:])
+        assert controllers[style] and g.get(controllers[style]+12) == style
+    if 12 in chosen:
+        assert {0x649C48, 0x11CAC78, 0x176AD0} <= g.hooks.keys()
+    if 3 in chosen:
+        assert {0xE23C8, 0x29DEF8, 0x2EE5A4, 0x2A3E50} <= g.hooks.keys()
+        # Both internal callbacks must replay the displaced words and resume at GU's next instruction.
+        g.cpu.reg_write(arm.UC_ARM_REG_R4, 0x120000)
+        assert g.run(g.hooks[0x29DEF8], until=0x29DF00) == 0x2808
+        assert g.cpu.reg_read(arm.UC_ARM_REG_R1) == 0x122808
+        g.cpu.reg_write(arm.UC_ARM_REG_R9, 0)
+        replace(g, 0x2F0670, lambda *_: 7)
+        assert g.run(g.hooks[0x2EE5A4], until=0x2EE5B0) == 7
+
+    actor, eq, _ = hunters(g)
+    control, quest, record, inputs = (g.alloc(n) for n in (1024, 4096, 256, 64))
+    g.put(0x188CA48, control)
+    g.put(0x188AD90, quest)
+    g.put(quest+80, 2)
+    g.put(quest+164, record)
+    g.put(record+8, 123)
+    g.put(actor+0x13cc, 1)
+    g.put(actor+0x13d6, 100)
+    g.put(actor+0x1c, 0x3f800000)
+    g.put(actor+0x13e0, 0x447a0000)
+    g.cpu.mem_write(actor+0x2749, b'\x01')
+    g.cpu.mem_write(eq+0x356, struct.pack('<3H', 1, 2, 3))
+    setup_controller(g, actor)
+    replace(g, g.originals[CHANGE_ACTION], lambda p, group, slot, _: action(g, p, group, slot))
+    for addr in (0x2F1900, 0x2A98AC, 0x27F678, 0x2A25F0):
+        replace(g, addr, lambda *_: 0)
+    motions = []
+
+    def submit_motion(p, request, *_):
+        motion = g.get(request)
+        motions.append(motion)
+        g.put(p+0x4b4, 0x500+motion-5000)
+        g.cpu.mem_write(p+0x500, struct.pack('<ff', 0, 47 if motion == 5023 else 150))
+
+    def draw():
+        g.hud_draws.clear()
+        g.run(frame, 0, 0x44a00000, 0x44340000, 0)  # 1280 x 720
+
+    replace(g, 0x2A8D10, submit_motion)
+    for kind, vt, key in [(2, 0x174AC20, 0x40), (12, 0x174FB80, 0x40), (3, 0x174B4F0, 0x20)]:
+        if kind not in chosen:
+            continue
+        g.put(actor, vt)
+        g.put(g.run(g.get(vt+20))+16, 0x1886BB8)
+        g.cpu.mem_write(eq+0x4d4, bytes([kind]))
+        action(g, actor, 1, 0)
+        g.put(actor+0x13fc, key)
+        g.put(actor+0x1404, key)
+        ctrl = controllers[chosen[kind]]
+        g.put(actor+0x1410, 100 if kind == 2 else 0)
+        motions.clear()
+        tick = g.get(ctrl)
+        assert g.run(tick, actor, inputs) == 0
+        assert state(g, actor) == (16, 0x8004 if kind == 3 else 0x8000)
+        g.put(actor+0x1404, 0)
+        for _ in range(4 if kind == 12 else 1):
+            g.run(tick, actor, inputs)
+        assert motions == [{2: 5023, 12: 5047, 3: 5046}[kind]], (kind, motions, g.logs[-3:])
+        if kind == 2:
+            # Release after 296 ticks: 54 ticks of windup plus 240 to reach rank 5.
+            g.put(actor+0x1c, 0x41000000)
+            for _ in range(36):
+                g.run(tick, actor, inputs)
+            g.put(actor+0x13fc, 0)
+            g.run(tick, actor, inputs)
+            g.put(actor+0x1c, 0x3f800000)
+            g.run(tick, actor, inputs)
+            assert motions == [5023, 5085] and state(g, actor) == (16, 0x8001)
+        g.run(frame, 1, 0, 0, 0)
+        draw()
+        if kind == 12:
+            assert '可演奏旋律' in g.hud_draws
+            hit, enemy = actor+0x3020, g.alloc(0x1430)
+            g.put(hit+12, actor)
+            g.put(hit+109, 1)
+            g.put(enemy+0x1428, g.alloc(4))
+            replace(g, 0x11CAC78, lambda *_: 9)
+            for serial in (1, 1, *range(2, 22)):
+                g.put(hit+52, serial)
+                assert g.run(g.hooks[0x11CAC78], actor, hit, enemy, 1) == 9
+                if serial in (1, 21):
+                    g.run(frame, 1, 0, 0, 0)
+                    draw()
+                    assert f'{min(serial, 20):2}/20' in g.hud_draws
+        if kind == 3:
+            empty = list(g.hud_draws)
+            assert empty
+            g.cpu.reg_write(arm.UC_ARM_REG_R9, actor)
+            for off, value in [(0x31e0, 1), (0x3256, 2), (0x2510, 16)]:
+                g.cpu.mem_write(actor+off, bytes([value]))
+            replace(g, 0x2F0670, lambda *_: 1)
+            for _ in range(3):
+                assert g.run(g.hooks[0x2EE5A4], until=0x2EE5B0) == 1
+            g.run(frame, 1, 0, 0, 0)
+            draw()
+            assert len(g.hud_draws) > len(empty), 'three confirmed guards should fill the first socket'
+        g.run(g.get(ctrl+4), actor, 5)  # Retired
+        g.run(g.get(ctrl+4), 0xdead0000, 5)
+        draw()
+        assert not g.hud_draws
+    print('Extreme style selection, local motion requests, HUD and retirement passed:', sorted(chosen))
 
 
 def weapon_ports(g, send):
@@ -2159,12 +2313,7 @@ if __name__ == '__main__':
             weapon_ports(*start(image, batches, 0x1001))
             registration_tables(*start(image, batches))
             if names := os.environ.get('GU_REPLAY_PORTS'):
-                import gu_ports
-                _, submit = start(image, batches)
-                for name in names.split(','):
-                    batch, _ = gu_ports.ports.registration(name)
-                    submit(gu_ports.ports.encode(batch))
-                    print('Optional port registered:', name)
+                optional_ports(*start(image, batches), names.split(','))
             controlled_species(*start(image, batches, mixed=True))
         styles(game)
         custom_moves(*start(image, batches))

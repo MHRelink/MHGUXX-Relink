@@ -1750,6 +1750,7 @@ static void frame_update(Cpu *c) {
         memcpy(&c->r[0], &dt, 4);
         guest_call(c, plugins[i].on_update);
     }
+    gu_styles_update(c);
     input_frame();  // (Forge reads the input when it draws, after the updates: the plugins' view is the last frame's)
     overlay_frame(c);
     c->r[0] = ret[0], c->r[1] = ret[1], c->v.f[0] = s0;

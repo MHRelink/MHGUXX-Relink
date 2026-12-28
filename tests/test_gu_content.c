@@ -636,7 +636,9 @@ int main(int argc, char **argv) {
     assert(shared ? descriptors >= 30 : descriptors == 0);
     assert((scans > 0) == (mixed && !collision));
     assert(gu_hud_enabled() == (!collision && !invalid && !full));
+    assert(gu_hud_menu_enabled() == gu_hud_enabled());
     Cpu saved = cpu;
+    gu_styles_update(&cpu);  // No weapon callback in the utilities-only fixture.
     gu_hud_frame(&cpu, hud_draw, 1, 0, 0, 0);
     gu_hud_frame(&cpu, hud_draw, 0, 1280, 720, 0.016f);
     assert(!memcmp(&cpu, &saved, sizeof cpu));

@@ -1957,7 +1957,7 @@ static int rm_ui_select_draw(const char *l, const char *opts, int idx) {
     return idx;
 }
 
-static uint32_t gu_damage_draw(unsigned op, const void *data, unsigned count, uint32_t value, float width) {
+static uint32_t gu_content_draw(unsigned op, const void *data, unsigned count, uint32_t value, float width) {
     if (op == 1) {
         bool on = value != 0;
         ImGui::Checkbox(static_cast<const char *>(data), &on);
@@ -1968,11 +1968,24 @@ static uint32_t gu_damage_draw(unsigned op, const void *data, unsigned count, ui
         ImGui::SliderInt(static_cast<const char *>(data), &size, 75, 150, "%d", ImGuiSliderFlags_AlwaysClamp);
         return size;
     }
+    if (op == 7) {
+        ImVec2 origin;
+        memcpy(&origin, data, sizeof origin);
+        if (!std::isfinite(origin.x) || !std::isfinite(origin.y) || !(width > 0 && width < 512)) return 0;
+        const char *s = static_cast<const char *>(data) + sizeof origin;
+        ImGui::GetForegroundDrawList()->AddText(nullptr, width, origin, value, s, s + count);
+        return 1;
+    }
     ImVec2 points[22];
     if (count > 22) return 0;
     memcpy(points, data, count * sizeof *points);
     for (unsigned i = 0; i < count; ++i)
         if (!std::isfinite(points[i].x) || !std::isfinite(points[i].y)) return 0;
+    if (op == 6) {
+        if (count != 2 || !(width >= 0 && width < 128)) return 0;
+        ImGui::GetForegroundDrawList()->AddRectFilled(points[0], points[1], value, width);
+        return 1;
+    }
     auto *list = ImGui::GetBackgroundDrawList();
     if (op == 5) list->AddConcavePolyFilled(points, count, value);
     else if (width > 0 && width < 128) list->AddPolyline(points, count, value, width, op == 4 ? ImDrawFlags_Closed : ImDrawFlags_None);
@@ -2113,8 +2126,8 @@ void overlay_frame(void *cpu) {
                 for (int i = 0; i < n; i++) ImGui::BulletText("%s", names[i]);
             }
             if (ImGui::CollapsingHeader("Plugin UI")) {
-                if (gu_hud_enabled() && ImGui::TreeNode("MHGU Utilities")) {
-                    gu_hud_frame(cpu, gu_damage_draw, 1, 0, 0, 0);
+                if (gu_hud_menu_enabled() && ImGui::TreeNode("MHGU Utilities")) {
+                    gu_hud_frame(cpu, gu_content_draw, 1, 0, 0, 0);
                     ImGui::TreePop();
                 }
                 forge_imgui_run(cpu, FORGE_IMGUI_RENDER);
@@ -2127,7 +2140,7 @@ void overlay_frame(void *cpu) {
     forge_imgui_run(cpu, FORGE_IMGUI_FREE_RENDER);
     if (gu_hud_enabled()) {
         const auto &hud_io = ImGui::GetIO();
-        gu_hud_frame(cpu, gu_damage_draw, 0, hud_io.DisplaySize.x, hud_io.DisplaySize.y, hud_io.DeltaTime);
+        gu_hud_frame(cpu, gu_content_draw, 0, hud_io.DisplaySize.x, hud_io.DisplaySize.y, hud_io.DeltaTime);
     }
 #ifdef MHGU_OHOS
 #endif

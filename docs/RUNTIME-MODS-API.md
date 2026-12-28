@@ -692,7 +692,7 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 裸 JSON 不会自动申请 RM `content_id`，游戏 ID 需自行避让原版、其他模组和已发布存档，不能把目录 ID 当表索引。
 
 - `ports` 是内置控制器名称数组，例如 `{"ports":["mh4u-maps"]}`。按 [mhgu-mods 0f76432 的导入步骤](../sdk/runtime-mod/README.md#81-导入-mhgu-mods-注册数据) 生成批次。默认镜像支持 `frontier-maps`（70）、`mh4u-maps`（60）、`frontier-equipment`、`mhgu-utilities`、`tonfa`（类型/风格 17，图标 254）和 `magnet-spike`（16，255）。后两者先校验本地动作、特效与音效表，再登记副手模板、收放/活塞、腾空反弹，或斩打变形、标记、吸附离脱和磁缚等控制逻辑。
-- 选装 `accel-axe`（18，253）、`tarnished`（100，252）、六个极之型（风格 10..15）及六个怪物包须提前编入对应 feature。未编入、名称未知、重复包、重复地图/物种/图标或缺少所需运行时表会被拒绝。包内物种、地图和图标由控制器登记，不再重复填入 `monsters/maps/icons`；素材、奖励和任务仍随批次提交。`ports` 不是外部脚本路径。上游用代码处理的存档、招式和场景行为不会被虚构为独立转换表。
+- 选装 `accel-axe`（18，253）、`tarnished`（100，252）、原六个极之型（风格 10..15）、`hammer-extreme`（大锤 51002）、`hunting-horn-extreme`（狩猎笛 51212）、`lance-extreme`（长枪 51003）及六个怪物包须提前编入对应 feature。后三种极之型使用[交接包导入流程](../sdk/runtime-mod/README.md#极之型大锤狩猎笛和长枪)，不包含在 `extreme` 中。未编入、名称未知、重复包、重复地图/物种/图标或缺少所需运行时表会被拒绝。包内物种、地图和图标由控制器登记，不再重复填入 `monsters/maps/icons`；素材、奖励和任务仍随批次提交。`ports` 不是外部脚本路径。上游用代码处理的存档、招式和场景行为不会被虚构为独立转换表。
 
 **RM 目录与实例**：WASM `rm_catalog_v1(&row)`、Native `rm_native_catalog_v1(api,&row)` 和 Lua §5.3.1/§5.3.3 共用目录。用 [RmCatalogV1](../runtime/mod_native_content.h) 清零后设 `size=sizeof row`、`op`、`kind`，字符串须以 NUL 结束。成功返回 0，失败或未找到返回 -1。
 

@@ -10,9 +10,11 @@ extern "C" {
 
 struct Cpu;
 
-// Private GU damage overlay. The host copies geometry on the game thread.
+// Private GU damage and weapon overlays. The host copies geometry on the game thread.
 typedef uint32_t (*GuHudDraw)(unsigned op, const void *data, unsigned count, uint32_t value, float width);
 int gu_hud_enabled(void);
+int gu_hud_menu_enabled(void);
+void gu_styles_update(void *cpu);
 void gu_hud_frame(void *cpu, GuHudDraw draw, int menu, float w, float h, float dt);
 
 typedef struct {

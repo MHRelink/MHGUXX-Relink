@@ -224,41 +224,59 @@ static void gu_monster(Cpu *c) {
     memcpy(G2H(src + sizeof view), &out, sizeof out);
 }
 
-static uint32_t hud_entry, staged_hud;
+// Slot 0: damage numbers + settings; slot 1: weapon updates + foreground HUD.
+static uint32_t hud_entry[2], staged_hud[2];
 static _Thread_local GuHudDraw hud_draw;
 static _Thread_local int hud_menu;
 
-int gu_hud_enabled(void) { return hud_entry != 0; }
+int gu_hud_enabled(void) { return hud_entry[0] || hud_entry[1]; }
+int gu_hud_menu_enabled(void) { return hud_entry[0] != 0; }
+
+// Keep quest state current even when rendering is disabled or the window is hidden.
+void gu_styles_update(void *cpu) {
+    if (!cpu || !hud_entry[1]) return;
+    Cpu *c = cpu, saved = *c;
+    c->r[0] = 1;
+    guest_call(c, hud_entry[1]);
+    *c = saved;
+}
 
 void gu_hud_frame(void *cpu, GuHudDraw draw, int menu, float w, float h, float dt) {
-    if (!cpu || !hud_entry || hud_draw) return;
+    if (!cpu || !draw || !gu_hud_enabled() || hud_draw) return;
     Cpu *c = cpu, saved = *c;
     hud_draw = draw;
     hud_menu = menu;
-    c->r[0] = menu;
-    memcpy(&c->r[1], &w, 4);
-    memcpy(&c->r[2], &h, 4);
-    memcpy(&c->r[3], &dt, 4);
-    guest_call(c, hud_entry);
+    for (unsigned i = 0; i < (menu ? 1u : 2u); ++i) {
+        if (!hud_entry[i]) continue;
+        c->r[0] = menu;
+        memcpy(&c->r[1], &w, 4);
+        memcpy(&c->r[2], &h, 4);
+        memcpy(&c->r[3], &dt, 4);
+        guest_call(c, hud_entry[i]);
+        *c = saved;
+    }
     hud_draw = NULL;
-    *c = saved;
 }
 
 static void gu_hud(Cpu *c) {
     uint32_t op = c->r[0] >> 8, n = c->r[0] & 255, p = c->r[1];
     c->r[0] = 0;
-    if (!op && !n && pending && !hud_entry && !staged_hud && in_text(p)) {
-        staged_hud = p;
+    if (!op && n < 2 && pending && !hud_entry[n] && !staged_hud[n] && in_text(p)) {
+        staged_hud[n] = p;
         c->r[0] = 1;
         return;
     }
-    if (!hud_draw || !p || !op || op > 5 || (op <= 2) != !!hud_menu) return;
+    if (!hud_draw || !p || !op || op > 7 || (op <= 2) != !!hud_menu) return;
     if (hud_menu) {
         for (n = 0; n < 128; ++n) {
             if (p + n < p || !kernel_mapped(p + n, 1)) return;
             if (!LD8(p + n)) break;
         }
         if (!n || n == 128) return;
+    } else if (op == 7) {  // one float2, then exactly n UTF-8 bytes
+        if (!n || n > 120 || p > UINT32_MAX - 8 - n || !kernel_mapped(p, 8 + n)) return;
+    } else if (op == 6) {
+        if (n != 2 || !kernel_mapped(p, 16)) return;
     } else if (n < (op == 5 ? 3u : 2u) || n > 22 || !kernel_mapped(p, n * 8)) return;
     float width;
     memcpy(&width, &c->r[3], 4);
@@ -272,7 +290,7 @@ static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
     c->r[1] = size;
     c->r[2] = rm_monster_batch_owner();
     int before = count;
-    staged_hud = 0;
+    memset(staged_hud, 0, sizeof staged_hud);
     guest_call(c, image.apply);
     if (count < 0) return 1;
     if (c->r[0]) {
@@ -292,7 +310,7 @@ static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
         count = -1;
         return 1;
     }
-    if (staged_hud) hud_entry = staged_hud;
+    for (unsigned i = 0; i < 2; ++i) if (staged_hud[i]) hud_entry[i] = staged_hud[i];
     committed = true;
     count = 0;
     return 0;

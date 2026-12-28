@@ -10,6 +10,7 @@ import tomllib
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import zipfile
 import zlib
 
 from gu_ports import populate, ports
@@ -104,7 +105,7 @@ class TestPorts(unittest.TestCase):
         self.assertFalse((self.out/'runtime_mods').exists())
         dest = self.out/'converter'
         self.assertEqual({p.name for p in dest.iterdir()}, ports.PORTS.keys())
-        self.assertEqual(len(ports.PORTS), 20)
+        self.assertEqual(len(ports.PORTS), 23)
         for port in ports.PORTS.values():
             if 'motion_bank' in port:
                 suffix = '.' + timing.WEAPONS[port['motion_bank']][2].decode().lower()
@@ -146,7 +147,19 @@ class TestPorts(unittest.TestCase):
             self.assertIn(json.dumps(icon['path']), source)
         paths = set(re.findall(r'env!\("RELINK_GU_ASSETS"\),\s*"/([^"\n]+)"', source))
         self.assertEqual(len(paths), 45)
-        self.assertEqual(paths, {f'{n}/target/assets/{f}' for n, d in ports.PORTS.items() for f in d.get('build', [])})
+        self.assertEqual(paths, {f'{n}/target/assets/{f}' for n, d in ports.PORTS.items()
+                                 if d.get('converter') != 'frontier-handoff' for f in d.get('build', [])})
+        handoff = {n: d for n, d in ports.PORTS.items() if d.get('converter') == 'frontier-handoff'}
+        self.assertEqual(handoff.keys(), ports.handoff.SOURCES.keys())
+        for folder, name, weapon, style in [('hammer', 'hammer-extreme', 2, 51002),
+                ('horn', 'hunting-horn-extreme', 12, 51212), ('lance', 'lance-extreme', 3, 51003)]:
+            self.assertEqual((handoff[name]['weapon'], handoff[name]['style']), (weapon, style))
+            self.assertEqual(ports.load(dest/name/'content.json'), {'ports': [name]})
+            path = runtime/'handoff'/folder
+            local = {p.name for p in path.rglob('*.h')} | {'relink.h'}
+            includes = {Path(h).name for p in path.rglob('*') if p.suffix in ('.c', '.h')
+                        for h in re.findall(r'#include "([^"]+)"', p.read_text('utf8'))}
+            self.assertEqual(includes - local, set(handoff[name]['build']))
         features = tomllib.loads((ROOT/'runtime/gu/Cargo.toml').read_text('utf8'))['features']
         self.assertEqual(set(features)-{'extreme','replay'}, {n for n, d in ports.PORTS.items() if 'build' in d})
 
@@ -221,6 +234,47 @@ class TestPorts(unittest.TestCase):
             p.write_bytes(data)
             with self.assertRaises(ValueError):
                 ports.convert_input(p, True)
+
+    def test_frontier_handoff_limits(self):
+        bad = self.root/'bad.zip'
+        bad.write_bytes(b'not a ZIP')
+        for name, opts, message in [('hammer-extreme', {}, 'missing --frontier-handoff'),
+                ('all', dict(frontier_handoff=bad), 'invalid 20261227 handoff'),
+                ('all', dict(frontier_handoff=bad, plugins=self.root), 'without other source'),
+                ('tonfa', dict(frontier_handoff=bad), 'requires handoff'),
+                ('lance-extreme', dict(frontier_handoff=bad, frontier_pack=bad), 'packaged ports'),
+                ('lance-extreme', dict(frontier_pack=bad, data_only=True), 'missing --frontier-handoff')]:
+            with self.assertRaisesRegex(ValueError, message):
+                ports.export([name], self.out, **opts)
+        with zipfile.ZipFile(bad, 'w') as z:
+            z.writestr('MHGU/SHA256SUMS.txt', 'untrusted')
+            z.writestr('../unwanted', 'ignored')
+        with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+            ports.export(['hammer-extreme'], self.out, frontier_handoff=bad)
+        self.assertEqual(os.listdir(self.root), [bad.name])
+
+    @unittest.skipUnless(os.environ.get('RELINK_FRONTIER_HANDOFF'), 'requires a local 20261227 source ZIP')
+    def test_frontier_handoff(self):
+        handoff = Path(os.environ['RELINK_FRONTIER_HANDOFF'])
+        ports.export(['all'], self.out, data_only=True, frontier_handoff=handoff)
+        installed = self.root/'installed'
+        self.assertEqual(set(ports.export(['all'], installed, frontier_handoff=handoff)), ports.handoff.SOURCES.keys())
+        for name, count in [('hammer-extreme', 287), ('hunting-horn-extreme', 227), ('lance-extreme', 423)]:
+            data = self.out/'converter'/name
+            mod = installed/'runtime_mods'/('gu-'+name)
+            profile = ports.PORTS[name]
+            bank = f"romfs/nativeNX/arc/player/quest/w{profile['weapon']:02}.arc"
+            arc = (mod/bank).read_bytes()
+            self.assertEqual(arc, (data/bank).read_bytes())
+            self.assertEqual(struct.unpack_from('<4s2xH', arc), (b'ARC\0', count))
+            self.assertEqual((data/'content.json').read_bytes(), (mod/'content.json').read_bytes())
+            self.assertGreater(len((data/'events.csv').read_bytes().splitlines()), 1)
+            assets = installed/'plugins'/name/'target/assets'
+            self.assertEqual(set(os.listdir(assets)), set(profile['build']))
+            for path in assets.iterdir():
+                self.assertEqual(path.read_bytes(), (data/'target/assets'/path.name).read_bytes())
+        self.assertFalse(list(self.root.rglob('*.nro')))
+        self.assertFalse(list(self.root.rglob('*.c')))
 
     def test_frontier_pack_limits(self):
         bad = self.root/'bad.7z'
