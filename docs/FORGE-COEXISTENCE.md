@@ -9,7 +9,7 @@
 
 - 全量桥成本/风险远大于收益：要重做 NRO 加载、Forge API 导入表、Forge ImGui/NVN/文件/纹理/键位/插件依赖，并让两套 hook 引擎（RM 托管 hook + Forge detour）在同一地址链上共存；任意客机代码不可回滚，和 RM 的冲突/审计/回退模型冲突。
 - 二进制里 Forge 仍在：旧 `.nro` 插件继续走 Forge 共存即可；RM 新模组用三端 API 重写。
-- 上游 Forge 仍在变化（PR #613 126→510 插件尚未合并，维护者在等 “impending mod changes”）；追兼容是移动靶。
+- 上游 Forge 仍在变化（PR #613 126→510 插件尚未合并，维护者在等 “impending mod changes”）；追兼容是移动靶。本 fork 已在 run204 把模块上限做到 **1024（1022 个 Forge 插件）**、kernel regions 4096（见 §1.1），高于上游提案；上游若合并再对账。
 - 人力优先给注册机 §5.3.8、真实游戏逐屏验证和标杆模组重写。
 
 **实际提供的是三座窄桥 + 共存体验**：
@@ -40,7 +40,7 @@
 | 生命周期 | `stage`（init）→ `asset`/`views`（`host.frame`，首次 tick 前）→ `tick(api, handle, seconds)`（每 `host.frame` 一次，`dt` 有限且 ≥0）→ `stop(api, handle)`（卸下/关闭） | 首次 tick：`m->init`（如有）→ `onLoad`（版本检查，超 FORGE 2.0 返回 `RM_SCOPE_VERSION (-5)`）→ `onInit` → `onUpdate(dt)`；停止后 `active=false`，hook 转发 predecessor、文件句柄关闭；**代码、hook 入口、guest 全局常驻到进程退出**，无热卸载/自动回滚；重新装备会复用已初始化状态（不再跑 `onLoad/onInit/DT_INIT`）；owner 必须提供资源回退（export 或所需能力缺失时用纯资源版本） |
 | ImGui | `forge_onImGuiInit/Render/FreeRender` 经 Forge 的 ImGui 入口调用（受支持的 `ig*` 子集）；`forge_graphics_isMenuVisible` | NVN 回调、TLS、未支持 import 的插件拒绝；`igImFileWrite` 拒绝；不支持的 ImGui 调用在 `forge_imgui.c` 层限制 |
 | 安全启动 | `MHGU_DISABLE_FORGE=1`（或 `on/true/yes`；`0/off/false/no` 关闭） | 跳过全局 Forge `.nro` 插件加载，且 `scope_stage` 返回 `RM_SCOPE_UNSUPPORTED (-4)`（记录原因）；Forge 内置菜单、RM Lua/WASM/native 与内置 GU 注册仍工作 |
-| 上限 | `nscopes < MAX_PLUGINS`（126）；`g_nmodules < MAX_MODULES`（128；main+sdk+subsdk+全局 Forge 插件+scoped 共用）；插件内存 `PLUGIN_END`/`PLUGIN2_END`；gates 256；句柄 128 | 上游 PR #613（`MAX_MODULES` 128→512 / regions 1024→2048）**未合并**；合并后此表需更新；当前 scoped 与全局 Forge 插件共享模块表 |
+| 上限 | `MAX_MODULES` **1024**（main+sdk+subsdk+全局 Forge 插件+scoped 共用）；`MAX_PLUGINS` **1022**（`nscopes`/全局插件各自与共用 `g_nmodules` 检查）；kernel `MAX_REGIONS` **4096**（每 module image 3 个 region：text/rodata/data+bss）；插件 guest 内存 `PLUGIN_BASE..PLUGIN_END` 12 MiB + `PLUGIN2_BASE..PLUGIN2_END` 128 MiB（按 64 KiB 对齐）；hooks/tramp 表 **2048**、解释器函数 **1024**、kept **2048**、每 scope gates 256、句柄 128 | run204：`rt.h MAX_MODULES 128→1024`、`kernel.c MAX_REGIONS 1024→4096`（+ `_Static_assert`）；实机 1022 个 silent 插件全部加载、第 1023 个报 `at most 1022 plugins`；上游 PR #613（512/2048）仍 open，本 fork 直接 1024；hooks/interp/插件内存为独立上限，超大插件包仍可能先撞到（见 `evidence/p2/run204-forge-1024.txt`） |
 
 错误码（`runtime/mod_native_scoped.h`）：`RM_SCOPE_INVALID=-1`、`DUPLICATE=-2`、`FULL=-3`、`UNSUPPORTED=-4`、`VERSION=-5`、`HOOK=-6`。所有 stage/拒绝/tick 失败/停止都会记录 `[forge:scope]` 日志；`forge_finish_staging` 输出 `N companion(s) staged`。
 
@@ -103,7 +103,7 @@
 - 旧 SDK 内容迁移：旧 `mhgu-sdk`/`frontier_maps` 内容清单 → §5.3.8 的迁移脚本/校验（当前手工 + `forge-content-c`/`forge-bridge` 示例）。
 - 标杆 parity：用 RM 重写 2–3 个热门 Forge 插件（如任务标记、外观联动、装备 UI 类），记录功能/帧耗/行数对照；不提交外部插件源码/资源。
 - 共享状态 Forge 侧写入适配器（`rm.shared_*` / `forge_snapshot.lua` 已有 RM 侧，Forge 侧仍外部）。
-- 上游 PR #613 若合并（126→510 插件、regions 2048），更新本文 §1.1 上限与 `docs/RUNTIME-MODS-VS-FORGE` 历史说明。
+- 上游 PR #613 若合并（126→510 插件、regions 2048）：本 fork 已是 1024 模块/1022 插件/4096 regions（run204），同步上游时保留更大值并对账；更新本文 §1.1 与 `docs/RUNTIME-MODS-VS-FORGE` 历史说明。
 
 ## 6. 参考
 

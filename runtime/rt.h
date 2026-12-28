@@ -57,7 +57,9 @@ typedef struct Module {
     const char *mod;  // the mod it comes from (a subsdk), else NULL
 } Module;
 
-#define MAX_MODULES 128  // main + sdk + mods' subsdks + Forge plugins
+// main + sdk + mods' subsdks + Forge plugins/scoped companions. Raised from 128 to 1024
+// (1022 Forge plugins alongside main/sdk; >512 covers the deferred upstream PR #613).
+#define MAX_MODULES 1024
 extern Module g_modules[MAX_MODULES];
 extern int g_nmodules;
 extern int g_nexefs;  // the code modules of exefs/: main, sdk, then the mods' subsdks (g_modules[0..g_nexefs)); then Forge's

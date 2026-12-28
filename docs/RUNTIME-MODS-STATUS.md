@@ -6,7 +6,7 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-28，run203 后；PR #45/#44/#46/#47/#48/#49 已合入；0.29.0-preview 为合并前发布）
+## 当前状态快照（2026-12-28，run204 后；PR #45/#44/#46/#47/#48/#49 已合入；0.29.0-preview 为合并前发布；Forge 上限 1024/1022）
 
 - **可选极之型**：原六种之外，新增[大锤、狩猎笛、长枪](../sdk/runtime-mod/README.md#极之型大锤狩猎笛和长枪)三个独立 feature。GU 1.4.0 ARM 回放验证风格选择、大锤五档释放、狩猎笛演奏与命中去重、长枪突刺与格挡蓄槽、HUD 退出清理；渲染、动作资源、音效与联机仍需实机确认。
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**91 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **25**（1 skipped）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
@@ -714,6 +714,12 @@
 - **用户实机反馈的边界（如实记录）**：加工店→生产武器只有原版 14 类、道具箱→更改风格·狩技只有原版 6 风格，看不到“测试”。原因：本轮完成的是**注册/运行时身份**层（lookup 克隆、名称/数值/图标绑定、类型/style 元数据与占号、装备时 base 风格应用），未注入 GU 原生菜单：① 更改风格列表是 GU 6 条原生记录+8 行控件（需按 super-wzk `weapon/style/menu.rs`：0x548b7c open/0x5490fc update/0x557d78/0x54edec/0x54ee34/0x557d90/0x5c5500/0x5c55b0/0x637958/0x561270 注入自定义风格行、选择/应用/保存 style_id）；② 生产武器是 GU 14 类类别行 + 原生生产目录（需按 `weapon/trade/menu.rs`+`native.rs`：0x592fe0/0x593514 类别、0x6f2b30 open_smith、0x6f9438/0x6f53e4/0x6f8648/0x6f9b18 目录/行/详情、提交/素材等）；③ 自定义 style_id/type_id 的存档/联机同步（super-wzk profile/multiplayer）亦未接入。文档 HELP-WANTED §1/§2 与 evidence run183 已把“注册层可用 ≠ 原生菜单已显示”和下一步写清。
 - 测试计数更新：1021→1025 checks、941→945 leak（新增 `test_mhgu_weapon_type` +4 checks；`test_content_icon_record` 已在 run182）。
 
+## Forge module/plugin 上限 1024（run204，2026-12-28）
+
+- `runtime/rt.h`：`MAX_MODULES` 128→**1024**（`MAX_PLUGINS=1022`）；`runtime/kernel.c`：新增 `MAX_REGIONS 4096` + `_Static_assert(MAX_REGIONS >= 3*MAX_MODULES + 128)`，regions 数组/两处硬编码改用 `MAX_REGIONS`；`runtime/forge.c` 修正过期 hook 文案。未改 hooks 2048 / interp 1024 / kept 2048 / 插件 guest 内存 140 MiB / scoped gates 256。
+- 实机（Linux town，`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个插件 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；加载 1022 个 ~156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。
+- 验证：`make -j12`、`make ci`（1559 双后端）等；`tests/test_cheats.c` 等模块桩随 `MAX_MODULES` 编译通过。未验证：真实带 hook/回调的 512/1022 插件包、Android/Windows、长时帧率；下一次预览版需重建。证据 `evidence/p2/run204-forge-1024.*`。
+
 ## PR #47/#48/#49 合入（run203，2026-12-28；0.29 发布后）
 
 - #47 WASM 前景 HUD；#48 怪物控制器 10–26/磁斩锤/world/Frontier 工具（导出 52→56）；#49 Akumi-xu 战斗回执 + 姿态/命中链扩展（导出 →**57**）。
@@ -808,7 +814,7 @@
 - **可选工具编译验证**：从 `super-wzk/mhgu-mods` 固定提交 `0f76432b`（临时仓库）用 PR 的 `build_port_tools.py` 构建 → `frontier-monsters`/`frontier-motions`/`mh4u-stage-port`/`dalamadur-assets` 编译成功（27.83s；本机 cargo cache 缺 `mhgu-forge-sys` 索引元数据，临时去掉 `--offline` 联网解析；非 PR 缺陷）；`frontier-monsters.json` 控制器计数与测试/文档一致；非 PAC/无参数错误路径正确；生成二进制未提交。
 - **未验证/边界**：真实 Frontier PC / HY5 归档导出、`--with-parts` 真实 `w13w.mot`、`--frontier-media` 重建、实机蒙皮/粒子/音效/行为均未在本仓库复现（无游戏数据；作者亦注明未在本次提交重建/实测）；导出物为离线中间数据，非完整怪物包。
 - 证据：`evidence/p2/run188-pr42-merge.txt`、`run188-build-port-tools.log.txt`、`run188-frontier-monsters.json`；`evidence/README.md` 已登记。
-- 上游 PR 观察（未合并）：`morerokk/MHGURecomp#613`（Forge 上限 128→512 / regions 2048）仍 open，maintainer 评论暂缓等待 mod 改动；`#59` macOS 仍 open/冲突。若上游合并 #613，本 fork 同步上游时需更新 Forge 上限/`FORGE-COEXISTENCE.md`。
+- 上游 PR 观察（未合并）：`morerokk/MHGURecomp#613`（Forge 上限 128→512 / regions 2048）仍 open，maintainer 评论暂缓等待 mod 改动；`#59` macOS 仍 open/冲突。**本 fork 已在 run204 实现 1024 模块/1022 插件/4096 regions**；若上游合并 #613，同步时保留更大值并对账 `FORGE-COEXISTENCE.md`。
 
 ## PR #43 合并与验证（run189，2026-12-27）
 

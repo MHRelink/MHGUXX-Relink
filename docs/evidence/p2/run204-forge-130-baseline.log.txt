@@ -1,0 +1,833 @@
+[13:02:34.729] MHGUXX-Relink 0.29.0-preview-9-g9ee532c1
+[13:02:34.733] [ui] SDL 3.4.22, the system's (/usr/lib/libSDL3.so.0; built in: 3.4.18); video wayland
+[13:02:34.734] [config] mhguxx-relink.ini: windowed 1280x720, 3D 1280x720 (shape 1.778, FOV x1.00, HUD 1.778 wide), 60 fps, vsync low latency, MSAA 1x, FXAA on, AF 1x, face buttons by position, controller on in the background
+[13:02:34.734] [config] monster HP in Hub quests: x1.00 / 1.00 / 1.00 / 1.00 for 1-4 hunters, 0 quest(s) set apart
+[13:02:34.734] [config] Village quests at the Hub counter: on (their HP x1.50 first)
+[13:02:35.080] [vk] Steam Deck fixes: off (Auto, not a Steam Deck)
+[13:02:35.112] [vk] gpu 0: NVIDIA GeForce RTX 2060 (api 1.4.357)
+[13:02:35.113] [vk] using NVIDIA GeForce RTX 2060, driver 0x9b154080
+[13:02:35.113] [vk] depth24 stencil8: D24_UNORM_S8_UINT
+[13:02:35.244] [vk] polygon offsets on the D32S8 made for D24S8: not needed (D24S8)
+[13:02:35.244] [vk] features: divisor 1, custom border 1, BC 1, ASTC 0, exclusive full screen off 0
+[13:02:35.244] [vk] memory: 15.5 GB RAM, 11.1 GB of it free
+[13:02:35.283] [vk] swapchain 942x1014, 3 images (asked for 3), format 44, mailbox
+[13:02:35.284] [cpu] Intel(R) Core(TM) i7-10750H CPU @ 2.60GHz, 12 threads
+[13:02:35.284] [cpu] kernel 7.3.9-1-cachyos (x86_64)
+[13:02:35.284] [gamelib] /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/mhgugame.so (72695 + 28089 functions)
+[13:02:35.320] loaded main  at 00200000 size 02147000 syms 780
+[13:02:35.322] [vk] swapchain 942x1014, 3 images (asked for 3), format 44, mailbox
+[13:02:35.330] loaded sdk   at 02400000 size 00941000 syms 20490
+[13:02:35.919] relocated main  (232 imports bound to host functions)
+[13:02:35.923] relocated sdk   (0 imports bound to host functions)
+[13:02:35.926] [forge] [DEBUG] Initializing Forge...
+[13:02:35.926] [forge] [DEBUG] Version 2.0.0
+[13:02:35.926] [mods] ForgeLimit: romfs /home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs
+[13:02:35.926] [forge] [ERROR] p127.nro: skipped, at most 126 plugins can be loaded (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins)
+[13:02:35.926] [forge] [ERROR] p128.nro: skipped, at most 126 plugins can be loaded (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins)
+[13:02:35.926] [forge] [ERROR] p129.nro: skipped, at most 126 plugins can be loaded (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins)
+[13:02:35.926] [forge] [ERROR] p130.nro: skipped, at most 126 plugins can be loaded (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins)
+[13:02:35.934] loaded p001.nro at 03200000 size 00004000 syms 31
+[13:02:35.934] relocated p001.nro (1 imports bound to host functions)
+[13:02:35.934] [forge] plugin p001.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p001.nro)
+[13:02:35.934] loaded p002.nro at 03210000 size 00004000 syms 31
+[13:02:35.934] relocated p002.nro (1 imports bound to host functions)
+[13:02:35.934] [forge] plugin p002.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p002.nro)
+[13:02:35.934] loaded p003.nro at 03220000 size 00004000 syms 31
+[13:02:35.934] relocated p003.nro (1 imports bound to host functions)
+[13:02:35.934] [forge] plugin p003.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p003.nro)
+[13:02:35.934] loaded p004.nro at 03230000 size 00004000 syms 31
+[13:02:35.934] relocated p004.nro (1 imports bound to host functions)
+[13:02:35.934] [forge] plugin p004.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p004.nro)
+[13:02:35.934] loaded p005.nro at 03240000 size 00004000 syms 31
+[13:02:35.934] relocated p005.nro (1 imports bound to host functions)
+[13:02:35.934] [forge] plugin p005.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p005.nro)
+[13:02:35.934] loaded p006.nro at 03250000 size 00004000 syms 31
+[13:02:35.934] relocated p006.nro (1 imports bound to host functions)
+[13:02:35.934] [forge] plugin p006.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p006.nro)
+[13:02:35.935] loaded p007.nro at 03260000 size 00004000 syms 31
+[13:02:35.935] relocated p007.nro (1 imports bound to host functions)
+[13:02:35.935] [forge] plugin p007.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p007.nro)
+[13:02:35.935] loaded p008.nro at 03270000 size 00004000 syms 31
+[13:02:35.935] relocated p008.nro (1 imports bound to host functions)
+[13:02:35.935] [forge] plugin p008.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p008.nro)
+[13:02:35.935] loaded p009.nro at 03280000 size 00004000 syms 31
+[13:02:35.935] relocated p009.nro (1 imports bound to host functions)
+[13:02:35.935] [forge] plugin p009.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p009.nro)
+[13:02:35.935] loaded p010.nro at 03290000 size 00004000 syms 31
+[13:02:35.935] relocated p010.nro (1 imports bound to host functions)
+[13:02:35.935] [forge] plugin p010.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p010.nro)
+[13:02:35.935] loaded p011.nro at 032a0000 size 00004000 syms 31
+[13:02:35.935] relocated p011.nro (1 imports bound to host functions)
+[13:02:35.935] [forge] plugin p011.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p011.nro)
+[13:02:35.935] loaded p012.nro at 032b0000 size 00004000 syms 31
+[13:02:35.935] relocated p012.nro (1 imports bound to host functions)
+[13:02:35.935] [forge] plugin p012.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p012.nro)
+[13:02:35.935] loaded p013.nro at 032c0000 size 00004000 syms 31
+[13:02:35.935] relocated p013.nro (1 imports bound to host functions)
+[13:02:35.935] [forge] plugin p013.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p013.nro)
+[13:02:35.936] loaded p014.nro at 032d0000 size 00004000 syms 31
+[13:02:35.936] relocated p014.nro (1 imports bound to host functions)
+[13:02:35.936] [forge] plugin p014.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p014.nro)
+[13:02:35.936] loaded p015.nro at 032e0000 size 00004000 syms 31
+[13:02:35.936] relocated p015.nro (1 imports bound to host functions)
+[13:02:35.936] [forge] plugin p015.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p015.nro)
+[13:02:35.936] loaded p016.nro at 032f0000 size 00004000 syms 31
+[13:02:35.936] relocated p016.nro (1 imports bound to host functions)
+[13:02:35.936] [forge] plugin p016.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p016.nro)
+[13:02:35.936] loaded p017.nro at 03300000 size 00004000 syms 31
+[13:02:35.936] relocated p017.nro (1 imports bound to host functions)
+[13:02:35.936] [forge] plugin p017.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p017.nro)
+[13:02:35.936] loaded p018.nro at 03310000 size 00004000 syms 31
+[13:02:35.936] relocated p018.nro (1 imports bound to host functions)
+[13:02:35.936] [forge] plugin p018.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p018.nro)
+[13:02:35.936] loaded p019.nro at 03320000 size 00004000 syms 31
+[13:02:35.936] relocated p019.nro (1 imports bound to host functions)
+[13:02:35.936] [forge] plugin p019.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p019.nro)
+[13:02:35.936] loaded p020.nro at 03330000 size 00004000 syms 31
+[13:02:35.936] relocated p020.nro (1 imports bound to host functions)
+[13:02:35.936] [forge] plugin p020.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p020.nro)
+[13:02:35.936] loaded p021.nro at 03340000 size 00004000 syms 31
+[13:02:35.936] relocated p021.nro (1 imports bound to host functions)
+[13:02:35.936] [forge] plugin p021.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p021.nro)
+[13:02:35.937] loaded p022.nro at 03350000 size 00004000 syms 31
+[13:02:35.937] relocated p022.nro (1 imports bound to host functions)
+[13:02:35.937] [forge] plugin p022.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p022.nro)
+[13:02:35.937] loaded p023.nro at 03360000 size 00004000 syms 31
+[13:02:35.937] relocated p023.nro (1 imports bound to host functions)
+[13:02:35.937] [forge] plugin p023.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p023.nro)
+[13:02:35.937] loaded p024.nro at 03370000 size 00004000 syms 31
+[13:02:35.937] relocated p024.nro (1 imports bound to host functions)
+[13:02:35.937] [forge] plugin p024.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p024.nro)
+[13:02:35.937] loaded p025.nro at 03380000 size 00004000 syms 31
+[13:02:35.937] relocated p025.nro (1 imports bound to host functions)
+[13:02:35.937] [forge] plugin p025.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p025.nro)
+[13:02:35.937] loaded p026.nro at 03390000 size 00004000 syms 31
+[13:02:35.937] relocated p026.nro (1 imports bound to host functions)
+[13:02:35.937] [forge] plugin p026.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p026.nro)
+[13:02:35.937] loaded p027.nro at 033a0000 size 00004000 syms 31
+[13:02:35.937] relocated p027.nro (1 imports bound to host functions)
+[13:02:35.937] [forge] plugin p027.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p027.nro)
+[13:02:35.937] loaded p028.nro at 033b0000 size 00004000 syms 31
+[13:02:35.937] relocated p028.nro (1 imports bound to host functions)
+[13:02:35.937] [forge] plugin p028.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p028.nro)
+[13:02:35.938] loaded p029.nro at 033c0000 size 00004000 syms 31
+[13:02:35.938] relocated p029.nro (1 imports bound to host functions)
+[13:02:35.938] [forge] plugin p029.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p029.nro)
+[13:02:35.938] loaded p030.nro at 033d0000 size 00004000 syms 31
+[13:02:35.938] relocated p030.nro (1 imports bound to host functions)
+[13:02:35.938] [forge] plugin p030.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p030.nro)
+[13:02:35.938] loaded p031.nro at 033e0000 size 00004000 syms 31
+[13:02:35.938] relocated p031.nro (1 imports bound to host functions)
+[13:02:35.938] [forge] plugin p031.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p031.nro)
+[13:02:35.938] loaded p032.nro at 033f0000 size 00004000 syms 31
+[13:02:35.938] relocated p032.nro (1 imports bound to host functions)
+[13:02:35.938] [forge] plugin p032.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p032.nro)
+[13:02:35.938] loaded p033.nro at 03400000 size 00004000 syms 31
+[13:02:35.938] relocated p033.nro (1 imports bound to host functions)
+[13:02:35.938] [forge] plugin p033.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p033.nro)
+[13:02:35.938] loaded p034.nro at 03410000 size 00004000 syms 31
+[13:02:35.938] relocated p034.nro (1 imports bound to host functions)
+[13:02:35.938] [forge] plugin p034.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p034.nro)
+[13:02:35.938] loaded p035.nro at 03420000 size 00004000 syms 31
+[13:02:35.938] relocated p035.nro (1 imports bound to host functions)
+[13:02:35.938] [forge] plugin p035.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p035.nro)
+[13:02:35.939] loaded p036.nro at 03430000 size 00004000 syms 31
+[13:02:35.939] relocated p036.nro (1 imports bound to host functions)
+[13:02:35.939] [forge] plugin p036.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p036.nro)
+[13:02:35.939] loaded p037.nro at 03440000 size 00004000 syms 31
+[13:02:35.939] relocated p037.nro (1 imports bound to host functions)
+[13:02:35.939] [forge] plugin p037.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p037.nro)
+[13:02:35.939] loaded p038.nro at 03450000 size 00004000 syms 31
+[13:02:35.939] relocated p038.nro (1 imports bound to host functions)
+[13:02:35.939] [forge] plugin p038.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p038.nro)
+[13:02:35.939] loaded p039.nro at 03460000 size 00004000 syms 31
+[13:02:35.939] relocated p039.nro (1 imports bound to host functions)
+[13:02:35.939] [forge] plugin p039.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p039.nro)
+[13:02:35.939] loaded p040.nro at 03470000 size 00004000 syms 31
+[13:02:35.939] relocated p040.nro (1 imports bound to host functions)
+[13:02:35.939] [forge] plugin p040.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p040.nro)
+[13:02:35.939] loaded p041.nro at 03480000 size 00004000 syms 31
+[13:02:35.939] relocated p041.nro (1 imports bound to host functions)
+[13:02:35.939] [forge] plugin p041.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p041.nro)
+[13:02:35.940] loaded p042.nro at 03490000 size 00004000 syms 31
+[13:02:35.940] relocated p042.nro (1 imports bound to host functions)
+[13:02:35.940] [forge] plugin p042.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p042.nro)
+[13:02:35.940] loaded p043.nro at 034a0000 size 00004000 syms 31
+[13:02:35.940] relocated p043.nro (1 imports bound to host functions)
+[13:02:35.940] [forge] plugin p043.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p043.nro)
+[13:02:35.940] loaded p044.nro at 034b0000 size 00004000 syms 31
+[13:02:35.940] relocated p044.nro (1 imports bound to host functions)
+[13:02:35.940] [forge] plugin p044.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p044.nro)
+[13:02:35.940] loaded p045.nro at 034c0000 size 00004000 syms 31
+[13:02:35.940] relocated p045.nro (1 imports bound to host functions)
+[13:02:35.940] [forge] plugin p045.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p045.nro)
+[13:02:35.940] loaded p046.nro at 034d0000 size 00004000 syms 31
+[13:02:35.940] relocated p046.nro (1 imports bound to host functions)
+[13:02:35.940] [forge] plugin p046.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p046.nro)
+[13:02:35.940] loaded p047.nro at 034e0000 size 00004000 syms 31
+[13:02:35.940] relocated p047.nro (1 imports bound to host functions)
+[13:02:35.940] [forge] plugin p047.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p047.nro)
+[13:02:35.941] loaded p048.nro at 034f0000 size 00004000 syms 31
+[13:02:35.941] relocated p048.nro (1 imports bound to host functions)
+[13:02:35.941] [forge] plugin p048.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p048.nro)
+[13:02:35.941] loaded p049.nro at 03500000 size 00004000 syms 31
+[13:02:35.941] relocated p049.nro (1 imports bound to host functions)
+[13:02:35.941] [forge] plugin p049.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p049.nro)
+[13:02:35.941] loaded p050.nro at 03510000 size 00004000 syms 31
+[13:02:35.941] relocated p050.nro (1 imports bound to host functions)
+[13:02:35.941] [forge] plugin p050.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p050.nro)
+[13:02:35.941] loaded p051.nro at 03520000 size 00004000 syms 31
+[13:02:35.941] relocated p051.nro (1 imports bound to host functions)
+[13:02:35.941] [forge] plugin p051.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p051.nro)
+[13:02:35.941] loaded p052.nro at 03530000 size 00004000 syms 31
+[13:02:35.941] relocated p052.nro (1 imports bound to host functions)
+[13:02:35.941] [forge] plugin p052.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p052.nro)
+[13:02:35.941] loaded p053.nro at 03540000 size 00004000 syms 31
+[13:02:35.941] relocated p053.nro (1 imports bound to host functions)
+[13:02:35.941] [forge] plugin p053.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p053.nro)
+[13:02:35.942] loaded p054.nro at 03550000 size 00004000 syms 31
+[13:02:35.942] relocated p054.nro (1 imports bound to host functions)
+[13:02:35.942] [forge] plugin p054.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p054.nro)
+[13:02:35.942] loaded p055.nro at 03560000 size 00004000 syms 31
+[13:02:35.942] relocated p055.nro (1 imports bound to host functions)
+[13:02:35.942] [forge] plugin p055.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p055.nro)
+[13:02:35.942] loaded p056.nro at 03570000 size 00004000 syms 31
+[13:02:35.942] relocated p056.nro (1 imports bound to host functions)
+[13:02:35.942] [forge] plugin p056.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p056.nro)
+[13:02:35.942] loaded p057.nro at 03580000 size 00004000 syms 31
+[13:02:35.942] relocated p057.nro (1 imports bound to host functions)
+[13:02:35.942] [forge] plugin p057.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p057.nro)
+[13:02:35.942] loaded p058.nro at 03590000 size 00004000 syms 31
+[13:02:35.942] relocated p058.nro (1 imports bound to host functions)
+[13:02:35.942] [forge] plugin p058.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p058.nro)
+[13:02:35.942] loaded p059.nro at 035a0000 size 00004000 syms 31
+[13:02:35.942] relocated p059.nro (1 imports bound to host functions)
+[13:02:35.942] [forge] plugin p059.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p059.nro)
+[13:02:35.942] loaded p060.nro at 035b0000 size 00004000 syms 31
+[13:02:35.942] relocated p060.nro (1 imports bound to host functions)
+[13:02:35.942] [forge] plugin p060.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p060.nro)
+[13:02:35.943] loaded p061.nro at 035c0000 size 00004000 syms 31
+[13:02:35.943] relocated p061.nro (1 imports bound to host functions)
+[13:02:35.943] [forge] plugin p061.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p061.nro)
+[13:02:35.943] loaded p062.nro at 035d0000 size 00004000 syms 31
+[13:02:35.943] relocated p062.nro (1 imports bound to host functions)
+[13:02:35.943] [forge] plugin p062.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p062.nro)
+[13:02:35.943] loaded p063.nro at 035e0000 size 00004000 syms 31
+[13:02:35.943] relocated p063.nro (1 imports bound to host functions)
+[13:02:35.943] [forge] plugin p063.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p063.nro)
+[13:02:35.943] loaded p064.nro at 035f0000 size 00004000 syms 31
+[13:02:35.943] relocated p064.nro (1 imports bound to host functions)
+[13:02:35.943] [forge] plugin p064.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p064.nro)
+[13:02:35.943] loaded p065.nro at 03600000 size 00004000 syms 31
+[13:02:35.943] relocated p065.nro (1 imports bound to host functions)
+[13:02:35.943] [forge] plugin p065.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p065.nro)
+[13:02:35.943] loaded p066.nro at 03610000 size 00004000 syms 31
+[13:02:35.943] relocated p066.nro (1 imports bound to host functions)
+[13:02:35.943] [forge] plugin p066.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p066.nro)
+[13:02:35.943] loaded p067.nro at 03620000 size 00004000 syms 31
+[13:02:35.943] relocated p067.nro (1 imports bound to host functions)
+[13:02:35.943] [forge] plugin p067.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p067.nro)
+[13:02:35.944] loaded p068.nro at 03630000 size 00004000 syms 31
+[13:02:35.944] relocated p068.nro (1 imports bound to host functions)
+[13:02:35.944] [forge] plugin p068.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p068.nro)
+[13:02:35.944] loaded p069.nro at 03640000 size 00004000 syms 31
+[13:02:35.944] relocated p069.nro (1 imports bound to host functions)
+[13:02:35.944] [forge] plugin p069.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p069.nro)
+[13:02:35.944] loaded p070.nro at 03650000 size 00004000 syms 31
+[13:02:35.944] relocated p070.nro (1 imports bound to host functions)
+[13:02:35.944] [forge] plugin p070.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p070.nro)
+[13:02:35.944] loaded p071.nro at 03660000 size 00004000 syms 31
+[13:02:35.944] relocated p071.nro (1 imports bound to host functions)
+[13:02:35.944] [forge] plugin p071.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p071.nro)
+[13:02:35.944] loaded p072.nro at 03670000 size 00004000 syms 31
+[13:02:35.944] relocated p072.nro (1 imports bound to host functions)
+[13:02:35.944] [forge] plugin p072.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p072.nro)
+[13:02:35.944] loaded p073.nro at 03680000 size 00004000 syms 31
+[13:02:35.944] relocated p073.nro (1 imports bound to host functions)
+[13:02:35.944] [forge] plugin p073.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p073.nro)
+[13:02:35.945] loaded p074.nro at 03690000 size 00004000 syms 31
+[13:02:35.945] relocated p074.nro (1 imports bound to host functions)
+[13:02:35.945] [forge] plugin p074.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p074.nro)
+[13:02:35.945] loaded p075.nro at 036a0000 size 00004000 syms 31
+[13:02:35.945] relocated p075.nro (1 imports bound to host functions)
+[13:02:35.945] [forge] plugin p075.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p075.nro)
+[13:02:35.945] loaded p076.nro at 036b0000 size 00004000 syms 31
+[13:02:35.945] relocated p076.nro (1 imports bound to host functions)
+[13:02:35.945] [forge] plugin p076.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p076.nro)
+[13:02:35.945] loaded p077.nro at 036c0000 size 00004000 syms 31
+[13:02:35.945] relocated p077.nro (1 imports bound to host functions)
+[13:02:35.945] [forge] plugin p077.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p077.nro)
+[13:02:35.945] loaded p078.nro at 036d0000 size 00004000 syms 31
+[13:02:35.945] relocated p078.nro (1 imports bound to host functions)
+[13:02:35.945] [forge] plugin p078.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p078.nro)
+[13:02:35.945] loaded p079.nro at 036e0000 size 00004000 syms 31
+[13:02:35.945] relocated p079.nro (1 imports bound to host functions)
+[13:02:35.945] [forge] plugin p079.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p079.nro)
+[13:02:35.945] loaded p080.nro at 036f0000 size 00004000 syms 31
+[13:02:35.945] relocated p080.nro (1 imports bound to host functions)
+[13:02:35.945] [forge] plugin p080.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p080.nro)
+[13:02:35.946] loaded p081.nro at 03700000 size 00004000 syms 31
+[13:02:35.946] relocated p081.nro (1 imports bound to host functions)
+[13:02:35.946] [forge] plugin p081.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p081.nro)
+[13:02:35.946] loaded p082.nro at 03710000 size 00004000 syms 31
+[13:02:35.946] relocated p082.nro (1 imports bound to host functions)
+[13:02:35.946] [forge] plugin p082.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p082.nro)
+[13:02:35.946] loaded p083.nro at 03720000 size 00004000 syms 31
+[13:02:35.946] relocated p083.nro (1 imports bound to host functions)
+[13:02:35.946] [forge] plugin p083.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p083.nro)
+[13:02:35.946] loaded p084.nro at 03730000 size 00004000 syms 31
+[13:02:35.946] relocated p084.nro (1 imports bound to host functions)
+[13:02:35.946] [forge] plugin p084.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p084.nro)
+[13:02:35.946] loaded p085.nro at 03740000 size 00004000 syms 31
+[13:02:35.946] relocated p085.nro (1 imports bound to host functions)
+[13:02:35.946] [forge] plugin p085.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p085.nro)
+[13:02:35.946] loaded p086.nro at 03750000 size 00004000 syms 31
+[13:02:35.946] relocated p086.nro (1 imports bound to host functions)
+[13:02:35.946] [forge] plugin p086.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p086.nro)
+[13:02:35.946] loaded p087.nro at 03760000 size 00004000 syms 31
+[13:02:35.946] relocated p087.nro (1 imports bound to host functions)
+[13:02:35.946] [forge] plugin p087.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p087.nro)
+[13:02:35.946] loaded p088.nro at 03770000 size 00004000 syms 31
+[13:02:35.946] relocated p088.nro (1 imports bound to host functions)
+[13:02:35.946] [forge] plugin p088.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p088.nro)
+[13:02:35.947] loaded p089.nro at 03780000 size 00004000 syms 31
+[13:02:35.947] relocated p089.nro (1 imports bound to host functions)
+[13:02:35.947] [forge] plugin p089.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p089.nro)
+[13:02:35.947] loaded p090.nro at 03790000 size 00004000 syms 31
+[13:02:35.947] relocated p090.nro (1 imports bound to host functions)
+[13:02:35.947] [forge] plugin p090.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p090.nro)
+[13:02:35.947] loaded p091.nro at 037a0000 size 00004000 syms 31
+[13:02:35.947] relocated p091.nro (1 imports bound to host functions)
+[13:02:35.947] [forge] plugin p091.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p091.nro)
+[13:02:35.947] loaded p092.nro at 037b0000 size 00004000 syms 31
+[13:02:35.947] relocated p092.nro (1 imports bound to host functions)
+[13:02:35.947] [forge] plugin p092.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p092.nro)
+[13:02:35.947] loaded p093.nro at 037c0000 size 00004000 syms 31
+[13:02:35.947] relocated p093.nro (1 imports bound to host functions)
+[13:02:35.947] [forge] plugin p093.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p093.nro)
+[13:02:35.947] loaded p094.nro at 037d0000 size 00004000 syms 31
+[13:02:35.947] relocated p094.nro (1 imports bound to host functions)
+[13:02:35.947] [forge] plugin p094.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p094.nro)
+[13:02:35.947] loaded p095.nro at 037e0000 size 00004000 syms 31
+[13:02:35.947] relocated p095.nro (1 imports bound to host functions)
+[13:02:35.948] [forge] plugin p095.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p095.nro)
+[13:02:35.948] loaded p096.nro at 037f0000 size 00004000 syms 31
+[13:02:35.948] relocated p096.nro (1 imports bound to host functions)
+[13:02:35.948] [forge] plugin p096.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p096.nro)
+[13:02:35.948] loaded p097.nro at 03800000 size 00004000 syms 31
+[13:02:35.948] relocated p097.nro (1 imports bound to host functions)
+[13:02:35.948] [forge] plugin p097.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p097.nro)
+[13:02:35.948] loaded p098.nro at 03810000 size 00004000 syms 31
+[13:02:35.948] relocated p098.nro (1 imports bound to host functions)
+[13:02:35.948] [forge] plugin p098.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p098.nro)
+[13:02:35.948] loaded p099.nro at 03820000 size 00004000 syms 31
+[13:02:35.948] relocated p099.nro (1 imports bound to host functions)
+[13:02:35.948] [forge] plugin p099.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p099.nro)
+[13:02:35.948] loaded p100.nro at 03830000 size 00004000 syms 31
+[13:02:35.948] relocated p100.nro (1 imports bound to host functions)
+[13:02:35.948] [forge] plugin p100.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p100.nro)
+[13:02:35.948] loaded p101.nro at 03840000 size 00004000 syms 31
+[13:02:35.948] relocated p101.nro (1 imports bound to host functions)
+[13:02:35.948] [forge] plugin p101.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p101.nro)
+[13:02:35.949] loaded p102.nro at 03850000 size 00004000 syms 31
+[13:02:35.949] relocated p102.nro (1 imports bound to host functions)
+[13:02:35.949] [forge] plugin p102.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p102.nro)
+[13:02:35.949] loaded p103.nro at 03860000 size 00004000 syms 31
+[13:02:35.949] relocated p103.nro (1 imports bound to host functions)
+[13:02:35.949] [forge] plugin p103.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p103.nro)
+[13:02:35.949] loaded p104.nro at 03870000 size 00004000 syms 31
+[13:02:35.949] relocated p104.nro (1 imports bound to host functions)
+[13:02:35.949] [forge] plugin p104.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p104.nro)
+[13:02:35.949] loaded p105.nro at 03880000 size 00004000 syms 31
+[13:02:35.949] relocated p105.nro (1 imports bound to host functions)
+[13:02:35.949] [forge] plugin p105.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p105.nro)
+[13:02:35.949] loaded p106.nro at 03890000 size 00004000 syms 31
+[13:02:35.949] relocated p106.nro (1 imports bound to host functions)
+[13:02:35.949] [forge] plugin p106.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p106.nro)
+[13:02:35.949] loaded p107.nro at 038a0000 size 00004000 syms 31
+[13:02:35.949] relocated p107.nro (1 imports bound to host functions)
+[13:02:35.949] [forge] plugin p107.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p107.nro)
+[13:02:35.949] loaded p108.nro at 038b0000 size 00004000 syms 31
+[13:02:35.949] relocated p108.nro (1 imports bound to host functions)
+[13:02:35.949] [forge] plugin p108.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p108.nro)
+[13:02:35.950] loaded p109.nro at 038c0000 size 00004000 syms 31
+[13:02:35.950] relocated p109.nro (1 imports bound to host functions)
+[13:02:35.950] [forge] plugin p109.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p109.nro)
+[13:02:35.950] loaded p110.nro at 038d0000 size 00004000 syms 31
+[13:02:35.950] relocated p110.nro (1 imports bound to host functions)
+[13:02:35.950] [forge] plugin p110.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p110.nro)
+[13:02:35.950] loaded p111.nro at 038e0000 size 00004000 syms 31
+[13:02:35.950] relocated p111.nro (1 imports bound to host functions)
+[13:02:35.950] [forge] plugin p111.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p111.nro)
+[13:02:35.950] loaded p112.nro at 038f0000 size 00004000 syms 31
+[13:02:35.950] relocated p112.nro (1 imports bound to host functions)
+[13:02:35.950] [forge] plugin p112.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p112.nro)
+[13:02:35.950] loaded p113.nro at 03900000 size 00004000 syms 31
+[13:02:35.950] relocated p113.nro (1 imports bound to host functions)
+[13:02:35.950] [forge] plugin p113.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p113.nro)
+[13:02:35.950] loaded p114.nro at 03910000 size 00004000 syms 31
+[13:02:35.950] relocated p114.nro (1 imports bound to host functions)
+[13:02:35.950] [forge] plugin p114.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p114.nro)
+[13:02:35.950] loaded p115.nro at 03920000 size 00004000 syms 31
+[13:02:35.950] relocated p115.nro (1 imports bound to host functions)
+[13:02:35.950] [forge] plugin p115.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p115.nro)
+[13:02:35.951] loaded p116.nro at 03930000 size 00004000 syms 31
+[13:02:35.951] relocated p116.nro (1 imports bound to host functions)
+[13:02:35.951] [forge] plugin p116.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p116.nro)
+[13:02:35.951] loaded p117.nro at 03940000 size 00004000 syms 31
+[13:02:35.951] relocated p117.nro (1 imports bound to host functions)
+[13:02:35.951] [forge] plugin p117.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p117.nro)
+[13:02:35.951] loaded p118.nro at 03950000 size 00004000 syms 31
+[13:02:35.951] relocated p118.nro (1 imports bound to host functions)
+[13:02:35.951] [forge] plugin p118.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p118.nro)
+[13:02:35.951] loaded p119.nro at 03960000 size 00004000 syms 31
+[13:02:35.951] relocated p119.nro (1 imports bound to host functions)
+[13:02:35.951] [forge] plugin p119.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p119.nro)
+[13:02:35.951] loaded p120.nro at 03970000 size 00004000 syms 31
+[13:02:35.951] relocated p120.nro (1 imports bound to host functions)
+[13:02:35.951] [forge] plugin p120.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p120.nro)
+[13:02:35.951] loaded p121.nro at 03980000 size 00004000 syms 31
+[13:02:35.951] relocated p121.nro (1 imports bound to host functions)
+[13:02:35.951] [forge] plugin p121.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p121.nro)
+[13:02:35.951] loaded p122.nro at 03990000 size 00004000 syms 31
+[13:02:35.951] relocated p122.nro (1 imports bound to host functions)
+[13:02:35.951] [forge] plugin p122.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p122.nro)
+[13:02:35.951] loaded p123.nro at 039a0000 size 00004000 syms 31
+[13:02:35.951] relocated p123.nro (1 imports bound to host functions)
+[13:02:35.951] [forge] plugin p123.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p123.nro)
+[13:02:35.952] loaded p124.nro at 039b0000 size 00004000 syms 31
+[13:02:35.952] relocated p124.nro (1 imports bound to host functions)
+[13:02:35.952] [forge] plugin p124.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p124.nro)
+[13:02:35.952] loaded p125.nro at 039c0000 size 00004000 syms 31
+[13:02:35.952] relocated p125.nro (1 imports bound to host functions)
+[13:02:35.952] [forge] plugin p125.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p125.nro)
+[13:02:35.952] loaded p126.nro at 039d0000 size 00004000 syms 31
+[13:02:35.952] relocated p126.nro (1 imports bound to host functions)
+[13:02:35.952] [forge] plugin p126.nro (/home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs/nativeNX/plugins/p126.nro)
+[13:02:35.952] [forge] [DEBUG] Failed to load config, using defaults
+[13:02:35.958] [forge] ImGui 1.92.8 overlay: Insert opens the menu (font bundled JetBrains Maple Mono, 12 px; mod's Chinese glyphs none; CJK glyphs bundled mhguxx-relink-cjk.otf; emoji bundled NotoEmoji-Regular.ttf)
+[13:02:35.959] [limiter] the frame limiter sleeps until its frame's time, less a margin
+[13:02:35.959] [quickhunt] pressing A to the town
+[13:02:35.959] [live268-ui] native participant order hook=1; map uses original renderer
+[13:02:35.959] [livejoin] runtime ready boot=1; diagnostic collectors removed
+[13:02:35.960] [menuptr] 212 shipped menu line(s), 1 learned from menus_learned.txt
+[13:02:35.960] [actions] on (menus on, pointer off)
+[13:02:35.960] [actions] translators hooked
+[13:02:35.960] [rm] Runtime Mods: 0 loaded, 0 failed (Lua luajit + native)
+[13:02:35.961] main thread: prio 44, stack 0x100000
+[13:02:35.961] [ldn] friends: we show as online
+[13:02:35.961] init sdk (DT_INIT 2400024, 105 init_array entries)
+[13:02:35.961] [input] controller: any (Auto)
+[13:02:35.961] [input] gamepad in use: BEITONG D2Z BFM GAMEPAD (20bc:5053), SDL mapping known, rumble NO (SDL can't rumble it)
+[13:02:35.961] [input] gamepad open too (a button pressed on it makes it the one in use): BEITONG D2Z BFM GAMEPAD (20bc:5053), SDL mapping known, rumble NO (SDL can't rumble it)
+[13:02:35.961] [second-display] a second monitor is there
+[13:02:35.961] [sm] GetService lm
+[13:02:35.961] [ipc] close session lm (handle 103)
+[13:02:35.961] [sm] GetService apm
+[13:02:35.962] [sm] GetService appletOE
+[13:02:35.962] [am] IWindowController cmd 10 (unhandled, ok)
+[13:02:35.962] [am] ISelfController cmd 13 (unhandled, ok)
+[13:02:35.962] [am] ISelfController cmd 16 (unhandled, ok)
+[13:02:35.962] [sm] GetService aoc:u
+[13:02:35.962] [sm] GetService pctl
+[13:02:35.962] [sm] GetService pctl:s
+[13:02:35.962] [ipc] close session pctl:s (handle 10a)
+[13:02:35.962] [sm] GetService pctl:a
+[13:02:35.962] [ipc] close session pctl:a (handle 10a)
+[13:02:35.962] [sm] GetService pctl:r
+[13:02:35.962] [ipc] close session pctl:r (handle 10a)
+[13:02:35.962] [pctl] IParentalControlService cmd 1 (ok; logged once)
+[13:02:35.962] [kernel] SetHeapSize 0xa0000000
+[13:02:35.962] init main (DT_INIT 200024, 2334 init_array entries)
+[13:02:35.965] [sm] GetService time:u
+[13:02:35.965] [time] IStaticService cmd 300 (ok)
+[13:02:35.965] [time] IStaticService cmd 300 (ok)
+[13:02:35.965] [sm] GetService fsp-srv
+[13:02:35.965] [mods] ForgeLimit: romfs /home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs
+[13:02:35.965] [romfs] the game's files read in 0.01 s (8 threads, at the start's check)
+[13:02:35.965] [romfs] mod /home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs: reading its files
+[13:02:35.967] [romfs] mod /home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs: 130 files found in 0.0 s, applying them
+[13:02:35.967] [romfs] mod /home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/mods/ForgeLimit/romfs: 130 files in 0.0 s (0 archive(s) checked against the game's, 0 merged)
+[13:02:35.984] [romfs] 35661 files, 2322 folders, image 12.3 GB (the mods took 0.0 s)
+[13:02:36.030] [sm] GetService set
+[13:02:36.030] [ipc] close session set (handle 10d)
+[13:02:36.030] [kernel] CreateThread entry=24a1f3c arg=15c000b0 stack=e7f61ff0 prio=44 core=-2 -> 10d
+[13:02:36.030] [am] ISelfController cmd 1 (unhandled, ok)
+[13:02:36.030] [am] ISelfController cmd 11 (unhandled, ok)
+[13:02:36.030] [am] ISelfController cmd 12 (unhandled, ok)
+[13:02:36.030] [am] ISelfController cmd 14 (unhandled, ok)
+[13:02:36.030] [am] ISelfController cmd 13 (unhandled, ok)
+[13:02:36.030] [am] ISelfController cmd 16 (unhandled, ok)
+[13:02:36.030] [time] ITimeZoneService cmd 4 (ok; logged once)
+[13:02:36.033] [kernel] CreateThread entry=24a1f3c arg=8060f40 stack=df468ff0 prio=47 core=-2 -> 10e
+[13:02:36.035] [kernel] CreateThread entry=24a1f3c arg=15d930a8 stack=eb248ff0 prio=40 core=-2 -> 10f
+[13:02:36.035] [kernel] CreateThread entry=24a1f3c arg=15d94300 stack=db513ff0 prio=39 core=-2 -> 110
+[13:02:36.042] [nvn] device initialized
+[13:02:36.042] [nvn] window origin mode 1
+[13:02:36.042] [nvn] depth mode 1
+[13:02:36.048] [ldn] friends: the hub server answers
+[13:02:36.068] [texslots] thread 101 uses the game's descriptor slots (first: texture slot taken, lr 00d08bac)
+[13:02:36.069] [nvn] window with 3 textures
+[13:02:36.071] [kernel] CreateThread entry=24a1f3c arg=163f0120 stack=dfeddff0 prio=34 core=-2 -> 111
+[13:02:36.071] [kernel] CreateThread entry=24a1f3c arg=15d7880c stack=d5600ff0 prio=44 core=-2 -> 112
+[13:02:36.072] [kernel] CreateThread entry=24a1f3c arg=15d726d4 stack=d858dff0 prio=44 core=-2 -> 115
+[13:02:36.072] [kernel] CreateThread entry=24a1f3c arg=15d78154 stack=e5021ff0 prio=44 core=-2 -> 118
+[13:02:36.072] [sm] GetService acc:u0
+[13:02:36.459] [kernel] CreateThread entry=24a1f3c arg=174300a4 stack=e005dff0 prio=44 core=-2 -> 11a
+[13:02:36.460] [offline] friends: none
+[13:02:36.461] [kernel] CreateThread entry=24a1f3c arg=17ac207c stack=ea1ecff0 prio=44 core=-2 -> 11b
+[13:02:36.461] [kernel] CreateThread entry=24a1f3c arg=17ac21fc stack=dcd0bff0 prio=44 core=-2 -> 11c
+[13:02:36.461] [kernel] CreateThread entry=24a1f3c arg=17b2ee4c stack=e98bbff0 prio=44 core=-2 -> 11d
+[13:02:36.464] [sm] GetService audren:u
+[13:02:36.464] [ipc] close session audren:u (handle 11e)
+[13:02:36.464] [sm] GetService audren:u
+[13:02:36.475] [audren] playback device 1: HECATE G1 PRO GAMING HEADSET 模拟立体声
+[13:02:36.475] [audren] playback device 2: 400 Series Chipset Family HD Audio Speaker
+[13:02:36.483] [audren] device default: HECATE G1 PRO GAMING HEADSET 模拟立体声
+[13:02:36.483] [audren] renderer 48000 Hz, 240 samples/frame, 182 voices, 8 mixes, 140 mix buffers, 182 splitters, 70 effects, revision REV4
+[13:02:36.483] [audren] output stereo; device 48000 Hz, 2 channels, 1024 frames/period; queue target 2288 samples
+[13:02:36.484] [ipc] close session audren:u (handle 11e)
+[13:02:36.486] [sm] GetService audren:u
+[13:02:36.486] [ipc] close session audren:u (handle 11e)
+[13:02:36.486] [ipc] close session IAudioDevice (handle 11f)
+[13:02:36.486] [sm] GetService audren:u
+[13:02:36.486] [ipc] close session audren:u (handle 11f)
+[13:02:36.486] [ipc] close session IAudioDevice (handle 124)
+[13:02:36.486] [sm] GetService audren:u
+[13:02:36.486] [ipc] close session audren:u (handle 11f)
+[13:02:36.486] [ipc] close session IAudioDevice (handle 124)
+[13:02:36.486] [sm] GetService audren:u
+[13:02:36.486] [ipc] close session audren:u (handle 11f)
+[13:02:36.486] [ipc] close session IAudioDevice (handle 124)
+[13:02:36.486] [sm] GetService audren:u
+[13:02:36.486] [ipc] close session audren:u (handle 11f)
+[13:02:36.486] [ipc] close session IAudioDevice (handle 124)
+[13:02:36.486] [sm] GetService audren:u
+[13:02:36.486] [ipc] close session audren:u (handle 11f)
+[13:02:36.486] [ipc] close session IAudioDevice (handle 124)
+[13:02:36.486] [audren] effect type 2 used: slot 0 mix 0 enabled 1
+[13:02:36.486] [audren] effect type 1 used: slot 1 mix 0 enabled 1
+[13:02:36.486] [audren] effect type 5 used: slot 2 mix 1 enabled 1
+[13:02:36.486] [kernel] CreateThread entry=24a1f3c arg=19a12de0 stack=eaf89ff0 prio=44 core=-2 -> 11f
+[13:02:36.487] [offline] bcat: no delivery cache
+[13:02:36.488] [kernel] CreateThread entry=24a1f3c arg=19b79194 stack=d3213ff0 prio=44 core=-2 -> 124
+[13:02:36.489] [net] sockets: local play network only
+[13:02:36.489] [forge] [INFO] Loading plugins...
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p001.nro
+[13:02:36.489] [interp] JIT on (x86-64): interpreted code runs as host code (MHGU_JIT=0: off)
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p002.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p003.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p004.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p005.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p006.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p007.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p008.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p009.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p010.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p011.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p012.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p013.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p014.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p015.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p016.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p017.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p018.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p019.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p020.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p021.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p022.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p023.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p024.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p025.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p026.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p027.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p028.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p029.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p030.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p031.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p032.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p033.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p034.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p035.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p036.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p037.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p038.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p039.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p040.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p041.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p042.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p043.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p044.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p045.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p046.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p047.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p048.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p049.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p050.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p051.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p052.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p053.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p054.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p055.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p056.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p057.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p058.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p059.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p060.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p061.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p062.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p063.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p064.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p065.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p066.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p067.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p068.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p069.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p070.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p071.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p072.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p073.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p074.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p075.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p076.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p077.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p078.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p079.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p080.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p081.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p082.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p083.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p084.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p085.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p086.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p087.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p088.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p089.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p090.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p091.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p092.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p093.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p094.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p095.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p096.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p097.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p098.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p099.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p100.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p101.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p102.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p103.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p104.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p105.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p106.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p107.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p108.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p109.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p110.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p111.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p112.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p113.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p114.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p115.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p116.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p117.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p118.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p119.nro
+[13:02:36.489] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p120.nro
+[13:02:36.490] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p121.nro
+[13:02:36.490] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p122.nro
+[13:02:36.490] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p123.nro
+[13:02:36.490] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p124.nro
+[13:02:36.490] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p125.nro
+[13:02:36.490] [forge] [INFO] Loading plugin app:/nativeNX/plugins/p126.nro
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p001.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p002.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p003.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p004.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p005.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p006.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p007.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p008.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p009.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p010.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p011.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p012.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p013.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p014.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p015.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p016.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p017.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p018.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p019.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p020.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p021.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p022.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p023.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p024.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p025.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p026.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p027.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p028.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p029.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p030.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p031.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p032.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p033.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p034.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p035.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p036.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p037.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p038.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p039.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p040.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p041.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p042.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p043.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p044.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p045.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p046.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p047.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p048.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p049.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p050.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p051.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p052.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p053.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p054.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p055.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p056.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p057.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p058.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p059.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p060.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p061.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p062.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p063.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p064.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p065.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p066.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p067.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p068.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p069.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p070.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p071.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p072.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p073.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p074.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p075.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p076.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p077.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p078.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p079.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p080.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p081.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p082.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p083.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p084.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p085.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p086.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p087.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p088.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p089.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p090.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p091.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p092.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p093.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p094.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p095.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p096.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p097.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p098.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p099.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p100.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p101.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p102.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p103.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p104.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p105.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p106.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p107.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p108.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p109.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p110.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p111.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p112.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p113.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p114.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p115.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p116.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p117.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p118.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p119.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p120.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p121.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p122.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p123.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p124.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p125.nro does not have a forge_onLoad function, skipping
+[13:02:36.490] [forge] [WARN] Plugin app:/nativeNX/plugins/p126.nro does not have a forge_onLoad function, skipping
+[13:02:36.523] [nvn] ReportCounter type 0
+[13:02:36.523] [record] pl=00000000 info=199b266c rec=199b266c class=0 style=0 weapon=0
+[13:02:36.524] [kernel] CreateThread entry=24a1f3c arg=8060dd0 stack=dc957ff0 prio=44 core=-2 -> 126
+[13:02:36.525] [vk] loading screen: 37 frames, 1.2 s until the game's first
+[13:02:36.527] [sm] GetService hid
+[13:02:36.529] [sm] GetService audren:u
+[13:02:36.529] [ipc] close session audren:u (handle 128)
+[13:02:36.529] [ipc] close session IAudioDevice (handle 129)
+[13:02:36.529] [sm] GetService audren:u
+[13:02:36.529] [ipc] close session audren:u (handle 128)
+[13:02:36.529] [ipc] close session IAudioDevice (handle 129)
+[13:02:36.555] [vk] pipeline cache: 232 pipelines to build
+[13:02:36.556] [vk] pipeline list /home/elite/Documents/deepseek-harness/default-workspace/MHGUXX-Relink/build/pipelines.list: 1004 pipelines, 940 new to build now, 28 when the prewarm meets their programs
+[13:02:36.556] [shader] program cache: 5896 programs (734 used before: building on the workers), read in 16 ms
+[13:02:36.559] [vk] page write tracking on (userfaultfd, asynchronous): textures and buffers are checked by the pages written
+[13:02:36.819] [texslots] thread 10f uses the game's descriptor slots (first: texture slot taken, lr 00d08bac)
+[13:02:37.119] [pctl] IParentalControlService cmd 1001 (ok; logged once)
+[13:02:37.170] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/save/save_0
+[13:02:37.185] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/save/save_0
+[13:02:37.269] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/save/save_0
+[13:02:37.352] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/save/save_0
+[13:02:37.402] [tex] a texture finalized while in 1 texture pool slot(s): emptied (logged once)
+[13:02:37.873] [text] GUI\02_common\font\font_festa: 272 Latin glyphs measured, 14926 kerning pairs (20 ms)
+[13:02:38.529] [vk] 58.9 fps (frame 118)
+[13:02:39.165] [prompts] 14 button glyph pictures read (sheets' versions: languages, arcs), 160 letters of the festa font for keys' names (24 px, RGBA8)
+[13:02:40.534] [vk] 59.3 fps (frame 237)
+[13:02:40.649] [kernel] CreateThread entry=24a1f3c arg=c1bf238 stack=d55cfff0 prio=44 core=-2 -> 128
+[13:02:40.650] [kernel] CreateThread entry=24a1f3c arg=1a966d54 stack=ec68dff0 prio=34 core=-2 -> 129
+[13:02:40.650] [kernel] CreateThread entry=24a1f3c arg=1a966904 stack=e7630ff0 prio=34 core=-2 -> 12a
+[13:02:40.650] [kernel] CreateThread entry=24a1f3c arg=1a96769c stack=d9a6fff0 prio=34 core=-2 -> 12b
+[13:02:40.650] [kernel] CreateThread entry=24a1f3c arg=1a96779c stack=e2164ff0 prio=34 core=-2 -> 12c
+[13:02:40.651] [movie] Extractor(container 1, cache 2)
+[13:02:40.651] [movie] open app:/nativeNX/movie/movie06.mp4 -> data/romfs/nativeNX/movie/movie06.mp4
+[13:02:40.661] [movie] track 0: video
+[13:02:40.661] [movie] Decoder(type 1, output format 4, mode 1)
+[13:02:40.662] [movie] decoder h264 configured: 960x540 0 Hz 0 ch
+[13:02:40.662] [movie] MediaData: no number 'stride'
+[13:02:40.663] [movie] track 1: audio
+[13:02:40.663] [movie] Decoder(type 4, output format 1, mode 1)
+[13:02:40.664] [movie] decoder aac configured: 0x0 48000 Hz 2 ch
+[13:02:40.678] [movie] MediaData: no number 'durationUs'
+[13:02:40.678] [movie] MediaData: no number 'frame-rate'
+[13:02:41.699] [movie] decoder video stopped
+[13:02:41.707] [movie] decoder audio stopped
+[13:02:42.232] [walkcycle] the village walk's root motion evened out (lco_3 motion 2, keys 103-109)
+[13:02:42.538] [vk] 59.9 fps (frame 357)
+[13:02:43.138] [prompts] GUI/99_texture/HD_window_BM_MQ_NOMIP.tex (resident_eng.arc): a copy at 3dd00200 (1 known)
+[13:02:44.543] [vk] 59.9 fps (frame 477)
+[13:02:44.676] [fs] mounted host directory /home/elite/Documents/deepseek-harness/default-workspace/.work/forge-limit/save/save_0
+[13:02:44.861] [vk] FXAA for 3D models drawn over a finished 1280x720 picture (menus)
+[13:02:46.543] [vk] 60.0 fps (frame 597)
+[13:02:48.544] [vk] 60.0 fps (frame 717)
+[13:02:50.561] [vk] 60.0 fps (frame 838)
+[13:02:52.578] [vk] 60.0 fps (frame 959)
+[13:02:54.108] [hubak] Create Hub layout: Autokick Cheaters row added (instances 185, 186)
+[13:02:54.594] [vk] 60.0 fps (frame 1080)
+[13:02:55.777] [kernel] CreateThread entry=24a1f3c arg=1b6c6dd4 stack=ec0feff0 prio=44 core=-2 -> 128
+[13:02:56.103] [record] pl=0c0e2090 info=199b210c rec=199b266c class=7 style=0 weapon=6
+[13:02:56.116] [walkcycle] the village walk's root motion evened out (lco_3 motion 2, keys 103-109)
+[13:02:56.421] [quickhunt] in town
+[13:02:56.424] [prompts] GUI/02_common/font/button_festa_00_ID.tex (eng): a copy at 3d770200 (1 known)
+[13:02:56.607] [vk] 59.1 fps (frame 1199)
+[13:02:56.638] [discord] town 6
+[13:02:58.610] [vk] 59.9 fps (frame 1319)
+[13:03:00.625] [vk] 60.0 fps (frame 1440)

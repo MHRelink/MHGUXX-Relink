@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.29.0-preview`（2026-12-28，第五版；0.28.0-preview 已撤回；更早 0.27.0-preview / 0.26.0-preview / 0.25.0-preview）。**0.29 之后 master 已合入 PR #47/#48/#49（run203），当前基线见下；下一次预览版尚未构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run203 后；0.29.0-preview 之后）：`make ci` **1559 checks** 双后端 + audio-pack 57 + docs-links **91/0** + hit-settle-csv 7 + rmod_check **23** + **test_mhgu_ports 25**（1 skipped）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` 379/379/384/0 hooks；`make leak-runtime-mod` **1299/0**（正常 1559/0）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`；0.29 后 #47/#48/#49 新增 hit_detail、magnet_spike×2、monster_world、monster_combat）。
+> 当前 master 基线（run204 后；0.29.0-preview 之后；Forge 上限 1024/1022）：`make ci` **1559 checks** 双后端 + audio-pack 57 + docs-links **91/0** + hit-settle-csv 7 + rmod_check **23** + **test_mhgu_ports 25**（1 skipped）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` 379/379/384/0 hooks；`make leak-runtime-mod` **1299/0**（正常 1559/0）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`；0.29 后 #47/#48/#49 新增 hit_detail、magnet_spike×2、monster_world、monster_combat）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -22,7 +22,7 @@
 - 旧 `mhgu-sdk`/`frontier_maps` 内容 → §5.3.8 的迁移清单/脚本（当前手工 + `forge-content-c`/`forge-bridge` 示例）。
 - 标杆 parity：用 RM 重写 2–3 个热门 Forge 插件（任务标记、外观联动、装备 UI），记录功能/帧耗/行数对照（不得提交外部插件源码/资源）。
 - 共享状态 Forge 侧写入适配器（`rm.shared_*` / `forge_snapshot.lua` 已有 RM 侧，Forge 侧仍外部）。
-- 上游 PR #613（126→510 插件/regions 2048）未合并；若合并需更新 `FORGE-COEXISTENCE.md` 上限与测试。
+- **Forge 上限（run204）**：fork 已把 `MAX_MODULES` 128→**1024**（`MAX_PLUGINS=1022`）、kernel `MAX_REGIONS` 1024→**4096**；Linux 实机 1022 个 silent NRO 全部加载、第 1023 个报 `at most 1022 plugins`，游戏正常进 town（`evidence/p2/run204-forge-1024.txt`）。上游 PR #613（512/2048）仍 open；若上游合并需保持/对账。**仍未测**：512/1022 个真实带 hook/回调的 Forge 插件（hooks 2048、interp fns 1024、插件 guest 内存 140 MiB、每 scope gates 256 仍是独立上限，可能先成为瓶颈）；Android/Windows 实机；scoped 与全局混用至 1022。
 
 ## Shader/Render 接口 + 视觉同步参考（run190，0.27 之后）
 
@@ -45,6 +45,12 @@
 - **道具效果调用/重放 helper**：`game.item.effect` 命名点可挂钩；但“保存参数并在远端重放一次原函数”还需 `rm.guest_call`/native `guest_call_ex` 手动封装（未正式化）。
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
+
+## Forge module/plugin 上限 1024（run204，2026-12-28）
+
+- **改动**：`runtime/rt.h` `MAX_MODULES 128→1024`（Forge 插件上限 `MAX_PLUGINS = 1022`）；`runtime/kernel.c` `MAX_REGIONS 1024→4096`（`_Static_assert(MAX_REGIONS >= 3 * MAX_MODULES + 128)`；每 module 3 regions）；`runtime/forge.c` 修正过期 hook 满错误文案。未改 `MAX_HOOKS 2048`、`MAX_INTERP_FNS 1024`、`MAX_KEPT 2048`、插件 guest 内存 140 MiB、scoped gates 256。
+- **验证**：Linux 实机（`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；Forge 加载 1022 个约 156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。证据 `evidence/p2/run204-forge-1024.txt`、`run204-forge-1024.log.txt`、`run204-forge-130-baseline.log.txt`。
+- **未验证**：512/1022 个真实带 hook/回调插件；hooks/interp/内存上限；Android/Windows；长时帧率；下一次预览版需重建。
 
 ## PR #47/#48/#49 合入（run203，2026-12-28）
 

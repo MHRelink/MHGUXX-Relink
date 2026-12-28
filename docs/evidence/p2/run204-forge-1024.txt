@@ -1,0 +1,30 @@
+run204：Forge module/plugin 上限 128→1024（126→1022 插件）+ kernel region 表 1024→4096（2026-12-28）
+
+== 改动 ==
+- `runtime/rt.h`：`MAX_MODULES` **128 → 1024**（main + sdk + mods' subsdks + Forge 全局/ scoped 插件共用；纯 Forge 插件上限 `MAX_PLUGINS = MAX_MODULES - 2 = 1022`）。
+  - 超过上游 PR #613（`morerokk/MHGURecomp#613`，128→512/1022? 实际 512/510 插件、regions 1024→2048）的提案，直接给到 1024 模块；该上游 PR 仍 open（maintainer 因后续 mod 改动暂缓）。
+- `runtime/kernel.c`：新增 `#define MAX_REGIONS 4096` + `_Static_assert(MAX_REGIONS >= 3 * MAX_MODULES + 128)`；`regions[1024]` 与两处 `nregions == 1024` 硬编码全部改用 `MAX_REGIONS`。
+  - 每个 module image 3 个 region（text/rodata/data+bss）；1024 模块最坏 3072 regions，加 TLS/HLE heap/heap/stack/GU/Forge tramps/stubs/动态映射仍有 ~1000 余量（原 1024 在 ~300 插件时就会 `FATAL("too many regions")`）。
+- `runtime/forge.c`：hook 表满的错误文案去掉过期的“1024 each”（实际 `MAX_HOOKS=2048`）；未改 hook/interp 上限。
+- 未改：`MAX_HOOKS` 2048、`MAX_INTERP_FNS` 1024、`MAX_KEPT` 2048、每个 scoped scope gates 256、插件 guest 地址空间 `PLUGIN_BASE..PLUGIN_END` 12 MiB + `PLUGIN2_BASE..PLUGIN2_END` 128 MiB；这些是 1022 插件之外仍需按模组类型评估的独立上限。
+
+== 审计（其它随 MAX_MODULES / MAX_PLUGINS 派生）==
+- `g_modules[MAX_MODULES]`（`loader.c`、`test_cheats.c`/`test_runtime_mod.c`/`test_gu_content.c` 测试桩；`g_nmodules` 为 int；`scoped_start` 哨兵同值）。
+- `forge.c`：`plugins[MAX_PLUGINS]`、`pfault[MAX_MODULES]`、`alloc_live[MAX_MODULES]`、`alloc_warned[MAX_MODULES]`、`found[MAX_PLUGINS][1400]`（~1.4 MB 静态 BSS）、`fresh[MAX_PLUGINS]`（栈上 1022B）；`pfault`/`alloc_live` 以 `g_modules` 下标索引，int 足够。
+- `forge_scoped.inc`：`scopes[MAX_PLUGINS]`；`nscopes`/`g_nmodules` 检查改用新上限。
+- `interp.c` ranges 为动态扩容数组（Phase 2 后已无 2048 硬上限）；1022 个插件 text 各 1 range + 解释器函数（≤1024）+ stubs 可容纳。
+- 模块索引/句柄均为 `int`；`loader_load_nro` 的 64 KiB 对齐与 `PLUGIN2` 容量限制仍在（12+128 MiB）。
+- 未发现 `uint8_t` 模块/插件索引；`MAX_SINGLETONS 1024`、`MAX_OVERRIDE 1024`、`MAX_KEPT 2048`、`MAX_HOOKS 2048` 为独立表。
+
+== 实机验证（Linux，town，`.work/forge-limit` 本地夹具，不提交）==
+- 夹具：用本地 `.work/phase0/forge-bench/forgebench.nro`（12,288B，12 KiB）复制并把 `forge_onLoad`/`forge_onInit`/`forge_onUpdate` 符号名原地改成 `forge_onXoad/Xnit/Xpdate`，得到无回调、无 hook 的 silent NRO（仍为合法 NRO0/MOD0，2 段 IMAGE + bss；每模块仍占 3 regions、64 KiB 对齐）。放入 `mods/ForgeLimit/romfs/nativeNX/plugins/p0001.nro..p1023.nro`，`MHGU_MODS_DIR=.work/forge-limit/mods`（Forge 层用 `MHGU_MODS_DIR`；RM 层单独空目录）。
+- **改造前基线**（`log-130.txt`，130 个插件）：126 个 `[forge] plugin` 加载，`p127..p130` 4 条 `skipped, at most 126 plugins can be loaded`；旧上限确认。
+- **改造后（1023 个）** `log-1023.txt` / `run204-forge-1024.log.txt`：
+  - `[forge] plugin` 计数 **1022**；`loaded p...` **1022**；`relocated p...` 到 `p1022.nro`；第 1023 个：`p1023.nro: skipped, at most 1022 plugins can be loaded`（**1** 条）。
+  - 无 `too many regions` / `FATAL` / 崩溃；Forge 初始化 13:03:59.061 → 最后一个插件 `p1022.nro` 13:03:59.217（约 156 ms 加载 1022 个 silent 插件）。
+  - 游戏正常进入城镇（`mounted host`、`Runtime Mods: 0 loaded, 0 failed`、`shot` 截图 `run204-forge-1024.png` 与正常城镇一致）；窗口 942x1014，town 正常。
+  - 边界：`p1023` 被 Forge 按文件名排序后的第 1023 个跳过（`found` 去重按文件名，跳过发生在打开/加载前）；1022 个全部通过 `loader_load_nro` + `kernel_map_region` ×3 + `interp_add_range`。
+- 未测试：512/1022 个**真实**带 hook/回调的 Forge 插件（hook 表 2048、interp 1024、插件 guest 内存 140 MiB 仍可能先成为瓶颈）；Android/Windows 实机；scoped Forge 与全局混用的 1022 上限；实机 60fps 长时帧率（1022 个 silent 插件每帧空转遍历开销未单独量化）。
+
+== 说明 ==
+- 该改动为 fork 侧实现；上游 `#613` 仍 open（512 方案）。文档 `FORGE-COEXISTENCE.md`、`P2-HELP-WANTED.md`、`README.md`、`RUNTIME-MODS-STATUS.md`、`RUNTIME-MODS-GUIDE.md` 已同步；下一次预览版需重新构建。

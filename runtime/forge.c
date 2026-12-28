@@ -626,7 +626,7 @@ static bool hook_install(uint32_t target, uint32_t detour, bool want_orig, uint3
         return false;
     }
     if (!fnhook_room(target, want_orig)) {
-        flog(3, "Failed to hook %08x: too many hooks (the game's function hooks, trampolines and entries are 1024 each)", target);
+        flog(3, "Failed to hook %08x: too many hooks (the game's function hook/trampoline tables are full)", target);
         return false;
     }
     uint32_t slot = 0;
