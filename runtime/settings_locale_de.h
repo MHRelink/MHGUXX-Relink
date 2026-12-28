@@ -991,6 +991,8 @@ static inline const char *settings_text_de(const char *english) {
         {"Tap a control or the item bar to select it, drag to move it. Done saves touch.txt.", "Tippe eine Steuerung oder die Item-Leiste an, um sie auszuwählen, und ziehe sie, um sie zu verschieben. Fertig speichert touch.txt."},
         {"Tap to select, drag to move. Drag the corner dot to resize; drag the title bar to move these tools.", "Tippen zum Auswählen, Ziehen zum Verschieben. Ziehe den Eckpunkt, um die Größe zu ändern; ziehe die Titelleiste, um diese Werkzeuge zu verschieben."},
         {"MHGU CLOUD", "MHGU CLOUD"},
+        {"Accept modded damage", "Mod-Schaden akzeptieren"},
+        {"Use other hunters' hit reports even when your game doesn't have their weapon, style, moves or damage, for rooms where players use different mods. This trusts their damage numbers, so use it only with people you trust. Autokick Cheaters still applies.", "Übernimmt die Trefferberichte anderer Jäger, auch wenn dein Spiel ihre Waffe, ihren Stil, ihre Bewegungen oder Schadenswerte nicht kennt. Für Runden, in denen Spieler verschiedene Mods verwenden; das vertraut den Schadenszahlen der anderen, nutze es nur mit vertrauenswürdigen Personen. Automatisches Kicken von Cheatern gilt weiterhin."},
     };
     for (unsigned i = 0; i < sizeof de / sizeof *de; i++)
         if (!strcmp(de[i].en, english)) return de[i].de;

@@ -1000,6 +1000,8 @@ static inline const char *settings_text_zh(const char *english) {
         {"Tap a control or the item bar to select it, drag to move it. Done saves touch.txt.", "点按按键或道具栏选中，拖动即可移动；点“完成”保存到 touch.txt。"},
         {"Tap to select, drag to move. Drag the corner dot to resize; drag the title bar to move these tools.", "点按选中，拖动移动；拖右下角圆点缩放；拖工具条标题可移动工具条。"},
         {"MHGU CLOUD", "MHGU CLOUD"},
+        {"Accept modded damage", "接受模组伤害"},
+        {"Use other hunters' hit reports even when your game doesn't have their weapon, style, moves or damage, for rooms where players use different mods. This trusts their damage numbers, so use it only with people you trust. Autokick Cheaters still applies.", "即使你的游戏没有对方的武器、风格、招式或伤害数据，也应用其他猎人的命中报告，用于玩家使用不同模组的房间。这会信任对方的伤害数值，因此只应在信任的人之间使用。自动踢出作弊者仍然生效。"},
     };
     for (unsigned i = 0; i < sizeof zh / sizeof *zh; i++)
         if (!strcmp(zh[i].en, english)) return zh[i].zh;
@@ -1998,6 +2000,8 @@ static inline const char *settings_text_ko(const char *english) {
         {"Tap a control or the item bar to select it, drag to move it. Done saves touch.txt.", "버튼이나 아이템 바를 눌러 선택하고 끌어서 이동하세요. 완료를 누르면 touch.txt에 저장됩니다."},
         {"Tap to select, drag to move. Drag the corner dot to resize; drag the title bar to move these tools.", "눌러서 선택하고 끌어서 이동하세요. 모서리 점을 끌어 크기를 바꾸고, 제목 표시줄을 끌어 도구를 옮기세요."},
         {"MHGU CLOUD", "MHGU CLOUD"},
+        {"Accept modded damage", "모드 피해 허용"},
+        {"Use other hunters' hit reports even when your game doesn't have their weapon, style, moves or damage, for rooms where players use different mods. This trusts their damage numbers, so use it only with people you trust. Autokick Cheaters still applies.", "내 게임에 없는 무기, 스타일, 동작 또는 피해 수치라도 다른 사냥꾼의 명중 보고를 적용합니다. 서로 다른 모드를 쓰는 방용이며, 상대의 피해 수치를 신뢰하므로 신뢰하는 사람들과만 사용하세요. 치터 자동 추방은 계속 적용됩니다."},
     };
     for (unsigned i = 0; i < sizeof ko / sizeof *ko; i++)
         if (!strcmp(ko[i].en, english)) return ko[i].ko;
@@ -3005,6 +3009,8 @@ static inline const char *settings_text(int language, const char *english) {
         {"Tap a control or the item bar to select it, drag to move it. Done saves touch.txt.", "Toca un botón o la barra de objetos para seleccionarlo y arrastra para moverlo. Listo guarda touch.txt."},
         {"Tap to select, drag to move. Drag the corner dot to resize; drag the title bar to move these tools.", "Toca para seleccionar y arrastra para mover. Arrastra el punto de la esquina para cambiar el tamaño; arrastra la barra de título para mover estas herramientas."},
         {"MHGU CLOUD", "MHGU CLOUD"},
+        {"Accept modded damage", "Aceptar daño de mods"},
+        {"Use other hunters' hit reports even when your game doesn't have their weapon, style, moves or damage, for rooms where players use different mods. This trusts their damage numbers, so use it only with people you trust. Autokick Cheaters still applies.", "Aplica los informes de golpe de otros cazadores aunque tu juego no tenga su arma, estilo, movimientos o daño. Para salas donde los jugadores usan mods distintos; esto confía en sus cifras de daño, así que úsalo solo con personas de confianza. La expulsión automática de tramposos sigue activa."},
     };
     for (unsigned i = 0; i < sizeof messages / sizeof *messages; ++i)
         if (!strcmp(english, messages[i].en)) return messages[i].es;

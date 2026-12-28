@@ -991,6 +991,8 @@ static inline const char *settings_text_ru(const char *english) {
         {"Tap a control or the item bar to select it, drag to move it. Done saves touch.txt.", "Коснитесь элемента управления или панели предметов, чтобы выбрать её, и перетащите, чтобы двигать. «Готово» сохраняет touch.txt."},
         {"Tap to select, drag to move. Drag the corner dot to resize; drag the title bar to move these tools.", "Коснитесь, чтобы выбрать, перетащите, чтобы двигать. Тяните точку в углу, чтобы изменить размер; тяните заголовок, чтобы двигать эту панель."},
         {"MHGU CLOUD", "MHGU CLOUD"},
+        {"Accept modded damage", "Принимать урон модов"},
+        {"Use other hunters' hit reports even when your game doesn't have their weapon, style, moves or damage, for rooms where players use different mods. This trusts their damage numbers, so use it only with people you trust. Autokick Cheaters still applies.", "Применять отчёты о попаданиях других охотников, даже если в вашей игре нет их оружия, стиля, приёмов или значений урона. Для комнат, где игроки используют разные моды; это доверяет их значениям урона, поэтому используйте только с доверенными людьми. Автоисключение читеров всё ещё действует."},
     };
     for (unsigned i = 0; i < sizeof ru / sizeof *ru; i++)
         if (!strcmp(ru[i].en, english)) return ru[i].ru;

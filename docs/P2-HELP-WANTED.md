@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
 > 对应预览版：`0.29.0-preview`（2026-12-28，第五版；0.28.0-preview 已撤回；更早 0.27.0-preview / 0.26.0-preview / 0.25.0-preview）。**0.29 之后 master 已合入 PR #47/#48/#49（run203），当前基线见下；下一次预览版尚未构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run204 后；0.29.0-preview 之后；Forge 上限 1024/1022）：`make ci` **1559 checks** 双后端 + audio-pack 57 + docs-links **91/0** + hit-settle-csv 7 + rmod_check **23** + **test_mhgu_ports 25**（1 skipped）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` 379/379/384/0 hooks；`make leak-runtime-mod` **1299/0**（正常 1559/0）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`；0.29 后 #47/#48/#49 新增 hit_detail、magnet_spike×2、monster_world、monster_combat）。
+> 当前 master 基线（run204 后；0.29.0-preview 之后；Forge 上限 1024/1022）：`make ci` **1559 checks** 双后端 + audio-pack 57 + docs-links **92/0** + hit-settle-csv 7 + rmod_check **23** + **test_mhgu_ports 25**（1 skipped）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` 379/379/384/0 hooks；`make leak-runtime-mod` **1299/0**（正常 1559/0）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`；0.29 后 #47/#48/#49 新增 hit_detail、magnet_spike×2、monster_world、monster_combat）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -51,6 +51,12 @@
 - **改动**：`runtime/rt.h` `MAX_MODULES 128→1024`（Forge 插件上限 `MAX_PLUGINS = 1022`）；`runtime/kernel.c` `MAX_REGIONS 1024→4096`（`_Static_assert(MAX_REGIONS >= 3 * MAX_MODULES + 128)`；每 module 3 regions）；`runtime/forge.c` 修正过期 hook 满错误文案。未改 `MAX_HOOKS 2048`、`MAX_INTERP_FNS 1024`、`MAX_KEPT 2048`、插件 guest 内存 140 MiB、scoped gates 256。
 - **验证**：Linux 实机（`.work/forge-limit` 本地 silent NRO 夹具，不提交）：改造前 130 个 → 126 loaded + 4 skipped；改造后 1023 个 → **1022 loaded** + `p1023: skipped, at most 1022 plugins`（1 条），无 `too many regions`/`FATAL`；Forge 加载 1022 个约 156 ms；城镇正常（`run204-forge-1024.png`）；`Runtime Mods: 0 loaded, 0 failed`。证据 `evidence/p2/run204-forge-1024.txt`、`run204-forge-1024.log.txt`、`run204-forge-130-baseline.log.txt`。
 - **未验证**：512/1022 个真实带 hook/回调插件；hooks/interp/内存上限；Android/Windows；长时帧率；下一次预览版需重建。
+
+## 通用 API 边界：内置 port 与单武器接口（审查，2026-12-28）
+
+- 按 PR #51 的判定标准审查往期 PR（详见 [`PR-AUDIT-GENERAL-API.md`](PR-AUDIT-GENERAL-API.md)）：**#41**（内置 GU 内容 ports：tonfa/magnet-spike/accel-axe/tarnished/6 极之型/6 怪物包/maps/equipment/utilities，254 文件/85k 行）与 **#48**（磁斩锤 port + `rm.magnet_spike_v1`/`rm.magnet_spike_command_v1`/`game.magnet_spike` 等单武器专用 API）为同类遗留例外；#42 仅离线转换器；#25/#27/#30/#34 为通用 GU 内容/战斗 API；其余 PR 无同类问题；#51 已关闭。
+- 处理：冻结内置具体内容 port 与单武器专用 API 扩展（新内容走通用内容注册/通用控制器/独立 mod）；#41/#48 已合入（#41 在 0.29、#48 在其后 master），不回滚以免破坏存量 `ports`/magnet-spike 模组；文档标为 legacy/历史例外，中期迁移（拆外部内容包、以通用武器控制器 API 替换 magnet-spike 专用导出/事件）。
+- 待办：迁移方案与 issue（尚未实施）；新增内容请先按通用 API 方向设计。
 
 ## PR #47/#48/#49 合入（run203，2026-12-28）
 

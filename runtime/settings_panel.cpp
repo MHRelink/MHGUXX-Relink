@@ -504,6 +504,7 @@ bool equal(const Config &a, const Config &b) {
     SAME(sync_small_monsters);
     SAME(allow_live_join);
     SAME(lag_compensation);
+    SAME(accept_modded_damage);
     SAME(ldn_direct);
     SAME(ldn_autokick);
     SAME(ldn_friend_requests);
@@ -2474,6 +2475,7 @@ void reset_section() {
     case MISC_PAGE:
         c.sync_small_monsters = f.sync_small_monsters;
         c.lag_compensation = f.lag_compensation;
+        c.accept_modded_damage = f.accept_modded_damage;
         c.village_in_hub = f.village_in_hub;
         c.quest_hold_send = f.quest_hold_send;
         c.share_urgent = f.share_urgent;
@@ -3319,6 +3321,8 @@ std::vector<Row> main_rows() {
         header(r, "hub.header", tr("Hub"));
         add_bool(r, "sync", "Sync small monsters", &c.sync_small_monsters, ini("SyncSmallMonsters"));
         add_bool(r, "lagcomp", "Lag compensation (experimental)", &c.lag_compensation, ini("LagCompensation"));
+        add_bool(r, "acceptmodded", "Accept modded damage", &c.accept_modded_damage, ini("AcceptModdedDamage"));
+        r.back().help = tr("Use other hunters' hit reports even when your game doesn't have their weapon, style, moves or damage, for rooms where players use different mods. This trusts their damage numbers, so use it only with people you trust. Autokick Cheaters still applies.");
         add_bool(r, "village", "Village quests in Hub", &c.village_in_hub, ini("VillageQuestsInHub"));
         add_bool(r, "urgent", "Urgent quests count for all", &c.share_urgent, ini("ShareUrgentCredit"));
         add_bool(r, "deviant", "Deviant quests count for all", &c.share_deviant, ini("ShareDeviantCredit"));

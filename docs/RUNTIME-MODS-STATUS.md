@@ -8,7 +8,7 @@
 
 ## 当前状态快照（2026-12-28，run204 后；PR #45/#44/#46/#47/#48/#49 已合入；0.29.0-preview 为合并前发布；Forge 上限 1024/1022）
 
-- **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**91 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **25**（1 skipped）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
+- **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**92 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **25**（1 skipped）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
   （LuaJIT + Lua54，**1559 checks**）+ `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1299/0**（正常 1559/0）；
   `tools/check_host_symbols.py` **57 项导出**；`rmod_check` 23；`test-gu-content` 379/379/384/0 hooks；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。

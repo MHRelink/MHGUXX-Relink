@@ -991,6 +991,8 @@ static inline const char *settings_text_ja(const char *english) {
         {"Tap a control or the item bar to select it, drag to move it. Done saves touch.txt.", "コントロールまたはアイテムバーをタップして選択し、ドラッグで移動します。「完了」で touch.txt に保存します。"},
         {"Tap to select, drag to move. Drag the corner dot to resize; drag the title bar to move these tools.", "タップで選択、ドラッグで移動します。角の点をドラッグするとサイズを変更でき、タイトルバーをドラッグするとこのツールバーを移動できます。"},
         {"MHGU CLOUD", "MHGU CLOUD"},
+        {"Accept modded damage", "MOD ダメージを受け入れる"},
+        {"Use other hunters' hit reports even when your game doesn't have their weapon, style, moves or damage, for rooms where players use different mods. This trusts their damage numbers, so use it only with people you trust. Autokick Cheaters still applies.", "自分のゲームにない武器・スタイル・モーション・ダメージ値でも、他のハンターの命中報告を適用します。異なる MOD を使う部屋向けです。相手のダメージ数値を信用するため、使うのは信用できる相手だけにしてください。チーター自動キックは引き続き有効です。"},
     };
     for (unsigned i = 0; i < sizeof ja / sizeof *ja; i++)
         if (!strcmp(ja[i].en, english)) return ja[i].ja;

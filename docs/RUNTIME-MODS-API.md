@@ -800,6 +800,8 @@ Native 和 WASM 不经过 Lua。旧名 `rm.forge_content`、`rm_native_forge_con
 
 ##### 磁斩锤战斗接口
 
+> **历史例外（legacy）**：这是目前唯一的单武器专用公开接口（#48），来自内置 `magnet-spike` port（#41）；按 [PR-AUDIT-GENERAL-API.md](PR-AUDIT-GENERAL-API.md) 已冻结扩展、不推荐新模组依赖；新武器/风格请走通用内容注册与通用控制器接口，中期计划迁移到通用武器控制器事件。
+
 需要 Relink 的 `magnet-spike` 控制器和[本地资源](../sdk/runtime-mod/README.md#直接导入磁斩锤)。武器包只注册一次，其他模组可直接订阅 `game.magnet_spike`，不需要注册怪物或重复提交装备。事件在本机猎人每次进入该控制器的输入判定时**同步**执行（`dt=0`，不按渲染帧计数），在原始按键解析之后、动作派生之前。回调中不要做文件读写或阻塞等待。
 
 下面三个例子都只尝试一次近距磁斥，提交成功后停止。实际执行仍需满足动作窗口、磁力、耐力、标记和距离等条件。
