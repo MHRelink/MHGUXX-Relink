@@ -42,18 +42,21 @@ struct Recorded {
     raw: u32,
     owner: u32,
     serial: u16,
-    heading: Heading,
+    heading: Option<Heading>,
+    row: u16,
 }
 
 struct Directions {
     rules: Vec<(MonsterKind, &'static [AttackDirection])>,
     contacts: Vec<Recorded>,
+    watch: Vec<MonsterKind>,
     activate: Option<fn()>,
 }
 
 static DIRECTIONS: Shared<Directions> = Shared::new(Directions {
     rules: Vec::new(),
     contacts: Vec::new(),
+    watch: Vec::new(),
     activate: None,
 });
 
@@ -103,6 +106,17 @@ unsafe extern "C" fn record_channel_raw(owner: u32, row: u16, raw: u32) {
     }
 }
 
+/// Retain source rows even when travel direction remains native.
+/// Shared with swept segments, retired with the originating actor.
+#[doc(hidden)]
+pub fn observe_rows(kind: MonsterKind) {
+    DIRECTIONS.with(|state| {
+        if !state.watch.contains(&kind) {
+            state.watch.push(kind);
+        }
+    });
+}
+
 pub(super) fn record(ctx: &MonsterContext<'_>, row: u16, hit: Contact<'_>) {
     DIRECTIONS.with(|state| {
         let raw = hit.as_raw();
@@ -116,9 +130,10 @@ pub(super) fn record(ctx: &MonsterContext<'_>, row: u16, hit: Contact<'_>) {
             .and_then(|&(_, rows)| rows.get(usize::from(row)));
         let heading = match rule {
             Some(AttackDirection::OwnerAtSpawn(offset)) => {
-                Heading::Fixed(ctx.yaw().wrapping_add_signed(*offset))
+                Some(Heading::Fixed(ctx.yaw().wrapping_add_signed(*offset)))
             }
-            Some(AttackDirection::RelativeToHunter(offset)) => Heading::HunterOffset(*offset),
+            Some(AttackDirection::RelativeToHunter(offset)) => Some(Heading::HunterOffset(*offset)),
+            _ if state.watch.contains(&kind) => None,
             _ => return,
         };
         state.contacts.push(Recorded {
@@ -126,6 +141,7 @@ pub(super) fn record(ctx: &MonsterContext<'_>, row: u16, hit: Contact<'_>) {
             owner: ctx.actor_address(),
             serial: hit.0.get(Field::at(52)),
             heading,
+            row,
         });
     });
 }
@@ -143,19 +159,29 @@ pub(super) fn retire(actor: u32) {
     DIRECTIONS.with(|state| state.contacts.retain(|hit| hit.owner != actor));
 }
 
-/// # Safety
-/// Call on the game thread with the live contact supplied to GU's direction routine.
-#[doc(hidden)]
-pub unsafe fn travel_yaw(raw: u32, hunter_yaw: impl FnOnce() -> Option<u16>) -> Option<u16> {
-    let heading = DIRECTIONS.with(|state| {
+unsafe fn recorded(raw: u32) -> Option<Recorded> {
+    DIRECTIONS.with(|state| {
         let attack = state.contacts.iter().find(|attack| attack.raw == raw)?;
         let hit = unsafe { Contact::from_raw(raw) }?;
         (hit.enabled()
             && hit.owner_address() == attack.owner
             && hit.0.get::<u16>(Field::at(52)) == attack.serial)
-            .then_some(attack.heading)
-    })?;
-    match heading {
+            .then_some(*attack)
+    })
+}
+
+/// # Safety
+/// Call on the game thread with the live contact supplied to hunter settlement.
+#[doc(hidden)]
+pub unsafe fn source_row(raw: u32) -> Option<u16> {
+    Some(unsafe { recorded(raw) }?.row)
+}
+
+/// # Safety
+/// Call on the game thread with the live contact supplied to GU's direction routine.
+#[doc(hidden)]
+pub unsafe fn travel_yaw(raw: u32, hunter_yaw: impl FnOnce() -> Option<u16>) -> Option<u16> {
+    match unsafe { recorded(raw) }?.heading? {
         Heading::Fixed(yaw) => Some(yaw),
         Heading::HunterOffset(offset) => Some(hunter_yaw()?.wrapping_add_signed(offset)),
     }

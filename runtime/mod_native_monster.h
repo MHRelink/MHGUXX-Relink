@@ -35,6 +35,10 @@ enum {
     RM_ACTION_FLIGHT = 24, // slot 0; velocity in world units per scene frame
     RM_ACTION_PROBE = 25,  // slot 0; read the result at the next tick
     RM_ACTION_TARGET = 26, // slot 0; persistent until cleared or target leaves
+    RM_ACTION_POSE_PAIR = 27, // slot 0, add a synchronized secondary pose on movement entry
+    RM_ACTION_AIR_STEP = 28, // slot 0, renew each tick of a terrain-aware jump
+    RM_ACTION_REACTION_GUARD = 29, // slot 0, one tick of part reaction protection
+    RM_ACTION_GRIP_JOINT = 30, // logical hunter body joint 0..19, confirmed solo hold only
     RM_ACTION_SLOTS = 16,
     RM_ACTION_LIMIT = 32
 };
@@ -126,6 +130,19 @@ typedef struct RmMonsterActionV1 {
         struct { uint32_t species, set_type, limit; } reinforce;
         struct { uint32_t species, set_id, revision, area; } relocate;
         struct { uint32_t species, set_id, revision; } withdraw;
+        struct {
+            uint32_t move; // controller move ID, never a raw LMT clip or action slot
+            float weight; // secondary contribution in [0,1]
+        } pose;
+        struct {
+            float dy;     // finite world-space displacement, max 192 per scene frame
+            float probe;  // -1 disables contact until descent, else 0..512 GU units
+        } air;
+        struct {
+            // XYZW quaternion. Root (slot 0) uses world axes and a world
+            // offset from the hunter. Other joints use local rotations only.
+            float rotation[4], offset[3], weight;
+        } grip;
     } data;
 } RmMonsterActionV1;
 
@@ -153,6 +170,22 @@ typedef int (*RmNativeMonsterActionV1)(const struct RmHostApi *, const RmMonster
                                       const RmMonsterActionV1 *);
 typedef int (*RmNativeMonsterActionStateV1)(const struct RmHostApi *, const RmMonsterViewV2 *,
                                            uint32_t slot, RmMonsterActionStateV1 *);
+
+// Optional rm_native_monster_combat_v1. Requires controller.combat and
+// controller.actions. Credits since the last callback are per accepted GU
+// contact, before HP settlement. Multiple reads within a callback agree.
+enum {
+    RM_COMBAT_REACTION = 1, RM_COMBAT_GUARDED = 2,
+    RM_GUARD_FLINCH = 1, RM_GUARD_SECONDARY = 2 // REACTION_GUARD part.value bits
+};
+typedef struct RmMonsterCombatV1 {
+    uint32_t size, version, instance, flags;
+    uint32_t accepted[8], hits, last_part; // saturating totals, last_part=255 if empty
+    uint32_t reaction, part, secondary; // latest nonzero GU request, even if guarded
+    float bearing; // relative GU reaction yaw in degrees, valid with RM_COMBAT_REACTION
+} RmMonsterCombatV1;
+typedef int (*RmNativeMonsterCombatV1)(const struct RmHostApi *, const RmMonsterViewV2 *,
+                                      RmMonsterCombatV1 *);
 
 // Optional rm_native_monster_trace_v1. Synchronous, read-only, scoped to
 // controller.actions and the active area. Does not consume an attack slot.

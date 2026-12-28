@@ -1776,6 +1776,26 @@ static int l_monster_spatial_v1(lua_State *L) {
     return 1;
 }
 
+static int l_monster_combat_v1(lua_State *L) {
+    RmMonsterCombatV1 state = {.size = sizeof state, .version = 1};
+    const RmMonsterCombatV1 *v = &state;
+    if (rm_script_monster_combat(lua_mod(L), &state)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 11);
+    FIELD(v, size); FIELD(v, version); FIELD(v, instance); FIELD(v, flags);
+    FIELD(v, hits); FIELD(v, last_part); FIELD(v, reaction);
+    FIELD(v, part); FIELD(v, secondary); FIELD(v, bearing);
+    lua_createtable(L, 8, 0);
+    for (int i = 0; i < 8; ++i) {
+        lua_pushinteger(L, v->accepted[i]);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, -2, "accepted");
+    return 1;
+}
+
 static int l_magnet_spike_v1(lua_State *L) {
     RmMagnetSpikeV1 s = {.size = sizeof s, .version = 1};
     if (rm_host_magnet_spike(lua_mod(L), &s)) { lua_pushnil(L); return 1; }
@@ -1974,10 +1994,21 @@ static int l_monster_action_v1(lua_State *L) {
     RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .slot = value_u32(L, -1)};
     lua_pop(L, 1);
     a.kind = UINT_FIELD(1, kind);
-    if (a.kind == RM_ACTION_HIT_ZONE || a.kind == RM_ACTION_BREAK_HP || a.kind == RM_ACTION_TRAP_BONUS) {
+    if (a.kind == RM_ACTION_HIT_ZONE || a.kind == RM_ACTION_BREAK_HP || a.kind == RM_ACTION_TRAP_BONUS ||
+        a.kind == RM_ACTION_REACTION_GUARD) {
         lua_getfield(L, 1, "value");
         a.data.part.value = value_u32(L, -1);
         lua_pop(L, 1);
+    } else if (a.kind == RM_ACTION_GRIP_JOINT) {
+        float_array(L, 1, "rotation", a.data.grip.rotation, 4);
+        float_array(L, 1, "offset", a.data.grip.offset, 3);
+        a.data.grip.weight = FLOAT_FIELD(1, weight);
+    } else if (a.kind == RM_ACTION_AIR_STEP) {
+        a.data.air.dy = FLOAT_FIELD(1, dy);
+        a.data.air.probe = FLOAT_FIELD(1, probe);
+    } else if (a.kind == RM_ACTION_POSE_PAIR) {
+        a.data.pose.move = UINT_FIELD(1, move);
+        a.data.pose.weight = FLOAT_FIELD(1, weight);
     } else if (a.kind == RM_ACTION_BONE || a.kind == RM_ACTION_HURT_BONE) {
         for (int i = 0; i < 3; i++) a.data.bone.scale[i] = 1;
         float_array(L, 1, "offset", a.data.bone.offset, 3);
@@ -2468,6 +2499,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"magnet_spike_v1", l_magnet_spike_v1},
         {"magnet_spike_command_v1", l_magnet_spike_command_v1},
         {"monster_world_v1", l_monster_world_v1},
+        {"monster_combat_v1", l_monster_combat_v1},
         {"monster_action_state_v1", l_monster_action_state_v1},
         {"monster_trace_v1", l_monster_trace_v1},
         {"monster_cue_v1", l_monster_cue_v1},
@@ -2653,7 +2685,11 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(WORLD_HIT); CONSTANT(WORLD_PROBE_FLOOR); CONSTANT(EVENT_DAMAGE); CONSTANT(EVENT_HUNTER_HIT);
     CONSTANT(EVENT_PROJECTILE_HIT);
     CONSTANT(ACTION_CANCEL); CONSTANT(ACTION_BONE); CONSTANT(ACTION_MATERIAL);
-    CONSTANT(ACTION_HIT_ZONE); CONSTANT(ACTION_BREAK_HP); CONSTANT(ACTION_TRAP_BONUS);
+    CONSTANT(ACTION_HIT_ZONE); CONSTANT(ACTION_BREAK_HP); CONSTANT(ACTION_TRAP_BONUS); CONSTANT(ACTION_POSE_PAIR);
+    CONSTANT(ACTION_REACTION_GUARD); CONSTANT(GUARD_FLINCH); CONSTANT(GUARD_SECONDARY);
+    CONSTANT(COMBAT_GUARDED); CONSTANT(COMBAT_REACTION);
+    CONSTANT(ACTION_GRIP_JOINT); CONSTANT(HUNTER_SLAMMED);
+    CONSTANT(ACTION_AIR_STEP); CONSTANT(MONSTER_IN_FLIGHT); CONSTANT(MONSTER_LANDED);
     CONSTANT(ACTION_SLOTS); CONSTANT(ACTION_LIMIT); CONSTANT(ACTION_OVERRIDE);
     CONSTANT(ACTION_PIERCE); CONSTANT(ACTION_IGNORE_TERRAIN);
     CONSTANT(ACTION_CLIP_TERRAIN);

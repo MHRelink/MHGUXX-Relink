@@ -59,7 +59,7 @@ L0  底层 Hook / 宿主框架（rm.* / host）
   include 允许的边界头并通过 12 个入口/2 个服务、`mod_native_gameplay.h`/兼容 include 存在；当前输出
   `layering: OK (11 L0 files game-agnostic; runtime/runtime_mod_gameplay.c L1 exports 12; boundary services 2)`。
 - **验证**：`make -j8`；`make test-runtime-mod` **983 checks / 0 failures**；`make leak-runtime-mod` **903/0**（valgrind 0 errors/0 leaks）；
-  `make ci`（含 test-layering、native-abi v17、docs-links 90/0、audio-pack 57、rmod_check 0/0、test_mhgu_ports 20、test-settings-locale、双后端 1474）；真实游戏回归
+  `make ci`（含 test-layering、native-abi v17、docs-links 91/0、audio-pack 57、rmod_check 0/0、test_mhgu_ports 25（1 skipped）、test-settings-locale、双后端 1559）；真实游戏回归
   `docs/evidence/p2/run178-l1-gameplay-hit-regress.txt`（`onhit-real` drop-in + save 副本，quest 404/area 4：on_damage 11→5 →
   `hp 2204→2199 loss=5`；plcoll hit 59→29 → `2199→2170 loss=29`；13→6 → `2170→2164`；hit_context/on_settle 一致）。
 - **未动/后续**：`rm.content_*`/`rm.instance_*` 与 `mod_native_content.h` 仍为 L0 通用内容/实例目录（非 MHGU 表/地址，保留在 host；
@@ -69,8 +69,8 @@ L0  底层 Hook / 宿主框架（rm.* / host）
 ## 4. 分层守卫（已落地）
 
 - `make ci`：native-abi v17 守卫、**`test-layering`**（`tools/check_layering.py`）、docs-links（90/0）、audio-pack 57、rmod_check 0/0、
-  `test-runtime-mod` 双后端 1474。
-- `make leak-runtime-mod`：1474/0 正常、1283/0 skip-WASM（valgrind 0 errors/0 leaks）。
+  `test-runtime-mod` 双后端 1559。
+- `make leak-runtime-mod`：1559/0 正常、1299/0 skip-WASM（valgrind 0 errors/0 leaks）。
 - L1 真实回归：`run178` 命中账本；P2 场景/面板/音频证据见 `docs/evidence/p2/`。
 - 迁移期保持：`rm.*` API/v17 表、`mod.ini`/依赖/清单、mod 路径与示例行为不变。
 

@@ -145,6 +145,50 @@ if (observe && observe(api, view, &obs) == 0) {
 - 事件需在动作起点及终点之间，须留足飞行时间。同一动作不能带普通 `hits`、`sustain` 或终结姿态。每次有效抓取仅允许一个后续伤害动作。伤害走 GU 的环境扣血函数，无新击飞，不重复计算攻击倍率、防御或属性。回调可在下一帧读取实际 `hunter_hp`。
 - 仅支持已确认本人命中并扣血的本地单人任务。中断引导、动作回退、角色恢复、力尽、离区或地形检查失败时，未发生的事件失效。不强制玩家动作，不修改受击无敌，不向其他玩家写入。较早宿主拒绝不认识的字段。
 
+## 怪物战斗回执
+
+### Combat reports and per-frame controls
+
+这些选项均默认关闭。逐帧命令需要 `"callback":true,"actions":true`。Lua 和 Native 可在注册前检查本节的战斗回执入口，旧宿主上省略新字段和命令。直接导入新函数的 WASM 模块需要对应的宿主。`RmHostApi`、`RM_NATIVE_ABI`、`RmMonsterViewV2` 和 `RmMonsterActionV1` 的布局与版本保持兼容。
+
+All options below are opt-in. Per-frame commands require `callback` and `actions`. Lua and Native mods can probe for the combat query before registration and omit the new fields and commands on older hosts. WASM modules importing the query need a matching host. The host table and public V2 view and V1 command sizes are unchanged.
+
+| 绑定 / Binding | 当前实例的只读回执 / Read the current instance |
+| --- | --- |
+| Lua | `rm.monster_combat_v1()` returns a table or `nil`. `accepted[1]` addresses part 0. |
+| WASM | `rm_monster_combat_v1(&report)` |
+| Native | `rm_native_monster_combat_v1(api, view, &report)` via `RmNativeMonsterCombatV1` |
+
+启用 `"combat":true` 后，在当前活体 V2 回调内读取。C 端以 `RmMonsterCombatV1 report = {.size = sizeof report, .version = 1};` 初始化，返回 0 表示成功，-1 表示不可用。`accepted[8]` 统计上次回调以来各部位已受理的正伤害，`hits` 为次数，`last_part` 无记录时为 255。这些合计值复用世界事件的伤害入口，不受世界事件队列 16 条上限的影响。伤害入队和实际扣血的时间可能不同。`RM_COMBAT_REACTION` 表示有非零反应，`reaction`、`part`、`secondary`、`bearing` 对应该次请求，角度为相对朝向的度数。`RM_COMBAT_GUARDED` 表示该反应受到抑制。
+
+With `combat: true`, initialize the C result as above and query it inside the live V2 callback. Zero means success, -1 means unavailable. Repeated reads agree. `accepted` holds saturating per-part totals of positive queued damage since the previous callback. `hits` counts credits and `last_part` is 255 when empty. The same accepted contact feeds the world observer and these totals. Filling the 16-event world queue does not truncate the totals. HP changes may settle later. `RM_COMBAT_REACTION` identifies the last nonzero reaction, including the part indices and relative yaw in degrees. `RM_COMBAT_GUARDED` marks suppression of that request.
+
+| 指令 / Command | 规则 / Contract |
+| --- | --- |
+| `RM_ACTION_REACTION_GUARD` | `combat` 启用后用 `slot=0` 和 `data.part.value`（Lua `value`）按位选择 `RM_GUARD_FLINCH`、`RM_GUARD_SECONDARY`。仅在当前动作一帧内抑制对应部位反应。 / Applies for one tick of the same action. Damage, breaks, traps, ailments and death still resolve. |
+| `RM_ACTION_POSE_PAIR` | 进入普通动作时用 `slot=0` 和 `data.pose` 指定第二动作 `move` 和权重 `weight`（0..1）。两个动作起始帧相同，不可为终局或维持姿势。 / On entry, blend a second declared pose with the same first sample. Only the primary drives events and hits. Align durations in the assets. One-layer actors keep the primary. |
+| `RM_ACTION_AIR_STEP` | `slot=0`，`data.air.dy` 为该帧世界垂直位移，输入 ±1536，每模拟帧上限 ±192。`probe` 为 -1 或 0..512。 / Submit each tick. Use -1 to defer ground contact and a nonnegative probe to check landing. Omitting the step ends owned flight. A reaction may only descend from an existing flight with ground checks enabled. |
+| `RM_ACTION_GRIP_JOINT` | 需 `grip_frames` 和 `"grip_pose":true`。`slot` 为 0..19，`data.grip.rotation` 为 XYZW 单位四元数，`weight` 大于 0 且不超过 1。0 号使用世界旋转与相对猎人原点的世界偏移 `offset`（各轴 ±240），其他关节只用局部旋转。 / Applies during a confirmed solo grip or its matching landing reaction. Only joint 0 takes a nonzero offset. Temporary hierarchy inputs are restored after evaluation. GU owns the action and recovery. |
+
+跳跃步进保留水平根运动。完整飞行会接管水平与垂直位移。在 AIR_STEP、FLIGHT、FOLLOW 中，每帧最多选择一种。已声明的飞行轨道优先。跳跃死亡使用 jump_slain，普通飞行死亡继续使用数字 air_slain。
+
+AIR_STEP preserves horizontal travel. FLIGHT owns the entire trajectory. Submit only one of AIR_STEP, FLIGHT and FOLLOW per tick. A declared flight track takes precedence over a jump. Use jump_slain for a stepped jump and the existing numeric air_slain for ordinary flight.
+
+> **合并后的动作编号与键（PR #49）**：`RM_ACTION_POSE_PAIR=27`、`RM_ACTION_AIR_STEP=28`、`RM_ACTION_REACTION_GUARD=29`、`RM_ACTION_GRIP_JOINT=30`（#48 已占用 10–26：THREAT/VITALS/PART/ZONE/AILMENT/IMPACT/FOLLOW/STAGE_BREAK/HURT_BONE/CAMERA/SYNC/REINFORCE/RELOCATE/WITHDRAW/FLIGHT/PROBE/TARGET；`RM_ACTION_LIMIT=32`）。Lua/WASM/Native 用符号常量；数值以 `runtime/mod_native_monster.h` 为准。`jump_slain` 是 #49 新键（`{move,impact,gravity,speed}`，配合 `AIR_STEP` 控制器跳跃）；`air_slain` 保持 #48 的数字 move ID（垂直 `flight` 落地）。`combat` 的 `accepted`/`hits` 合计复用世界事件受理伤害入口，不受 16 条事件队列上限影响。`AIR_STEP`、`FLIGHT`、`FOLLOW` 每帧最多一种（已声明飞行轨道优先）。
+
+Lua 的指令名省去 `RM_`，参数直接放在命令表中。`RM_MONSTER_IN_FLIGHT` 和 `RM_MONSTER_LANDED` 分别报告控制器飞行和刚着地。受击动作可用 `impact` 指定着地帧，有 `sustain` 时须在循环前。`jump_slain` 在飞行中被击杀时选用独立终局动作，例如 `{"move":5,"impact":40,"gravity":0.3,"speed":24}`。重力为每模拟帧的下落加速度（0.001..8），末速度上限 0.01..192。捕获不走此分支。`grip_slam.gravity` 可取 -4..0，默认 0。成功落地后同一猎人持续同一倒地动作时，`RM_HUNTER_SLAMMED` 最长保留 180 帧。
+
+Lua omits the `RM_` prefix and flattens command payloads. Check `RM_MONSTER_IN_FLIGHT` and `RM_MONSTER_LANDED` on the next callback. For an airborne reaction, `impact` skips the remaining lead-in on landing. Place it before the sustain loop, if any. A one-shot impact cannot have hits, track or interrupts. Optional `jump_slain` selects a separate terminal pose only for death in an owned flight. The host integrates downward acceleration and caps speed until landing without accepting post-death commands. `grip_slam.gravity` defaults to zero. `RM_HUNTER_SLAMMED` remains valid for at most 180 frames of the same landing reaction.
+
+受击和空中死亡动作可选用 `impact_from` 指定必须播完的开场时段。提早触地时先完成开场，再跳至 `impact`。可用 `pose_track: true` 从当前受击或死亡动作的 LMT 读取水平位移。捕获、陷阱生效期间、骑乘或跳帧时不移动。不得同时设 `track`、非零 `forward` 或 `interrupt`。
+
+An optional `moves[].impact_from` must precede the impact sample, including for the move selected by `jump_slain`. Early contact waits for that sample before seeking to impact. Set `pose_track: true` on a reaction or terminal move to consume only its bound LMT's XZ displacement, up to 96 units per scene frame. This skips entry, seeks, active traps, riding and captures. It never enables callback travel during a reaction. Do not combine it with `track`, nonzero `forward`, `interrupt` or a capture pose.
+
+### 动作命中与属性 / Contact windows and elemental damage
+
+- `moves[].hits[].strike` 可取 1..255。同一通道的连续命中窗使用同一个非零值时，允许更换 HDE 行并保留 GU 的命中编号。若要延续到控制器选出的下一动作，在下一动作起始帧的同通道命中窗填写相同值及 `"carry":true`。 / Use the same nonzero strike key on consecutive windows of one channel to change geometry without a second hit. Carry into the next selected move requires an explicit first-sample opt-in. A closed channel, seek, unrelated restart or area change breaks continuity. This is separate from the dynamic attack `group`.
+- `controller.elemental_damage` 最多 256 个不重复的 `[HDE 行号, 总威力, 属性威力]`，属性份额须大于 0 且小于总威力，总威力上限 32767。仅对该物种的匹配行、总威力及单一属性生效。例如 `[[2,50,20]]` 中只有 20 点按猎人属性耐性缩放。 / For matching single-element contacts the hunter's resistance scales only the declared elemental share. The example leaves 30 physical power. GU still handles defense, guard, blight and rounding. A row or power mismatch retains the native calculation.
+
 ## 部位与陷阱调整
 
 启用 `callback` 和 `actions` 后，在当前活体的 V2 回调中提交下列命令。Native 和 WASM 使用 `RmMonsterActionV1.data.part.value`。Lua 传 `value`。以下命令不占用攻击槽。同一回调中每个种类的每个槽只接收一次。返回成功表示通过了请求检查，实际写入仍须满足下表条件。未支持这些命令的旧宿主会拒绝请求，V2 和 ABI 表大小不变。
@@ -389,7 +433,7 @@ end
 | `hits` | `start` 包含起点，`stop` 排除终点。`row` 必须小于 `attack_rows`，从 1000 起使用副表并减去 1000。`channel` 为 0 或 1。同通道重叠窗口必须通过 `require_mask` 与 `exclude_mask` 互斥。`power` 与 `reaction` 只能成对覆盖。 |
 | `markers` | 在穿过 `at` 时设置 `bit`，范围为 0 至 31。每个动作的分支、判定和标记各限 64 条。 |
 | `sustain`、`hold_frames` | 受控反应可指定 `[循环起点,释放起点]`。可选停留时间以模拟帧计。循环段禁用攻击，释放段可单独配置判定。 |
-| `slain`、`captured`、`on_slain` | GU 负责终局。默认死亡动作为 `slain`，`captured` 按落穴、麻痹陷阱给出两个动作。动作上的 `on_slain` 为 `[起点,终点,死亡动作]`，终点不含在内。终局动作必须播到原生结束，不允许普通派生或 AI 主动进入。 |
+| `slain`、`captured`、`on_slain` | GU 负责终局。默认死亡动作为 `slain`，`captured` 按落穴、麻痹陷阱给出两个动作。动作上的 `on_slain` 为 `[起点,终点,死亡动作]`，终点不含在内。多段可传按时间排列、互不重叠的 1 至 16 组三元组。 / Accepts a single half-open `[start,end,terminal]` triplet or 1 to 16 ordered, non-overlapping triplets. 终局动作必须播到原生结束，不允许普通派生或 AI 主动进入。 |
 | `encounter` | 可选的固定难度设定。`attack`、`defense` 是倍率。可选的 `enraged_attack` 为怒态生效的绝对攻击倍率，与 `attack` 的范围相同，均为 0.01–30。`flash`、`pitfall`、`shock` 按使用次数给出持续帧，最后一档复用。`riding` 为 `[初值,每次增量,上限]`，只调节原本已开放的骑乘。`boarding_frame` 需与 `reaction` 配合。 |
 
 可用现有顶层 `rewards` 按物种和任务等级逐行定义捕获、破坏报酬。对于各等级共用一张表的物种，也可以在 `controller.rewards` 中写 `[{"slot":1,"parts":3,"items":[[60,1,17],[40,2,9]]}]`。两种写法不能覆盖同一物种的同一等级。简写通过同一套 GU 编译器生成 0 至 4 级报酬行。槽 0 为捕获，`parts` 为零。槽 1 至 5 在 `parts` 掩码选中的部位都破坏后上报一次。部位槽可指定 `min_stage`（1–255，默认 1）和 `any_part`（默认 false）。开启后任一选中部位达到该阶段即可。两项都不能用于捕获槽。每个道具条目是 `[权重,数量,道具号]`，同组权重和为 100。

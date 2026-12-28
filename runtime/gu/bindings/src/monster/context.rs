@@ -580,6 +580,11 @@ impl<'a> MonsterContext<'a> {
         self.status.get(MOVE_MODE) == 1
     }
 
+    /// GU terrain collision mode: 0 grounded, 1 flying, others owned by special actions.
+    pub fn movement_mode(&self) -> u8 {
+        self.status.get(MOVE_MODE)
+    }
+
     /// Switch a normal ground (0) or flying (1) actor with GU BC8B0. This
     /// updates the wall probe as well as the movement mode used by BF340,
     /// damage reactions and ground restraints. Landing snaps to GU's floor.
@@ -886,7 +891,14 @@ impl<'a> MonsterContext<'a> {
 
     /// A controller can also opt into the 64/25, 64/26 and reverse 64/36 tumbles and their fall.
     /// Never synthesize a damage action or prolong its recovery.
-    pub fn guide_knocked_down_hunter(&self, mut point: [f32; 3], delta: f32, tumble: bool) -> bool {
+    pub fn guide_knocked_down_hunter(&self, point: [f32; 3], delta: f32, tumble: bool) -> bool {
+        self.guide_held_hunter(point, delta, tumble, false)
+    }
+
+    /// A supported pose may cancel the GU fall speed, solely for a successful step.
+    pub fn guide_held_hunter(
+        &self, mut point: [f32; 3], delta: f32, tumble: bool, supported: bool,
+    ) -> bool {
         if !self.locally_owned()
             || !(0.0..=8.).contains(&delta)
             || delta == 0.
@@ -935,7 +947,13 @@ impl<'a> MonsterContext<'a> {
         if self.terrain_blocks_path(probe(old), probe(next)) != Some(false) {
             return false;
         }
-        target.character().object().set(Field::at(64), next);
+        let body = target.character().object();
+        body.set(Field::at(64), next);
+        // A tumble keeps accumulating gravity even while guided. Leave
+        // horizontal velocity, acceleration and native recovery untouched.
+        if supported && body.get::<f32>(Field::at(4116)) < 0. {
+            body.set(Field::at(4116), 0f32);
+        }
         true
     }
 
@@ -1251,14 +1269,25 @@ impl<'a> MonsterContext<'a> {
 
     /// Open a fresh serial on the selected GU channel, with its own HDE/HTS row.
     pub fn open_attack_channel(&mut self, channel: AttackChannel, row: u16, flags: u32) {
-        self.open_attack_channel_with(channel, row, flags, 1, 0.0);
+        self.open_attack_channel_with(channel, row, flags, 1, 0.0, None);
     }
 
     /// Start a contact immediately and keep its hit serial until the caller
     /// closes or replaces the channel. GU 7DC2C uses 0x800 to skip the HDE
     /// start delay and 2 to keep the active duration refreshed each tick.
     pub fn open_sustained_attack_channel(&mut self, channel: AttackChannel, row: u16) {
-        self.open_attack_channel_with(channel, row, 0, 0x802, 0.0);
+        self.open_attack_channel_with(channel, row, 0, 0x802, 0.0, None);
+    }
+
+    /// Replace one sustained channel's hit geometry as part of a single strike.
+    /// Only reuse the serial returned for this actor, channel and strike.
+    pub fn open_linked_attack_channel(
+        &mut self,
+        channel: AttackChannel,
+        row: u16,
+        serial: Option<u16>,
+    ) -> Option<u16> {
+        self.open_attack_channel_with(channel, row, 0, 0x802, 0.0, serial)
     }
 
     /// Open a fresh serial on the selected GU channel clocked by pure scene time (`7DC2C` `a4 = 5`),
@@ -1270,7 +1299,7 @@ impl<'a> MonsterContext<'a> {
         flags: u32,
         elapsed: f32,
     ) {
-        self.open_attack_channel_with(channel, row, flags, 5, elapsed);
+        self.open_attack_channel_with(channel, row, flags, 5, elapsed, None);
     }
 
     fn open_attack_channel_with(
@@ -1280,7 +1309,8 @@ impl<'a> MonsterContext<'a> {
         flags: u32,
         a4: u32,
         elapsed: f32,
-    ) {
+        serial: Option<u16>,
+    ) -> Option<u16> {
         // GU checks hunter hits locally (16B15C). AI ownership only controls
         // who chooses the action, not who plays its collision markers.
         let open: unsafe extern "C" fn(u32, u32, u32, u32) -> u32 =
@@ -1295,7 +1325,7 @@ impl<'a> MonsterContext<'a> {
                         let duration = dur + remaining.min(0.0);
                         if duration <= 0.0 {
                             hit.set(Field::<u8>::at(5), 0);
-                            return;
+                            return None;
                         }
                         hit.set(Field::at(92), remaining.max(0.0));
                         hit.set(Field::at(96), duration);
@@ -1304,10 +1334,15 @@ impl<'a> MonsterContext<'a> {
                         let field = Field::<u32>::at(64);
                         hit.set(field, hit.get(field) | flags);
                     }
+                    if let Some(first) = serial {
+                        hit.set(Field::at(52), first);
+                    }
                     super::direction::record_channel(self, row, hit.addr());
+                    return Some(hit.get(Field::at(52)));
                 }
             }
         }
+        None
     }
 
     fn live_attack_channel(&self, channel: AttackChannel) -> Option<Object<'_>> {

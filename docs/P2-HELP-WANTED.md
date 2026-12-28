@@ -1,7 +1,7 @@
 # P2 预览版待补全的困境 / Help wanted（欢迎 PR）
 
-> 对应预览版：`0.29.0-preview`（2026-12-28，第五版；0.28.0-preview 已撤回；更早 0.27.0-preview / 0.26.0-preview / 0.25.0-preview）。这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
-> 当前 master 基线（run201 后；0.27.0-preview 之后）：`make ci` **1474 checks** 双后端 + audio-pack 57 + docs-links **91/0** + hit-settle-csv 7 + rmod_check 22 + **test_mhgu_ports 20** + test-layering + native-abi v17 + `test-settings-locale`（`test_bundled_fonts` 6 + `test_settings_locale` 2）；`make leak-runtime-mod` **1283/0**（正常 1474/0）；`make test-gu-content`/`test-settings-panel` 通过；宿主导出 **52 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`）。
+> 对应预览版：`0.29.0-preview`（2026-12-28，第五版；0.28.0-preview 已撤回；更早 0.27.0-preview / 0.26.0-preview / 0.25.0-preview）。**0.29 之后 master 已合入 PR #47/#48/#49（run203），当前基线见下；下一次预览版尚未构建。**这里如实列出 **还没做完 / 卡住 / 缺实机验证** 的部分，以及有意者可以怎样通过 PR 帮忙。
+> 当前 master 基线（run203 后；0.29.0-preview 之后）：`make ci` **1559 checks** 双后端 + audio-pack 57 + docs-links **91/0** + hit-settle-csv 7 + rmod_check **23** + **test_mhgu_ports 25**（1 skipped）+ test-layering + native-abi v17 + `test-settings-locale`（6）+ `test-gu-content` 379/379/384/0 hooks；`make leak-runtime-mod` **1299/0**（正常 1559/0）；`make test-settings-panel` 通过；宿主导出 **57 项**（0.26 时为 1025/945/34 项；0.27 新增上游 0.24.2 同步、PR #31–#36、内置原生内容注册、怪物控制器/观察、PCM 混音、run182/183；run187 新增内置字体与 `rm_native_ui_font_v1`；0.29 后 #47/#48/#49 新增 hit_detail、magnet_spike×2、monster_world、monster_combat）。
 > 权威 API/规范：[RUNTIME-MODS-API.md](RUNTIME-MODS-API.md)；教程：[RUNTIME-MODS-GUIDE.md](RUNTIME-MODS-GUIDE.md)；路线图：[RUNTIME-MODS-ROADMAP.md](RUNTIME-MODS-ROADMAP.md)。
 
 ## 可选内容 ports / 转换器（PR #41，0.27 之后）
@@ -46,6 +46,14 @@
 - **shader/route 接口边界**：仅 native；GLSL 须保持原 shader 绑定/varying 接口（新增/删除绑定不支持）；变换只影响首次编译前注册的 shader；未做面向新几何的自定义 GLSL pipeline（scene 仍固定 host shader，可走 route hook 接管 NVN）；compute 路径未实机；未与 Anime Toon 10.x 同场实测（Anime Toon 仍走自己的 hle/guest-patch 路线；其路线现可迁到 `rm_native_render_v1`，但未移植/验证）。
 - 视觉同步真实双端/多玩家、不同 mod 组合、Windows/Android 实机未测；本次只验证单机加载、hook 与渲染/模型接口。
 
+## PR #47/#48/#49 合入（run203，2026-12-28）
+
+- **#47（slamacraft）**：WASM 前景 HUD 绘制（`rm_wasm_hud_*`；文档/示例/测试；`e0eefbf3`）。
+- **#48（a3905579045-alt）**：怪物控制器扩展（动作 10–26：THREAT/VITALS/PART/ZONE/AILMENT/IMPACT/FOLLOW/STAGE_BREAK/HURT_BONE/CAMERA/SYNC/REINFORCE/RELOCATE/WITHDRAW/FLIGHT/PROBE/TARGET）、磁斩锤状态/指令、world 快照/事件、Frontier 导入工具/离线绑定、4 个新导出（hit_detail、magnet×2、monster_world）；导出 52→56（`4125e7e8`）。
+- **#49（Akumi-xu）**：opt-in 怪物战斗回执（`combat:true`、`rm.monster_combat_v1`/`rm_monster_combat_v1`/`rm_native_monster_combat_v1`）、4 个新动作（POSE_PAIR=**27**、AIR_STEP=**28**、REACTION_GUARD=**29**、GRIP_JOINT=**30**；PR 原为 10–13，与 #48 冲突后重映射）、`jump_slain` 新键 `{move,impact,gravity,speed}`（`air_slain` 保持 #48 数字 move ID）、`on_slain` 多段、`AIR_STEP`/`FLIGHT`/`FOLLOW` 每帧互斥、`combat` 合计复用世界事件伤害入口、`impact_from`/`pose_track`/`grip_slam.gravity`/`strike`+`carry`/`elemental_damage`/`grip_pose`；与 #48 在 13 文件冲突，先本地合并旧 head，作者随后推送 rebase 合并提交 `8c18cf3c`，master 再次合入作者最终语义（`evidence/p2/run203-pr49-merge.txt`）。
+- **验证**：`make ci` **1559 checks**（LuaJIT+Lua54；+85）含 native-abi、layering、docs 91/0、audio 57、rmod_sdk（rmod_check 23、mhgu_ports 25 含 1 skipped、pack/new/audit/list/hit-settle、examples 全 0 error）、runtime-mod 双后端、mod-shaders、touch-buttons、settings-locale 6；`make leak-runtime-mod` **1559/0** 正常 / **1299/0** skip-WASM；`make test-gu-content` 379/379/384/0 hooks；`make test-settings-panel` 通过；导出 **57**；`test_gu_content.c` monster_exchange 覆盖 actions-only/world-only/full/坏 combat instance/size/截断。
+- **未完成/风险**：合并后**未跑真实游戏狩猎**（PR 作者在 Windows x64 用 Lunagaron 单机验证；本机 Linux 只做编译/无头/嵌入 GU 测试）；`air_slain` 双形态、`combat`/`elemental_damage`/`pose_pair`/`air_step`/`reaction_guard`/`grip_joint` 实机全流程、Android/联机待复验；`make test-gu-replay` 因缺 `verify_equipment_registry` 模块本地跑不了（既有目标，CI 不含）；下一次预览版（Linux/Windows/Android）尚未构建，需重新 `VERSION`/tag/发布。
+
 ## 虚拟按键/触摸 API 通用化（run201，2026-12-28；0.28 已撤回，0.29 重新发布）
 
 - **背景**：0.28 的虚拟按键只有 `down/pressed/visible`，做不了轮盘/滑块/摇杆；`visible=false` 又同时禁用命中。按“API 必须通用、不能局限”撤回 0.28（release+tag 删除）并升级：
@@ -55,7 +63,7 @@
   - Native 虚拟按键 `rm_native_touch_button_v2`（40B abi=2；spec 56B；state 40B；0.28 的 v1 移除）；导出 50→**52**。
 - **验证**：`test_touch_buttons.c`（轨迹/沿/多指/鼠标/隐身/仅展示/原始流 64 环）+ `make test-touch-buttons` 纳入 CI；无头 **1474**（+3；`touch-button-test` 隐身轮盘按钮 + `touch-stream-test` + native/WASM fixture + ABI）；`make ci` 1474、leak **1474/0** 正常 / **1283/0** skip-WASM、gu、`test-settings-panel` 通过；导出 52。真实游戏 run201（Linux town，本地轮盘探针不提交）：隐身触控区 `visible=false,hit=true,size=0.8` + HUD 自绘轮盘；鼠标按下→`OPEN raw_points=1 raw_events=1`→右上 `dx=0.12 sector=right`→上 `dy=-0.13 sector=up`→F12 截图（`run201-wheel.png`，无宿主按钮、扇区高亮）→松开 `CLOSE sector=up`；证据 `evidence/p2/run201-*`。
 - **未验证/边界**：Android/OHOS 真机多指/触屏（本机无头 finger 捕获 + 桌面鼠标实机）；WASM/native 实机；与内置触控/菜单手势重叠；64 事件溢出丢最旧；按钮坐标按窗口比例不随 4:3 黑边对齐；`touch_events` 需每帧读（否则丢最旧）。
-- **下一步**：0.29.0-preview 发布（Linux/Windows/Android + SHA256SUMS）。
+- **下一步**：下一次预览版（含 #47/#48/#49；Linux/Windows/Android + SHA256SUMS）待构建；0.29.0-preview 是合并前版本。
 
 ## 虚拟按键 API（run199，2026-12-28）
 
@@ -64,7 +72,7 @@
 - **验证**：`make test-touch-buttons`（C 单测）通过并纳入 `make ci`/workflow/`scripts/ci.sh`；无头 `test-runtime-mod` **1471**（+17；Lua fixture + native/WASM fixture + ABI 40/56/16B）；`make ci` 1471 双后端、`test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；leak **1471/0** 正常 / **1280/0** skip-WASM（valgrind 0/0）；gu-content 376/376/381/0；`test-settings-panel` 通过；导出 51。
   - Linux 实机 run199（town，本地探针不提交）：注册 `VBTN ZL`/`R`；鼠标点按→`vbtn state down=true pressed=true ... gameZL=true` / `h2down=true gameR=true`，松开归零；F12 截图可见两按钮，R 按下触发游戏连接菜单；`evidence/p2/run199-vbtn*`。
 - **未验证/边界**：Android/OHOS 真机多指/真实触屏（本机无头 finger 捕获 + 桌面鼠标）；WASM/native 实机；与内置触控/菜单手势重叠的实机；图标/摇杆/连发/长按/回调（用轮询或绑定游戏键）；`buttons` 不含键盘/鼠标/自定义动作名；坐标窗口比例不随 4:3 黑边对齐。
-- **下一步**：发布 0.29.0-preview（Linux/Windows/Android + SHA256SUMS）。
+- **下一步**：0.29.0-preview 已发布（合并前）；下一次预览版待重新构建，见 run203。
 
 ## 画面比例自适应（1:1..10）+ 4:3 模组（run198，2026-12-28）
 
@@ -72,7 +80,7 @@
 - **4:3 模组 `aspect-43`**：**按用户要求不提交到仓库/发布包**，单独交付到用户下载目录（`~/Downloads/aspect-43/`、`aspect-43.zip`；供转交他人）；仓库只含宿主能力、测试、文档与证据。
 - **验证**：无头 `test-runtime-mod` **1454**（+4；`test_startup_aspect`）；`test-settings-panel`（F1 Display 行）与 `test-settings-locale` 通过；`make ci` 1454 双后端、`test-mod-shaders`、audio 57、docs 91/0、hit-settle 7、rmod_check 22、test_mhgu_ports 20、settings-locale 2+6、native-abi/layering；leak **1454/0** 正常 / **1263/0** skip-WASM；gu-content 376/376/381/0；导出 50。Linux 实机 run198：4:3 模组/配置/窗口（960x720 居中 1.332；quest 内容框 1.335 HUD 完整；1024x768 铺满）；**Auto 奇怪比例**：5:4 → shape 1.250、1:1 → shape 1.000（HUD 可用）、16:10 → shape 1.600；截图/日志 `evidence/p2/run198-*`。
 - **未验证**：Windows/Android/OHOS 真机；触控布局在 5:4/1:1/4:3 下的位置；装备/商店/过场/FMV；FSR/HDR+窄比例；F1 预设的实机鼠标/手柄点击（headless `test-settings-panel` 通过）。
-- **后续**：虚拟按键 API（移动端触屏）已完成 run201；0.28 撤回，0.29.0-preview 重新发布。
+- **后续**：虚拟按键 API（移动端触屏）已完成 run201；0.28 撤回，0.29.0-preview 重新发布；0.29 后 #47/#48/#49 已合入 master（run203），下一次预览版待构建。
 
 ## PR #46 合入：native scene 逐片元边缘光（run197，2026-12-28）
 

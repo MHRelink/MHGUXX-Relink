@@ -33,6 +33,9 @@ unsafe extern "C" {
 unsafe extern "C" fn mhgu_style_melee_factor(hit: u32) -> u64 {
     unsafe {
         let owner = *((hit + 12) as *const u32);
+        if let Some(rate) = crate::species::controller::element::rate(hit) {
+            return u64::from(rate.to_bits()) << 32;
+        }
         // Low word is the native continuation, or zero for a result in r1.
         // A floating-point result of +0.0 is valid.
         if let Some(adjust) =

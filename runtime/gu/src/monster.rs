@@ -1075,7 +1075,11 @@ unsafe fn hunter_hit(manager: u32, hit_raw: u32, hunter: u32, point: u32, from: 
             .then(|| MonsterContext::from_raw(*((hit_raw + 12) as *const u32)))
             .flatten()
     };
-    let result = original!(manager, hit_raw, hunter, point, from, to);
+    let result = unsafe {
+        crate::species::controller::element::with_hunter(hit_raw, hunter, || {
+            original!(manager, hit_raw, hunter, point, from, to)
+        })
+    };
     if let Some(ctx) = owner {
         let kind = ctx.kind();
         let callback = HUNTER_HIT_HANDLERS.with(|handlers| {

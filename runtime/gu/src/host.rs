@@ -31,7 +31,7 @@ pub(crate) fn monster(owner: u32, frame: &mut crate::species::controller::Exchan
 }
 
 pub(crate) fn monster_actions(owner: u32, packet: &mut crate::species::controller::Packet) -> u32 {
-    let size = core::mem::size_of_val(packet);
+    let size = packet.wire_size();
     (host().monster)(owner, core::ptr::from_mut(packet).cast(), size)
 }
 

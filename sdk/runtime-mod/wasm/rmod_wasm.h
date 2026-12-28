@@ -77,6 +77,7 @@ struct RmMonsterObservationV1;
 struct RmMonsterWorldV1;
 struct RmMonsterActionV1;
 struct RmMonsterActionStateV1;
+struct RmMonsterCombatV1;
 struct RmMonsterTraceV1;
 struct RmMonsterTraceResultV1;
 struct RmMonsterSpatialV1;
@@ -95,6 +96,7 @@ RM_IMPORT("rm_monster_observation_v1") extern int rm_monster_observation_v1(stru
 RM_IMPORT("rm_monster_world_v1") extern int rm_monster_world_v1(struct RmMonsterWorldV1 *out);
 RM_IMPORT("rm_monster_action_v1") extern int rm_monster_action_v1(const struct RmMonsterActionV1 *cmd);
 RM_IMPORT("rm_monster_action_state_v1") extern int rm_monster_action_state_v1(unsigned slot, struct RmMonsterActionStateV1 *out);
+RM_IMPORT("rm_monster_combat_v1") extern int rm_monster_combat_v1(struct RmMonsterCombatV1 *out);
 RM_IMPORT("rm_monster_trace_v1") extern int rm_monster_trace_v1(const struct RmMonsterTraceV1 *query,
                                                               struct RmMonsterTraceResultV1 *out);
 RM_IMPORT("rm_monster_cue_v1") extern int rm_monster_cue_v1(float at, float tail);

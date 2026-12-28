@@ -125,7 +125,20 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
         if (!send || !get || !send(&copy, view, &a) || !send(host, &other, &a) ||
             !get(host, &other, 1, &s) || !get(&copy, view, 1, &s) || !get(host, view, 16, &s)) return 0;
         if (!trace || !trace(&copy, view, &q, &result) || !trace(host, &other, &q, &result)) return 0;
-        if (get(host, view, 1, &s)) return send(host, view, &a) && trace(host, view, &q, &result) ? 12 : 0;
+        RmNativeMonsterCombatV1 combat = (RmNativeMonsterCombatV1)SYM("rm_native_monster_combat_v1");
+        RmMonsterCombatV1 r = {.size = sizeof r, .version = 1, .last_part = 99};
+        if (!combat || !combat(&copy, view, &r) || !combat(host, &other, &r)) return 0;
+        if (get(host, view, 1, &s))
+            return send(host, view, &a) && trace(host, view, &q, &result) && combat(host, view, &r) ? 12 : 0;
+        r.version++;
+        if (!combat(host, view, &r) || r.last_part != 99) return 0;
+        r.version--;
+        r.size--;
+        if (!combat(host, view, &r) || r.last_part != 99) return 0;
+        r.size++;
+        if (combat(host, view, &r) || r.last_part != 6 || r.accepted[6] != 137 || r.hits != 2) return 0;
+        r.hits = 0;
+        if (combat(host, view, &r) || r.hits != 2) return 0;
         q.radius = NAN;
         if (!trace(host, view, &q, &result)) return 0;
         q.radius = 2049;

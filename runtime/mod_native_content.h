@@ -93,6 +93,8 @@ enum {
     RM_HUNTER_HIT = 256, RM_GATHER_ACTIVE = 512, RM_GATHER_SPENT = 1024,
     RM_CARRY_ACTIVE = 2048, RM_CARRY_RELEASING = 4096, RM_CARRY_RELEASED = 8192,
     RM_HUNTER_GUIDED = 16384, // this actor guided the local hunter on the preceding simulation tick
+    RM_MONSTER_IN_FLIGHT = 65536, RM_MONSTER_LANDED = 131072, // controller-owned jump and contact pulse
+    RM_HUNTER_SLAMMED = 262144, // this grip's landing, while the same down action continues
     RM_HUNTER_STUNNED = 32768 // GU stun predicate, a subset of HUNTER_RESTRAINED
 };
 // Only writes under draw_mask and gate_mask are applied. alt_zones bit i

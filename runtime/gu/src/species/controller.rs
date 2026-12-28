@@ -1,6 +1,7 @@
 //! Bounded monster motion graph for the common GU large actor.
 //! State is per spawn. No registry lock is held across a GU or host call.
 mod actions;
+pub(crate) mod element;
 mod field;
 mod manifest;
 mod native;
@@ -31,6 +32,7 @@ pub(crate) use stock::Override;
 pub(crate) struct Controller {
     initial: u16,
     slain: u16,
+    jump_slain: Option<JumpSlain>,
     reaction: Option<u16>,
     air_reaction: Option<u16>,
     air_slain: Option<u16>,
@@ -55,11 +57,19 @@ pub(crate) struct Controller {
     actions: bool,
     #[serde(default)]
     zones: Vec<[u8; 10]>,
+    #[serde(default)]
+    combat: bool,
+    // (HDE row, expected total power, elemental share). The element
+    // itself is carried by the live GU contact and still drives blights.
+    #[serde(default)]
+    elemental_damage: Vec<[u16; 3]>,
     observations: Option<observation::Request>,
     #[serde(default)]
     watch_joints: Vec<u8>,
     // Opt into continuous, contact-bound grip guidance with a hard time limit.
     grip_frames: Option<u16>,
+    #[serde(default)]
+    grip_pose: bool,
     gather: Option<field::Gather>,
     platform: Option<field::Zone>,
     carry: Option<field::Zone>,
@@ -193,6 +203,35 @@ impl Encounter {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct JumpSlain {
+    #[serde(rename = "move")]
+    movement: u16,
+    impact: u16,
+    gravity: f32,
+    speed: f32,
+}
+
+// Accept the original triplet, or an ordered list when a recovery
+// enters, leaves and re-enters a prone pose in one sequence.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SlainWindows {
+    One([u16; 3]),
+    Many(Vec<[u16; 3]>),
+}
+
+impl Move {
+    fn slain_windows(&self) -> &[[u16; 3]] {
+        match &self.on_slain {
+            Some(SlainWindows::One(w)) => core::slice::from_ref(w),
+            Some(SlainWindows::Many(ws)) => ws,
+            None => &[],
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Move {
     id: u16,
     #[serde(skip)]
@@ -207,13 +246,20 @@ struct Move {
     interrupt: Option<u16>,
     // Half-open [loop, release) for timed, non-attacking reactions.
     sustain: Option<[u16; 2]>,
+    // First impact pose after a controller-owned airborne reaction.
+    impact: Option<u16>,
+    // Mark an unskippable portion of the fall, even on early contact.
+    impact_from: Option<u16>,
+    // Only permit the pose's own LMT planar motion during a reaction/death.
+    #[serde(default)]
+    pose_track: bool,
     // If given, keep this stagger on the ground for the specified number of
     // simulation frames after the intro. Status and trap timers still take
     // precedence when the stagger has no authored minimum.
     hold_frames: Option<u16>,
     // A terminal fall for a particular pose, e.g. on the ground or in a pit.
     // [first sample (inclusive), end (exclusive), terminal motion ID]
-    on_slain: Option<[u16; 3]>,
+    on_slain: Option<SlainWindows>,
     #[serde(default)]
     turn: f32,
     #[serde(default)]
@@ -241,6 +287,8 @@ struct Slam {
     distance: u16,
     frames: u8,
     loss: u8,
+    #[serde(default)]
+    gravity: f32,
 }
 
 #[derive(Deserialize)]
@@ -267,6 +315,11 @@ struct Hit {
     stop: u16,
     #[serde(default)]
     channel: u8,
+    // A nonzero strike keeps one GU hit serial while the geometry changes.
+    #[serde(default)]
+    strike: u8,
+    #[serde(default)]
+    carry: bool,
     // Disjoint variants can share one channel and time range. These are
     // the live actor's u16 collision gates, including GU's native tail bit.
     #[serde(default)]
@@ -347,16 +400,20 @@ struct State {
     before_seek: f32,
     // One-based window indices, zero for a closed channel.
     live: [u8; 2],
+    strikes: [Option<(u8, u16)>; 2],
+    handoff: Option<u16>,
     pose: Option<u16>,
     extended_move: Option<u16>,
     released: bool,
     held_frames: f32,
+    impact_pending: bool,
     riding_frames: f32,
     riding_table: Option<u16>,
     // Damage in a group-64 reaction only qualifies if GU reported this
     // actor's own hit against the primary hunter in the same window.
     hit_hunter: u32,
     grip: native::Grip,
+    jump: actions::Jump,
     field: field::Active,
     actions: Option<Box<actions::Active>>,
     flying: bool,
@@ -375,7 +432,7 @@ impl Controller {
             on_action_tick: Some(update_controller),
             ..BehaviorHooks::EMPTY
         };
-        static CONTACTS: CombatHooks = CombatHooks {
+        const CONTACTS: CombatHooks = CombatHooks {
             shared_hit: true,
             allow_secondary: None,
             break_flinch: None,
@@ -384,6 +441,10 @@ impl Controller {
             before_ailments: None,
             reaction: None,
         };
+        static REPORTS: CombatHooks = CombatHooks {
+            reaction: Some(actions::reaction),
+            ..CONTACTS
+        };
         // Reuse the existing exact-species dispatch, shared hit acceptance
         // and destruction observer. No second hooks on the GU update path.
         let id = species.id;
@@ -391,10 +452,13 @@ impl Controller {
         if self.actions {
             actions::install();
             crate::monster::damage::enable();
+            if self.grip_pose {
+                actions::install_grip_pose();
+            }
         }
         let mut entity = MonsterEntity::new(Box::leak(Box::new(species)));
         entity.hooks = Some(&TICKS);
-        entity.combat = Some(&CONTACTS);
+        entity.combat = Some(if self.combat { &REPORTS } else { &CONTACTS });
         if self.sync != 0 {
             entity.replication = Some(monster::Replication::Checked(&replica::CODEC));
         }
@@ -419,6 +483,9 @@ impl Controller {
             on_destroy: Some(retire),
         })
         .map_err(|err| alloc::format!("controller {}: {err:?}", id.get()))?;
+        if !self.elemental_damage.is_empty() {
+            element::install(id);
+        }
         let owner = if self.native { owner } else { 0 };
         CONTROLLERS.with(|list| list.insert(id, (Box::leak(Box::new(self)), owner)));
         Ok(())
@@ -631,6 +698,7 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
                 ctx.leave_riding_table(previous);
             }
             s.grip = native::Grip::default();
+            s.jump.reset(ctx);
             s.hit_hunter = 0;
             s.field.clear();
             s.actions = None;
@@ -649,6 +717,7 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
         }
         if s.frame.instance != 0 || s.invalid {
             if ctx.locally_owned() && c.stock_slots.is_none() {
+                s.jump.reset(ctx);
                 ctx.close_attacks();
                 if let Some(previous) = s.riding_table.take() {
                     ctx.leave_riding_table(previous);
@@ -689,6 +758,7 @@ unsafe extern "C" fn update_controller(ctx: &mut MonsterContext<'_>, _: ActionId
         c.tick(ctx, &mut s);
     }
     if s.actions.as_ref().is_some_and(|a| !a.updated) {
+        s.jump.reset(ctx);
         s.land(ctx);
         s.actions = None;
     }
@@ -796,13 +866,21 @@ impl Controller {
         } else if dead {
             if prev.flags & (SLAIN | CAPTURED) == SLAIN {
                 prev.movement as u16
+            } else if let Some(fall) = self
+                .jump_slain
+                .as_ref()
+                .filter(|_| !spawn && !moved && s.jump.owned && ctx.movement_mode() == 1)
+            {
+                fall.movement
             } else if let Some(id) = self.air_slain.filter(|_| s.flying && ctx.is_flying()) {
                 id
             } else {
                 self.node(prev.movement as u16)
-                    .and_then(|m| m.on_slain)
-                    .filter(|&[lo, hi, _]| {
-                        !spawn && (f32::from(lo)..f32::from(hi)).contains(&prev.sample)
+                    .filter(|_| !spawn && !moved)
+                    .and_then(|m| {
+                        m.slain_windows().iter().copied().find(|&[lo, hi, _]| {
+                            (f32::from(lo)..f32::from(hi)).contains(&prev.sample)
+                        })
                     })
                     .map_or(self.slain, |[_, _, id]| id)
             }
@@ -841,7 +919,13 @@ impl Controller {
             || ctx.entering_action()
             || prev.action != packed
             || (!reaction && id >= 126 && prev.movement != u32::from(id));
+        // Handoffs last only until the very next tick of a controller-selected
+        // move. An area change, status, seek or unrelated restart breaks the link.
+        let handoff = s.handoff.take() == Some(id) && !spawn && !moved && !reaction && !dead;
         if entry {
+            if !handoff {
+                s.strikes = [None; 2];
+            }
             s.fall_overrun = 0.;
             ctx.close_attacks();
             s.live = [0; 2];
@@ -897,7 +981,33 @@ impl Controller {
         }
         if entry {
             f.flags |= ENTRY;
-        } else if reaction
+            s.impact_pending = false;
+        } else if s.jump.landed || s.impact_pending {
+            s.impact_pending = false;
+            let impact = if dead {
+                self.jump_slain
+                    .as_ref()
+                    .filter(|p| p.movement == id)
+                    .map(|p| p.impact)
+            } else if reaction && !s.released {
+                m.impact
+            } else {
+                None
+            };
+            if let Some(to) = impact.filter(|&to| f.sample < f32::from(to)) {
+                // Preserve an authored initial tumble before skipping the
+                // rest of a fall loop. A restart discards a pending impact.
+                if m.impact_from.is_some_and(|lo| f.sample < f32::from(lo)) {
+                    s.impact_pending = true;
+                } else {
+                    f.sample = f32::from(to);
+                    ctx.play_clip_blended(m.clip, to.into(), m.blend.unwrap_or(3.));
+                    f.flags |= SEEK;
+                }
+            }
+        }
+        if !entry
+            && reaction
             && !s.released
             && let Some([lo, hi]) = m.sustain
         {
@@ -1011,6 +1121,37 @@ impl Controller {
                 ctx.set_local_motion([0., 0., m.forward], [0.; 3]);
                 ctx.step_local_motion();
             }
+        } else if m.pose_track
+            && !end
+            && !entry
+            && !riding
+            && !captured
+            && f.flags & SEEK == 0
+            && delta > 0.
+            && ctx.locally_owned()
+            && ctx.trap_frames() <= 0.
+        {
+            // Reaction callbacks still cannot push a flinching actor. Only
+            // consume the bound clip's XZ track, never its vertical movement
+            // or the displacement across a seek, loop or capture.
+            let origin = ctx.simulation_position();
+            ctx.apply_motion_track(m.clip, Angle::from_units(ctx.yaw()));
+            let [x, _, z] = ctx.simulation_position();
+            let dx = x - origin[0];
+            let dz = z - origin[2];
+            let limit = 96. * delta;
+            if dx * dx + dz * dz <= limit * limit {
+                ctx.set_motion_position([x, origin[1], z]);
+            } else {
+                ctx.set_motion_position(origin);
+            }
+        }
+        if f.flags & SEEK != 0 {
+            if s.live != [0; 2] {
+                ctx.close_attacks();
+                s.live = [0; 2];
+            }
+            s.strikes = [None; 2];
         }
         // A seekable status can only hit after it has been released. A
         // wake-up bite in its exit clip must not replay on a loop or seek.
@@ -1024,10 +1165,46 @@ impl Controller {
                 // crossed one for this tick. Never carry it across an exit.
                 let gates = f.broken_parts as u16;
                 let on_channel = |h: &Hit| {
-                    !end && usize::from(h.channel) == k
+                    usize::from(h.channel) == k
                         && gates & h.require_mask == h.require_mask
                         && gates & h.exclude_mask == 0
                 };
+                // A fast sample can skip several complete windows, or even
+                // the gap between two different strikes with the same key.
+                // Each step below strictly advances through validated windows.
+                let continuous = |key: u8, to: u16| {
+                    let Some(index) = s.live[k].checked_sub(1) else {
+                        return false;
+                    };
+                    let mut until = m.hits[usize::from(index)].stop;
+                    while until < to {
+                        let Some(h) = m
+                            .hits
+                            .iter()
+                            .find(|h| h.start == until && h.strike == key && on_channel(h))
+                        else {
+                            return false;
+                        };
+                        until = h.stop;
+                    }
+                    true
+                };
+                if end {
+                    if let Some((key, _)) = s.strikes[k] {
+                        let last = m.end.unwrap_or_else(|| {
+                            m.last_sample(ctx.actor_address())
+                                .unwrap_or(u16::MAX.into()) as u16
+                        });
+                        if !continuous(key, last) {
+                            s.strikes[k] = None;
+                        }
+                    }
+                    if s.live[k] != 0 {
+                        ctx.close_attack_channel(channel);
+                        s.live[k] = 0;
+                    }
+                    continue;
+                }
                 let contact = m
                     .hits
                     .iter()
@@ -1055,13 +1232,24 @@ impl Controller {
                         ctx.close_attack_channel(channel);
                     }
                     if let Some((_, h)) = contact {
-                        if self.trace && (h.exclude_mask | h.require_mask) != 0 {
+                        let serial = s.strikes[k]
+                            .filter(|&(key, _)| {
+                                key == h.strike
+                                    && if entry {
+                                        h.carry
+                                    } else {
+                                        continuous(key, h.start)
+                                    }
+                            })
+                            .map(|(_, serial)| serial);
+                        let opened = ctx.open_linked_attack_channel(channel, h.row, serial);
+                        s.strikes[k] = opened.filter(|_| h.strike != 0).map(|v| (h.strike, v));
+                        if self.trace && (h.strike != 0 || (h.exclude_mask | h.require_mask) != 0) {
                             info!(
-                                "monster contact move={} row={} gates={:x}",
-                                m.id, h.row, gates
+                                "monster contact move={} row={} gates={:x} frame={} strike={} serial={:?}",
+                                m.id, h.row, gates, f.sample as u32, h.strike, opened
                             );
                         }
-                        ctx.open_sustained_attack_channel(channel, h.row);
                         if let (Some(power), Some(reaction)) = (h.power, h.reaction) {
                             ctx.set_attack_channel_hit(channel, power, reaction);
                         }
@@ -1070,6 +1258,8 @@ impl Controller {
                 }
                 if window != 0 {
                     f.open_channels |= 1 << k;
+                } else if !end {
+                    s.strikes[k] = None;
                 }
             }
         }
@@ -1162,6 +1352,9 @@ impl Controller {
             if s.live != [0; 2] {
                 ctx.close_attacks();
                 s.live = [0; 2];
+            }
+            if s.strikes.iter().any(Option::is_some) {
+                s.handoff = Some(next);
             }
             self.transition(ctx, s, next);
         }

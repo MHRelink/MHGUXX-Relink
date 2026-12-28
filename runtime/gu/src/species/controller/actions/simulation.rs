@@ -411,6 +411,7 @@ unsafe fn settle(actor: u32) -> u32 {
 
 fn record(ctx: &MonsterContext<'_>, event: Contact) -> Option<[u32; 3]> {
     let actor = ctx.actor_address();
+    let area = u32::from(ctx.character().area());
     let status = unsafe { read::<u32>(actor, 0x1428) };
     let spawn = ctx.spawn();
     ACTORS.with(|all| {
@@ -419,6 +420,11 @@ fn record(ctx: &MonsterContext<'_>, event: Contact) -> Option<[u32; 3]> {
             return None;
         }
         let active = state.actions.as_mut()?;
+        // Share the accepted-damage path. The totals remain complete even
+        // when the bounded event queue has to drop individual records.
+        if event.kind == 1 && active.updated && !state.suspended && state.frame.area == area {
+            active.packet.combat.credit(event.part, event.amount);
+        }
         active.packet.world.push(event);
         active.impact
     })

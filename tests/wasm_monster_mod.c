@@ -178,6 +178,27 @@ uint32_t think(RmMonsterExchangeV2 *x) {
         REQUIRE(!rm_monster_action_v1(&hp));
         hp.kind = RM_ACTION_BREAK_HP;
         hp.data.part.value = 32767;
+        RmMonsterActionV1 pair = {.size = sizeof pair, .version = 1, .kind = RM_ACTION_POSE_PAIR,
+                                   .data.pose = {.move = 270, .weight = .25f}};
+        REQUIRE(!rm_monster_action_v1(&pair) && rm_monster_action_v1(&pair) == -1);
+        RmMonsterActionV1 jump = {.size = sizeof jump, .version = 1, .kind = RM_ACTION_AIR_STEP,
+                                   .data.air = {.dy = -42, .probe = 64}};
+        REQUIRE(!rm_monster_action_v1(&jump));
+        RmMonsterCombatV1 r = {.size = sizeof r, .version = 1};
+        REQUIRE(rm_monster_combat_v1((void *)0xfffffffc) == -1);
+        REQUIRE(rm_monster_combat_v1((void *)((char *)&r + 1)) == -1);
+        REQUIRE(!rm_monster_combat_v1(&r) && r.hits == 3 && r.accepted[4] == 256 && r.bearing == -127.5f);
+        RmMonsterActionV1 guard = {.size = sizeof guard, .version = 1, .kind = RM_ACTION_REACTION_GUARD,
+                                    .data.part.value = RM_GUARD_FLINCH | RM_GUARD_SECONDARY};
+        REQUIRE(!rm_monster_action_v1(&guard));
+        RmMonsterActionV1 joint = {.size = sizeof joint, .version = 1, .kind = RM_ACTION_GRIP_JOINT,
+            .data.grip = {.rotation = {0,0,0,1}, .offset = {0,50,0}, .weight = .75f}};
+        REQUIRE(!rm_monster_action_v1(&joint));
+        joint.data.grip.weight = 1.1f;
+        REQUIRE(rm_monster_action_v1(&joint) == -1);
+        joint.data.grip.weight = 1.f;
+        joint.data.grip.offset[0] = 241;
+        REQUIRE(rm_monster_action_v1(&joint) == -1);
         return 126;
     }
     REQUIRE(rm_monster_action_state_v1(3, &state) == -1);

@@ -1,0 +1,27 @@
+run203：PR #49（Akumi-xu）冲突解决并合入 master；纳入 #47/#48 后的基线（2026-12-28）
+
+== 背景与经过 ==
+- master 在 0.29.0-preview（`72afb630`）后合入 #47（WASM 前景 HUD，`e0eefbf3`）与 #48（怪物控制器扩展/磁斩锤/world/Frontier 工具，`4125e7e8`），导出 52→56。
+- PR #49 初始 head `fe290f48` 基于 `72afb630`，与当前 master 在 13 个文件冲突（动作编号 10–13 撞 #48 的 10–26；`air_slain` 语义不同；Rust 控制器/actions/manifest/native 交叉；导出/文档/测试）。
+- 本次先在 `4125e7e8` 上合并 `fe290f48` 并做语义合并（提交 `9ee532c1`，已推送）；合并期间作者推送了 rebase/合并提交 `8c18cf3c`（parents `fe290f48` + `4125e7e8`，标题 “Merge upstream monster world controls and preserve jump and combat ABI boundaries”）。
+- 因此再次以 `-s ours` 合入 `8c18cf3c` 并把**作者最终代码/测试/MONSTERS 文档**覆盖到 master（保持我们的 0.29/run203 基线文档与证据），形成最终合并提交（见 master 日志；第二个 merge commit）。作者最终设计比首轮双形态 `air_slain` 更清晰：`jump_slain` 独立新键，`air_slain` 保持 #48 数字 move ID；本文件与其余文档已按最终语义更新。
+
+== 最终合并要点（以作者 `8c18cf3c` 为准）==
+- **动作编号**：`POSE_PAIR=27`、`AIR_STEP=28`、`REACTION_GUARD=29`、`GRIP_JOINT=30`（10–26 保留 #48 THREAT..TARGET；LIMIT=32）；Lua/WASM/native 常量与校验同步。
+- **`jump_slain` 与 `air_slain` 分离**：`air_slain: Option<u16>` 保持 #48 空中死亡 move ID（垂直 `flight` 落地，配合 `air_reaction`）；新增 `jump_slain: Option<JumpSlain>`（`{move,impact,gravity,speed}`，配合 `ACTION_AIR_STEP` 控制器跳跃/重力下落；`Jump` 在 `native.decide` 中 `jump.update(...)`；死亡姿态选择/`falling`/300 帧等待覆盖 `s.flying || s.jump.owned`；`air_step` 命令须为终局/动作/首末帧/重力/速度校验）。`AIR_STEP`、`FLIGHT`、`FOLLOW` 每帧最多一种（`queue_monster_action` 互斥；已声明飞行轨道优先）。
+- **战斗回执合计**：`combat::Report::credit(part, amount)` 由 `actions/simulation.rs::record()`（世界事件受理伤害入口）调用，16 条世界事件队列溢出不会截断 `accepted`/`hits`；`combat::Report` 在 `Packet` 构建时按 `self.combat` 初始化（`new(instance, enabled)`）；`REACTION_GUARD` 在 `reaction` 钩子中按当前动作一帧抑制；`on_damage_queued` 不再单独挂 `actions::damage`（改为 world 记录路径共享）。
+- **其它 PR #49 行为**：`POSE_PAIR`（`play_clip_pair`）、`elemental_damage`/`element` hook、`grip_pose`/`GRIP_JOINT`/`guide_held_hunter`/`HUNTER_SLAMMED`、`impact`/`impact_from`、`pose_track`（≤96/帧）、`on_slain` 单/多段、`hits[].strike/carry`、`grip_slam.gravity`、`combat` 回执导出；与 #48 的 `world`/`flight`/`probe`/`impact`/`target`/`follow`/`relay`/`replica`/`zones` 共存。
+- **`RmMonsterActions`/`Packet` 内部布局**：`world`@3460（C）/4648（Packet，含 1188B exchange 前缀），`combat`@4816/6004，总 4888/6076；`gu_monster` 兼容 actions-only（3460+header=4648）、actions+world（4816+header=6004，兼容 #48 与无 combat 包）、完整 world+combat（4888+header=6076）；含 combat 时校验 size/version/instance。
+- **C/头文件/胶水**：`mod_native_content.h` flag（IN_FLIGHT=65536、LANDED=131072、HUNTER_SLAMMED=262144）；`mod_native_monster.h` 动作 27–30 + union（pose/air/grip）+ `RmMonsterCombatV1`/`RmNativeMonsterCombatV1`；`gu_content.c` 断言（80B action、offset pose.weight=20/air.probe=20/grip.offset=32/grip.weight=44、world/combat 偏移、72B combat、4888B actions）；`runtime_mod.c` 校验（GRIP_JOINT/REACTION_GUARD/AIR_STEP/POSE_PAIR + #48 全部）、互斥、`monster_combat`/`rm_native_monster_combat_v1`/`rm_script_monster_combat`；`runtime_mod_lua.c` 合并 magnet/world + combat 函数/解析/常量/注册；`runtime_mod_internal.h` world+combat；`runtime_mod_wasm.c`/`rmod_wasm.h` combat import；`rmod_check.py` 合并 magnet/MS_* + world + combat + 新动作常量；`check_host_symbols.py` **57** 项导出。
+- **测试/文档**：`tests/test_gu_content.c` monster_exchange 覆盖 actions-only/world-only/full + 坏 combat instance/size/截断，并含 `jump_slain`/`on_slain` 多段等坏清单；`tests/lua_monster_mod.lua`/`native_monster_mod.c`/`wasm_monster_mod.c`/`test_runtime_mod.c` 采用作者更新；`docs/RUNTIME-MODS-MONSTERS.md` 采用作者 `jump_slain` 说明并补动作编号/合并说明；API/ABI policy/README/P2/STATUS/ARCH/ROADMAP/evidence 更新为 57 导出、1559/1299、run203。
+
+== 验证（最终合并树）==
+- 构建：`make -j12` 通过；Rust GU 重建通过；`make test-gu-content` 通过（379/379/384/0 hooks/originals，+3 vs 0.29）。
+- `make ci`：**1559 checks** 双后端（LuaJIT+Lua54；+85 vs 0.29 的 1474），含 native-abi、layering、docs 91/0、audio 57、rmod_sdk（`test_rmod_check.py` 23、`test_mhgu_ports.py` 25 含 1 skipped、pack 7/new 4/audit 3/list 10/hit-settle 7、examples 全 0 error）、runtime-mod 双后端、mod-shaders、touch-buttons、settings-locale 6；通过。
+- `make leak-runtime-mod`：**1559/0** 正常 / **1299/0** skip-WASM（valgrind 0 errors/0 leaks）；`make test-settings-panel` 通过。
+- 导出 **57**；`rmod_check` 23；hooks 379/379/384/0。
+- 未在合并后跑真实游戏狩猎：PR 作者在 Windows x64 用 Lunagaron 单机任务验证（转向/跳跃/地形/方向硬直/拘束/陷阱/捕获、combat 回执、元素伤害等，见 PR body）；本次 Linux 侧仅编译/无头/嵌入 GU 测试与静态检查。合并后实机、Android/联机、`jump_slain`/`combat`/`elemental_damage`/`pose_pair`/`air_step`/`grip_pose` 全流程仍待复验。
+- `make test-gu-replay` 本地因缺 `tests/verify_equipment_registry` 模块无法运行（既有目标依赖外部/其它夹具，不在 CI；与本次合并无关）。
+
+== 备注 ==
+- 0.29.0-preview 是合并前 tag（`72afb630`），不含 #47/#48/#49；当前 master 已领先，下一次预览版需重新构建/发布。

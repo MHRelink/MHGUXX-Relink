@@ -295,6 +295,12 @@ uint32_t rm_monster_actions(uint32_t owner, const RmMonsterViewV2 *view, RmMonst
     assert(h.position[1] == 1 && !h.distance && !h.fraction && !filters && !contacts);
     ST32(STAGE_MANAGER, 0);
     assert(batch->slots[15].remaining == 123.5f && batch->count == UINT32_MAX);
+    if (batch->combat.size) {
+        assert(batch->combat.instance == view->base.instance && batch->combat.version == 1);
+        assert(batch->combat.accepted[3] == 175 && batch->combat.last_part == 3);
+    } else {
+        assert(!batch->combat.accepted[3] && !batch->combat.hits);
+    }
     batch->commands[0] = (RmMonsterActionV1){.size = sizeof(RmMonsterActionV1), .version = 1,
         .kind = RM_ACTION_BONE, .slot = 254, .data.bone.scale = {1, 2, 3}};
     batch->count = 1;
@@ -345,22 +351,30 @@ static void monster_exchange(void) {
     probe.r[13] = STACK_BASE + 0x80000;
     probe.r[14] = 1234;
     batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = 9, .palicos = 4};
-    for (int n = 0; n < 6; ++n) {
-        int enabled = n % 3;
-        probe.r[2] = start - addr + (n < 3 ? offsetof(RmMonsterActions, world) : sizeof batch);
+    batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = 9,
+                                        .accepted = {[3] = 175}, .last_part = 3, .hits = 2};
+    for (int trial = 0; trial < 11; ++trial) {
+        int enabled = trial % 3;
+        // Original actions, actions with the world observer, and optional combat credits.
+        probe.r[2] = start - addr + (trial < 3 ? offsetof(RmMonsterActions, world) :
+                                     trial < 6 ? offsetof(RmMonsterActions, combat) : sizeof batch);
+        if (trial == 9) batch.combat.instance++;
+        if (trial == 10) --probe.r[2];
         ST32(observed, enabled);
         memcpy(G2H(start), &batch, sizeof batch);
         probe.r[0] = 7;
         monster_service(&probe);
         RmMonsterActions result;
         memcpy(&result, G2H(start), sizeof result);
-        if (enabled == 2) {
+        assert(!memcmp(&batch.world, &result.world, sizeof batch.world));
+        assert(!memcmp(&batch.combat, &result.combat, sizeof batch.combat));
+        if (enabled == 2 || trial >= 9) {
             assert(probe.r[0] == RM_MONSTER_DEFAULT && !memcmp(&result, &batch, sizeof batch));
             continue;
         }
         assert(probe.r[0] == (uint32_t)(126 + enabled) && result.count == 1);
         assert(probe.r[1] == addr && probe.r[13] == STACK_BASE + 0x80000 && probe.r[14] == 1234);
-        assert(result.commands[0].slot == (n < 3 ? 254 : 12) && result.commands[0].data.bone.scale[2] == 3);
+        assert(result.commands[0].slot == (trial < 3 ? 254 : 12) && result.commands[0].data.bone.scale[2] == 3);
         assert(result.commands[1].kind == 99 && !memcmp(result.slots, batch.slots, sizeof batch.slots));
     }
 }
@@ -430,10 +444,19 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD(WIDE "},{\"id\":256,\"clip\":511,\"next\":0" FINISH),
         BAD(WIDE ",\"links\":[{\"to\":256}]" FINISH),
         BAD(WIDE ",\"on_slain\":[0,20,257]" FINISH),
+        BAD(WIDE ",\"on_slain\":[]" FINISH),
+        BAD(WIDE ",\"on_slain\":[[1,5,1],[4,8,1]]" FINISH),
+        BAD(WIDE ",\"on_slain\":[[1,4,1],[8,9,257]]" FINISH),
+        BAD(WIDE ",\"on_slain\":[[1,4,1],[8,8,1]]" FINISH),
 #undef WIDE
         BAD(CONTROL "\"watch_joints\":[255]," MOVES FINISH),
         BAD(CONTROL "\"observations\":{}," MOVES FINISH),
         BAD(CONTROL "\"actions\":true," MOVES FINISH),
+        BAD(CONTROL "\"native\":true,\"combat\":true," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"attack_rows\":2,\"elemental_damage\":[[2,75,50]]," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"attack_rows\":2,\"elemental_damage\":[[1,75,76]]," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"attack_rows\":2,\"elemental_damage\":[[1,75,0]]," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"attack_rows\":2,\"elemental_damage\":[[1,75,10],[1,75,30]]," MOVES FINISH),
         BAD(CONTROL "\"grip_frames\":180,\"watch_joints\":[1]," MOVES FINISH),
         BAD(CONTROL MOVES ",\"grip_hits\":[[10,1]]" FINISH),
         BAD(CONTROL "\"watch_joints\":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]," MOVES FINISH),
@@ -448,6 +471,12 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":1,\"start\":2,\"stop\":8},"
             "{\"row\":0,\"start\":7,\"stop\":9}]" FINISH),
         BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":0,\"start\":1,\"stop\":8,\"require_mask\":1,\"exclude_mask\":1}]" FINISH),
+        BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":0,\"start\":0,\"stop\":8,\"strike\":256}]" FINISH),
+        BAD(CONTROL "\"callback\":true,\"actions\":true,\"jump_slain\":{\"move\":1,\"impact\":4,\"gravity\":1,\"speed\":2}," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"actions\":true,\"jump_slain\":{\"move\":2,\"impact\":4,\"gravity\":0,\"speed\":2}," MOVES "},{\"id\":2,\"clip\":4,\"next\":2" FINISH),
+        BAD(CONTROL "\"callback\":true,\"actions\":true,\"jump_slain\":{\"move\":2,\"impact\":0,\"gravity\":1,\"speed\":2}," MOVES "},{\"id\":2,\"clip\":4,\"next\":2" FINISH),
+        BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":0,\"start\":0,\"stop\":8,\"carry\":true}]" FINISH),
+        BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":0,\"start\":1,\"stop\":8,\"strike\":1,\"carry\":true}]" FINISH),
         BAD(CONTROL "\"attack_rows\":2," MOVES ",\"hits\":[{\"row\":0,\"start\":1,\"stop\":8,\"require_mask\":1},"
             "{\"row\":1,\"start\":5,\"stop\":8,\"exclude_mask\":2}]" FINISH),
         BAD(CONTROL MOVES ",\"markers\":[{\"bit\":32,\"at\":0}]" FINISH),
@@ -461,7 +490,17 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD(CONTROL "\"rewards\":[{\"slot\":1,\"parts\":1,\"items\":[[356,1,43]]}]," MOVES FINISH),
         BAD(CONTROL "\"rewards\":[{\"slot\":2,\"parts\":0,\"items\":[[100,2,43]]}]," MOVES FINISH),
         BAD(CONTROL "\"rewards\":[{\"slot\":0,\"parts\":0,\"items\":[[100,1,32000]]}]," MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"grip_pose\":true,\"actions\":true," MOVES FINISH),
         BAD(CONTROL MOVES ",\"sustain\":[40,40]" FINISH),
+        BAD(CONTROL "\"callback\":true,\"actions\":true," MOVES ",\"impact\":4,\"end\":4" FINISH),
+        BAD(CONTROL "\"callback\":true,\"actions\":true," MOVES ",\"impact\":4,\"interrupt\":0" FINISH),
+        BAD(CONTROL "\"callback\":true,\"actions\":true," MOVES ",\"impact\":10,\"sustain\":[10,20]" FINISH),
+        BAD(CONTROL MOVES ",\"impact\":5,\"sustain\":[10,20]" FINISH),
+        BAD(CONTROL MOVES ",\"impact_from\":3" FINISH),
+        BAD(CONTROL "\"callback\":true,\"actions\":true," MOVES ",\"impact\":3,\"impact_from\":3" FINISH),
+        BAD(CONTROL MOVES ",\"track\":true,\"pose_track\":true" FINISH),
+        BAD(CONTROL MOVES ",\"pose_track\":true,\"forward\":2" FINISH),
+        BAD(CONTROL MOVES ",\"pose_track\":true,\"interrupt\":0" FINISH),
         BAD(CONTROL "\"attack_rows\":2," MOVES ",\"sustain\":[4,10],\"hits\":[{\"row\":1,\"start\":9,\"stop\":12}]" FINISH),
         BAD(CONTROL MOVES ",\"sustain\":[40,60],\"end\":55" FINISH),
         BAD(CONTROL MOVES ",\"sustain\":[40,60],\"track\":true" FINISH),
@@ -491,6 +530,8 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD(HELD ",\"grip_hits\":[[10,1]],\"end\":10" FINISH),
         BAD(HELD ",\"grip_hits\":[[10,1]],\"sustain\":[3,9]" FINISH),
         BAD(HELD ",\"grip_slam\":{\"at\":9,\"frames\":0,\"distance\":320,\"loss\":1}" FINISH),
+        BAD(HELD ",\"grip_slam\":{\"at\":9,\"frames\":6,\"distance\":320,\"loss\":1,\"gravity\":0.5}" FINISH),
+        BAD(HELD ",\"grip_slam\":{\"at\":9,\"frames\":6,\"distance\":320,\"loss\":1,\"gravity\":-5}" FINISH),
         BAD(HELD ",\"grip_slam\":{\"at\":9,\"frames\":4,\"distance\":1201,\"loss\":1}" FINISH),
         BAD(HELD ",\"grip_hits\":[[9,5]],\"grip_slam\":{\"at\":9,\"frames\":5,\"distance\":310,\"loss\":1}" FINISH),
 #undef HELD
@@ -506,7 +547,9 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     }
     const char good[] = CONTENT(COMMON "\"resources\":[{\"slot\":35,\"path\":\"enemy\\\\demo\"}],"
                 "\"ailments\":{\"buildup_percent\":[50,0,100,100,200],\"allow_capture\":false},"
-                CONTROL "\"callback\":true,\"wide_moves\":true,\"grip_frames\":180,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,"
+                CONTROL "\"callback\":true,\"wide_moves\":true,\"grip_frames\":180,\"grip_pose\":true,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,\"combat\":true,"
+                "\"jump_slain\":{\"move\":253,\"impact\":4,\"gravity\":0.3,\"speed\":30},"
+                "\"elemental_damage\":[[1,75,50]],"
                 GATHER "\"watch\":1,\"items\":[[100,1,43]]},\"platform\":{\"watch\":0,\"radius\":48},"
                 "\"watch_joints\":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15],"
                 "\"observations\":{\"joints\":[16,17,254],\"offsets\":[[0,0,0],[1,-2,3],[4096,0,0]]},"
@@ -515,13 +558,16 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
                 "\"pitfall\":[600,480,360,240,120],\"shock\":[480,360,240,120]}," MOVES
                 ",\"hits\":[{\"row\":1,\"start\":2,\"stop\":8,\"exclude_mask\":1},"
                 "{\"row\":0,\"start\":2,\"stop\":8,\"require_mask\":1},"
-                "{\"row\":0,\"channel\":1,\"start\":7,\"stop\":9}]},"
-                "{\"id\":127,\"clip\":3,\"next\":0,\"sustain\":[4,10],\"hits\":[{\"row\":1,\"start\":12,\"stop\":15}]},"
+                "{\"row\":0,\"channel\":1,\"start\":7,\"stop\":9},"
+                "{\"row\":0,\"channel\":1,\"start\":0,\"stop\":5,\"strike\":2,\"carry\":true},"
+                "{\"row\":1,\"channel\":1,\"start\":5,\"stop\":7,\"strike\":2}]},"
+                "{\"id\":127,\"clip\":3,\"next\":0,\"impact\":2,\"impact_from\":1,\"pose_track\":true,\"sustain\":[4,10],\"hits\":[{\"row\":1,\"start\":12,\"stop\":15}]},"
                 "{\"id\":126,\"clip\":5,\"next\":0,\"grip_hits\":[[2,3],[9,1]],"
-                "\"grip_slam\":{\"at\":12,\"frames\":6,\"distance\":320,\"loss\":8}},"
+                "\"grip_slam\":{\"at\":12,\"frames\":6,\"distance\":320,\"loss\":8,\"gravity\":-0.25}},"
                 "{\"id\":255,\"clip\":5,\"next\":256,\"links\":[{\"to\":1023}]},"
                 "{\"id\":256,\"clip\":6,\"next\":1023,\"on_slain\":[4,8,254]},"
-                "{\"id\":1023,\"clip\":7,\"next\":255},"
+                "{\"id\":1023,\"clip\":7,\"next\":255,\"impact\":2,\"on_slain\":[[2,4,254],[6,8,254]]},"
+                "{\"id\":253,\"clip\":8,\"next\":253,\"impact_from\":2,\"pose_track\":true},"
                 "{\"id\":254,\"clip\":4,\"next\":0" FINISH);
     const char declarative[] = CONTENT(COMMON GRAPH);
     assert(send(c,declarative,sizeof declarative-1)==2 && hooks==before);

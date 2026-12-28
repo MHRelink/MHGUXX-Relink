@@ -3794,6 +3794,8 @@ static void test_monster_observations(uint32_t owner, RmMonsterViewV2 view) {
     test_monster_world(owner, view);
     f->move = 223;
     RmMonsterActions batch = {0};
+    batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = f->instance,
+                                          .hits = 2, .last_part = 6, .accepted = {[6] = 137}};
     batch.slots[1] = (RmMonsterActionStateV1){.kind = RM_ACTION_ATTACK, .status = RM_ACTION_ACTIVE, .remaining = 8};
     RmMonsterControlV2 plain = {0};
     CHECK(rm_monster_think(owner, &view, &plain) == 12);
@@ -3953,10 +3955,15 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     out = (RmMonsterControlV2){0};
     CHECK(rm_monster_observed(owner, &v, &out, &obs) == 125 && out.speed == 2);
     RmMonsterActions batch = {0};
+    batch.world = (RmMonsterWorldV1){.size = sizeof batch.world, .version = 1, .instance = v.base.instance,
+        .event_count = 1, .events = {{.kind = RM_EVENT_DAMAGE, .part = 4, .amount = 91}}};
+    batch.combat = (RmMonsterCombatV1){.size = sizeof batch.combat, .version = 1, .instance = 7,
+        .flags = RM_COMBAT_REACTION | RM_COMBAT_GUARDED, .reaction = 3, .part = 4, .secondary = 255,
+        .bearing = -127.5f, .accepted = {[4] = 256, [7] = 12}, .last_part = 7, .hits = 3};
     batch.slots[3] = (RmMonsterActionStateV1){.instance = 7, .status = RM_ACTION_ACTIVE, .remaining = 29};
     v.base.flags = RM_MONSTER_TARGET;
     RmMonsterTerrain terrain = {test_terrain, &v.base.area};
-    CHECK(rm_monster_actions(owner, &v, &out, &obs, &batch, &terrain) == 126 && batch.count == 7);
+    CHECK(rm_monster_actions(owner, &v, &out, &obs, &batch, &terrain) == 126 && batch.count == 11);
     CHECK(batch.commands[0].kind == RM_ACTION_LAUNCH && batch.commands[0].data.attack.velocity[2] == 40);
     CHECK(batch.commands[0].data.attack.flags == ((5u << 8) | (9u << 16)));
     CHECK(batch.commands[1].kind == RM_ACTION_CANCEL && batch.commands[1].slot == 3);
@@ -3967,6 +3974,13 @@ static void test_script_observations(uint32_t owner, RmMonsterViewV2 v) {
     CHECK(batch.commands[4].kind == RM_ACTION_HIT_ZONE && batch.commands[4].data.part.value == 7);
     CHECK(batch.commands[5].kind == RM_ACTION_BREAK_HP && batch.commands[5].data.part.value == 32767);
     CHECK(batch.commands[6].kind == RM_ACTION_TRAP_BONUS && batch.commands[6].data.part.value == 300);
+    CHECK(batch.commands[7].kind == RM_ACTION_POSE_PAIR && batch.commands[7].data.pose.move == 270 &&
+          batch.commands[7].data.pose.weight == .25f);
+    CHECK(batch.commands[8].kind == RM_ACTION_AIR_STEP && batch.commands[8].data.air.dy == -42 &&
+          batch.commands[8].data.air.probe == 64);
+    CHECK(batch.commands[9].kind == RM_ACTION_REACTION_GUARD && batch.commands[9].data.part.value == 3);
+    CHECK(batch.commands[10].kind == RM_ACTION_GRIP_JOINT && batch.commands[10].data.grip.offset[1] == 50 &&
+          batch.commands[10].data.grip.rotation[3] == 1 && batch.commands[10].data.grip.weight == .75f);
 }
 
 static void test_magnet_event(void) {

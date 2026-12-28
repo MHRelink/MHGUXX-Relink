@@ -6,12 +6,12 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
-## 当前状态快照（2026-12-28，run201 后；PR #45/#44/#46 已合入；0.28 已撤回，0.29.0-preview 发布）
+## 当前状态快照（2026-12-28，run203 后；PR #45/#44/#46/#47/#48/#49 已合入；0.29.0-preview 为合并前发布）
 
 - **可选极之型**：原六种之外，新增[大锤、狩猎笛、长枪](../sdk/runtime-mod/README.md#极之型大锤狩猎笛和长枪)三个独立 feature。GU 1.4.0 ARM 回放验证风格选择、大锤五档释放、狩猎笛演奏与命中去重、长枪突刺与格挡蓄槽、HUD 退出清理；渲染、动作资源、音效与联机仍需实机确认。
-- **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**90 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **20** + `hit-settle-csv` 7 + `test-runtime-mod` 双后端
-  （LuaJIT + Lua54，**1474 checks**）+ `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（`test_settings_locale` 2 + `test_bundled_fonts` 6）；`make leak-runtime-mod` **1283/0**（正常 1474/0）；
-  `tools/check_host_symbols.py` **52 项导出**；`rmod_check` 22；`rmod_check` 0/0；近期 master CI 运行 success（`git log` / GitHub Actions）。
+- **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**91 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **25**（1 skipped）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端
+  （LuaJIT + Lua54，**1559 checks**）+ `test-mod-shaders` + `test-touch-buttons` + `test-audio-pack` **57 checks** + `test-settings-locale`（6）；`make leak-runtime-mod` **1299/0**（正常 1559/0）；
+  `tools/check_host_symbols.py` **57 项导出**；`rmod_check` 23；`test-gu-content` 379/379/384/0 hooks；近期 master CI 运行 success（`git log` / GitHub Actions）。
 - **内置字体与模组 UI 字体（run187）**：宿主 UI 字体内置 `JetBrainsMapleMono-Regular.ttf` + `mhguxx-relink-cjk.otf` + `NotoEmoji-Regular.ttf`（单色 emoji；ImGui 保持 16 位 `ImWchar`/Forge ABI，`ImTextCharFromUtf8` 将 U+1F000..U+1FAFF 映射 BMP PUA + `tools/remap_emoji_font.py` 给字体加 PUA 别名）；RM 模组可加载自带/内置字体画 `rm.ui_*` 面板/整页/HUD：Lua `rm.ui_font`/`ui_font_raw`/`ui_font_use`，native 可选 `rm_native_ui_font_v1`，WASM `rm_ui_font*`；示例 `examples/ui-font`。
 - **宿主 `rm.*` API**：函数入口/命名点钩子、事件、`guest_call/scan/alloc/exec`、代码/数据补丁、F1 设置/面板/HUD/整页、
   输入/键位/鼠标/触控、TCP/UDP、ROMFS/存档/数据、共享状态、内容目录/全局实例、音频 manifest、UI；三后端 LuaJIT/Lua54/WASM
@@ -714,6 +714,14 @@
 - **用户实机反馈的边界（如实记录）**：加工店→生产武器只有原版 14 类、道具箱→更改风格·狩技只有原版 6 风格，看不到“测试”。原因：本轮完成的是**注册/运行时身份**层（lookup 克隆、名称/数值/图标绑定、类型/style 元数据与占号、装备时 base 风格应用），未注入 GU 原生菜单：① 更改风格列表是 GU 6 条原生记录+8 行控件（需按 super-wzk `weapon/style/menu.rs`：0x548b7c open/0x5490fc update/0x557d78/0x54edec/0x54ee34/0x557d90/0x5c5500/0x5c55b0/0x637958/0x561270 注入自定义风格行、选择/应用/保存 style_id）；② 生产武器是 GU 14 类类别行 + 原生生产目录（需按 `weapon/trade/menu.rs`+`native.rs`：0x592fe0/0x593514 类别、0x6f2b30 open_smith、0x6f9438/0x6f53e4/0x6f8648/0x6f9b18 目录/行/详情、提交/素材等）；③ 自定义 style_id/type_id 的存档/联机同步（super-wzk profile/multiplayer）亦未接入。文档 HELP-WANTED §1/§2 与 evidence run183 已把“注册层可用 ≠ 原生菜单已显示”和下一步写清。
 - 测试计数更新：1021→1025 checks、941→945 leak（新增 `test_mhgu_weapon_type` +4 checks；`test_content_icon_record` 已在 run182）。
 
+## PR #47/#48/#49 合入（run203，2026-12-28；0.29 发布后）
+
+- #47 WASM 前景 HUD；#48 怪物控制器 10–26/磁斩锤/world/Frontier 工具（导出 52→56）；#49 Akumi-xu 战斗回执 + 姿态/命中链扩展（导出 →**57**）。
+- #49 与 #48 冲突 13 文件；语义合并（作者随后推送 rebase 合并提交 `8c18cf3c`，master 再按作者最终语义合入）：动作 **27–30**（原 10–13 重映射）、`jump_slain` 新键与 #48 数字 `air_slain` 并存、`on_slain` 多段、`AIR_STEP`/`FLIGHT`/`FOLLOW` 每帧互斥、`combat` 合计复用世界事件伤害入口、`elemental_damage`/`pose_pair`/`air_step`/`reaction_guard`/`grip_joint`/`strike`/`carry`/`impact_from`/`pose_track`/`grip_slam.gravity` 与 #48 flight/world/impact/target 共存；`RmMonsterActions`/`Packet` 内部布局 world@3460/4648、combat@4816/6004（总 4888/6076），`gu_monster` 兼容 actions-only/world-only/full。
+- 测试：`make ci` **1559 checks** 双后端（+85）；`make leak-runtime-mod` **1559/0** 正常 / **1299/0** skip-WASM（valgrind 0/0）；`make test-gu-content` 通过（379/379/384/0 hooks，+3）；`test_rmod_check.py` **23**；`test_mhgu_ports.py` **25**（1 skipped）；settings-locale 6；test-settings-panel；native-abi v17；docs 91/0；导出 57。
+- 未完成：合并后实机狩猎（PR 作者 Windows x64 单机 Lunagaron 验证；本机 Linux 只做构建/无头/嵌入 GU 测试）；`air_slain` 双形态/combat/element/pose/air/grip 实机复验；Android/联机；`test-gu-replay` 缺 `verify_equipment_registry` 跑不了（既有，CI 不含）；下一次预览版（含 #47/#48/#49）尚未构建。
+- 证据：`evidence/p2/run203-pr49-merge.txt`。
+
 ## 虚拟按键/触摸 API 通用化（run201，2026-12-28；0.28 撤回，0.29 重新发布）
 
 - **0.28.0-preview 撤回**：release 与 tag 已删除（该版虚拟按键仅 `down/pressed/visible`，无法做轮盘/滑块，且 `visible=false` 同时禁用命中）；0.29.0-preview 重新发布。
@@ -728,7 +736,7 @@
 ## 0.28.0-preview 撤回；0.29.0-preview 第五预览版发布（2026-12-28）
 
 - **0.28.0-preview**：曾发布后按“虚拟按键 API 需更通用”撤回——GitHub release 与 tag `0.28.0-preview` 已删除，不再提供资产。
-- **0.29.0-preview**（当前预览版，tag 最终指向发布说明/资产提交；代码=`edc9bfd1` + 发布文档提交）：内容 = 0.28 的 PR #37–#46 / run185–199 + **run201 虚拟按键/触摸通用化 + 原始触摸流**（导出 52；基线 1474/1474·1283；见上节）。
+- **0.29.0-preview**（当前 GitHub 预览版，tag 指向发布说明/资产提交；代码=`edc9bfd1` + 发布文档提交）：内容 = 0.28 的 PR #37–#46 / run185–199 + **run201 虚拟按键/触摸通用化 + 原始触摸流**（导出 52；基线 1474/1474·1283）。**0.29 之后 master 已合入 #47/#48/#49（run203，导出 57，基线 1559/1559·1299）；下一次预览版待重新构建。**
 - 资产（见 `RELEASE-P2-PREVIEW.md`）：
   - `Linux-MHGUXX-Relink.0.29.0-preview.tar.gz`：66,055,815 B；sha256 `d24d9d694464164c9a0cffa302cd6a1bd3faa7cecff0d09660217fe31516f160`；`tar -tzf` 通过。
   - `Android-MHGUXX-Relink.0.29.0-preview-arm64.apk`：169,180,101 B；sha256 `85525d9c57eab890595b89d03fb7a8255f5216dc54dd466687b4d83d86b050b5`；`package io.github.morerokk.mhguxxrelink.preview`、`versionName 0.29.0-preview`、`versionCode 1467`、`arm64-v8a`、debug 签名；`aapt2`/`apksigner` 通过；未真机。

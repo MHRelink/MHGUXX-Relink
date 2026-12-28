@@ -4689,6 +4689,23 @@ static bool monster_vector(const float *values, int n, float min, float max) {
 
 static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterActionV1 *cmd) {
     const uint32_t kind = cmd->kind, slot = cmd->slot;
+    if (kind == RM_ACTION_GRIP_JOINT) {
+        const float *q = cmd->data.grip.rotation;
+        float norm = q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3];
+        float limit = slot == 0 ? 240 : 0;
+        return slot < 20 && norm >= .98f && norm <= 1.02f &&
+               cmd->data.grip.weight > 0 && cmd->data.grip.weight <= 1 &&
+               monster_vector(cmd->data.grip.offset, 3, -limit, limit);
+    }
+    if (kind == RM_ACTION_REACTION_GUARD)
+        return slot == 0 && batch->combat.size == sizeof batch->combat && batch->combat.version == 1 &&
+               cmd->data.part.value && !(cmd->data.part.value & ~(RM_GUARD_FLINCH | RM_GUARD_SECONDARY));
+    if (kind == RM_ACTION_AIR_STEP)
+        return slot == 0 && cmd->data.air.dy >= -1536 && cmd->data.air.dy <= 1536 &&
+               (cmd->data.air.probe == -1 || (cmd->data.air.probe >= 0 && cmd->data.air.probe <= 512));
+    if (kind == RM_ACTION_POSE_PAIR)
+        return slot == 0 && cmd->data.pose.move < 1024 &&
+               cmd->data.pose.weight >= 0 && cmd->data.pose.weight <= 1;
     if (kind == RM_ACTION_TRAP_BONUS)
         return slot == 0 && cmd->data.part.value > 0 && cmd->data.part.value <= 7200;
     if (kind == RM_ACTION_HIT_ZONE)
@@ -4816,8 +4833,8 @@ static int queue_monster_action(RmMonsterActions *batch, const RmMonsterActionV1
         const RmMonsterActionV1 *old = &batch->commands[i];
         if ((cmd->kind == RM_ACTION_SYNC || cmd->kind == RM_ACTION_RELOCATE || cmd->kind == RM_ACTION_WITHDRAW) &&
             old->kind == cmd->kind) return -1;
-        if ((cmd->kind == RM_ACTION_FOLLOW && (old->kind == RM_ACTION_FOLLOW || old->kind == RM_ACTION_FLIGHT)) ||
-            (cmd->kind == RM_ACTION_FLIGHT && old->kind == RM_ACTION_FOLLOW)) return -1;
+        if ((cmd->kind == RM_ACTION_FOLLOW || cmd->kind == RM_ACTION_FLIGHT || cmd->kind == RM_ACTION_AIR_STEP) &&
+            (old->kind == RM_ACTION_FOLLOW || old->kind == RM_ACTION_FLIGHT || old->kind == RM_ACTION_AIR_STEP)) return -1;
         if (cmd->slot == old->slot && (old->kind == cmd->kind ||
             ((cmd->kind == RM_ACTION_BONE || cmd->kind == RM_ACTION_HURT_BONE) &&
              (old->kind == RM_ACTION_BONE || old->kind == RM_ACTION_HURT_BONE)) ||
@@ -4872,6 +4889,22 @@ int rm_script_monster_action(const RmMod *mod, const RmMonsterActionV1 *cmd) {
 
 int rm_script_monster_action_state(const RmMod *mod, uint32_t slot, RmMonsterActionStateV1 *out) {
     return monster_action_state(script_actions(mod), slot, out);
+}
+
+static int monster_combat(const RmMonsterActions *batch, RmMonsterCombatV1 *out) {
+    if (!batch || !out || out->size != sizeof *out || out->version != 1 ||
+        batch->combat.size != sizeof *out || batch->combat.version != 1) return -1;
+    *out = batch->combat;
+    return 0;
+}
+
+RM_NATIVE_EXPORT int rm_native_monster_combat_v1(const RmHostApi *api, const RmMonsterViewV2 *view,
+                                                 RmMonsterCombatV1 *out) {
+    return monster_combat(native_actions(api, view), out);
+}
+
+int rm_script_monster_combat(const RmMod *mod, RmMonsterCombatV1 *out) {
+    return monster_combat(script_actions(mod), out);
 }
 
 static int monster_trace(RmMonsterActions *actions, const RmMonsterTraceV1 *q, RmMonsterTraceResultV1 *out) {

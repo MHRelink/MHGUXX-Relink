@@ -320,17 +320,20 @@ impl Controller {
         {
             exchange.view.signals |= HUNTER_GUIDED;
         }
-        exchange.view.signals |= s.field.signals();
+        if s.grip.landed(ctx, &exchange.view) {
+            exchange.view.signals |= 1 << 18;
+        }
+        exchange.view.signals |= s.field.signals() | s.jump.signals();
         let next = if self.actions && (!dead || s.actions.is_some()) {
             self.dispatch_actions(ctx, s, &mut exchange)
         } else {
             crate::host::monster(s.owner, &mut exchange)
         };
-        if s.actions.as_ref().and_then(|a| a.flight()).is_some()
+        let flight = s.actions.as_ref().and_then(|a| a.flight()).is_some()
             || self
                 .node(f.movement as u16)
-                .is_some_and(|m| m.flight.is_some())
-        {
+                .is_some_and(|m| m.flight.is_some());
+        if flight {
             exchange.control.flags &= !CONTROL_TRAVEL;
         }
         let c = &exchange.control;
@@ -343,6 +346,15 @@ impl Controller {
         s.field
             .update(self, f.area as u8, if dead { 0 } else { c.flags }, anchor);
         s.grip.update(self, ctx, prev, &exchange, confirmed);
+        if self.grip_pose
+            && let Some(active) = s.actions.as_ref()
+        {
+            active.grip_pose(
+                ctx,
+                s.grip.guided() || s.grip.landed(ctx, v),
+                v.hunter_action,
+            );
+        }
         if reaction
             && (entry || riding && end && s.riding_frames < 1800.)
             && c.flags & CONTROL_REACTION != 0
@@ -368,6 +380,14 @@ impl Controller {
             s.frame.max_hp = c.spawn_hp;
         }
         exchange.apply(ctx, self.detachable_tail);
+        // A full flight replaces travel. A jump adds only vertical movement
+        // to an ordinary trajectory. Never run both on the same actor.
+        if flight || s.flying || s.actions.as_ref().is_some_and(|a| a.following) {
+            s.jump.reset(ctx);
+        } else {
+            s.jump
+                .update(ctx, f, s.actions.as_deref(), self.jump_slain.as_ref());
+        }
         if !dead && let Some(active) = s.actions.as_ref().filter(|a| a.updated) {
             active.apply_adjustments(ctx, s.trap_entry);
         }

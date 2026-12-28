@@ -95,6 +95,15 @@ impl Controller {
             }
             terminal.extend(captures);
         }
+        if let Some(p) = &self.jump_slain {
+            if !self.actions
+                || !terminal.insert(p.movement)
+                || !(0.001..=8.).contains(&p.gravity)
+                || !(0.01..=192.).contains(&p.speed)
+            {
+                return Err("invalid airborne terminal pose or descent".into());
+            }
+        }
         self.indices = alloc::vec![u16::MAX; limit];
         for (i, m) in self.moves.iter().enumerate() {
             let key = usize::from(m.id);
@@ -102,7 +111,16 @@ impl Controller {
                 return Err("invalid or duplicate controller move".into());
             }
             self.indices[key] = i as u16;
-            if let Some([_, _, id]) = m.on_slain {
+            let windows = m.slain_windows();
+            if m.on_slain.is_some() && !(1..=16).contains(&windows.len())
+                || windows.windows(2).any(|w| w[1][0] < w[0][1])
+            {
+                return Err("empty, excessive or overlapping terminal windows".into());
+            }
+            for &[_, _, id] in windows {
+                if self.jump_slain.as_ref().is_some_and(|p| p.movement == id) {
+                    return Err("airborne terminal pose requires an active jump".into());
+                }
                 terminal.insert(id);
             }
         }
@@ -111,6 +129,13 @@ impl Controller {
         }
         for m in &mut self.moves {
             m.terminal = terminal.contains(&m.id);
+            if self
+                .jump_slain
+                .as_ref()
+                .is_some_and(|p| p.movement == m.id && p.impact <= m.first)
+            {
+                return Err("missing airborne terminal lead-in".into());
+            }
         }
         if !self.selectable(self.initial) || self.reaction.is_some_and(|id| !self.selectable(id)) {
             return Err("invalid controller entry or reaction".into());
@@ -139,6 +164,9 @@ impl Controller {
         {
             return Err("invalid boarding frame or no reaction".into());
         }
+        if self.grip_pose && (!self.actions || self.grip_frames.is_none()) {
+            return Err("grip poses require actions and a continuous grip".into());
+        }
         if self.directions.len() > usize::from(self.attack_rows) {
             return Err("more directions than declared HDE rows".into());
         }
@@ -152,6 +180,24 @@ impl Controller {
             && (!self.native || self.watch_joints.is_empty() || !(1..=600).contains(&frames))
         {
             return Err("invalid continuous grip duration or missing callback/joint".into());
+        }
+        if !self.elemental_damage.is_empty() {
+            let mut rows = BTreeSet::new();
+            if !self.native
+                || self.elemental_damage.len() > 256
+                || self.elemental_damage.iter().any(|&[row, total, element]| {
+                    row >= self.attack_rows
+                        || total > i16::MAX as u16
+                        || element == 0
+                        || element >= total
+                        || !rows.insert(row)
+                })
+            {
+                return Err("invalid elemental damage rows or missing callback".into());
+            }
+        }
+        if self.combat && !self.actions {
+            return Err("controller actions required for combat".into());
         }
         if self.actions && !self.native {
             return Err("controller callback required for actions".into());
@@ -194,10 +240,35 @@ impl Controller {
                         || m.interrupt.is_some()
                         || m.track
                 })
+                || m.impact_from.is_some_and(|lo| {
+                    let impact = m.impact.or_else(|| {
+                        self.jump_slain
+                            .as_ref()
+                            .filter(|p| p.movement == m.id)
+                            .map(|p| p.impact)
+                    });
+                    lo < start || impact.is_none_or(|to| lo >= to)
+                })
+                || (m.pose_track
+                    && (m.track
+                        || m.forward != 0.
+                        || m.interrupt.is_some()
+                        || self.captured.is_some_and(|pair| pair.contains(&m.id))))
+                || m.impact.is_some_and(|to| {
+                    !self.actions
+                        || to <= start
+                        || to >= end
+                        || m.terminal
+                        || m.sustain.map_or(
+                            !m.hits.is_empty() || m.interrupt.is_some() || m.track,
+                            |[lo, _]| to >= lo,
+                        )
+                })
                 || m.hold_frames
                     .is_some_and(|n| !(1..=3600).contains(&n) || m.sustain.is_none())
-                || m.on_slain
-                    .is_some_and(|[lo, hi, _]| lo < start || hi <= lo || hi > end)
+                || m.slain_windows()
+                    .iter()
+                    .any(|&[lo, hi, _]| lo < start || hi <= lo || hi > end)
                 || !(0.01..=8.).contains(&m.speed.unwrap_or(1.))
                 || !(0.0..=120.).contains(&m.blend.unwrap_or(0.))
                 || !(0.0..=180.).contains(&m.turn)
@@ -207,6 +278,8 @@ impl Controller {
                 || m.flight.is_some_and(|flight| {
                     !flight.valid()
                         || (m.terminal && self.air_slain != Some(m.id))
+                        || m.pose_track
+                        || m.impact.is_some()
                         || m.track
                         || m.forward != 0.
                 })
@@ -254,6 +327,7 @@ impl Controller {
                             || !(1..=30).contains(&slam.frames)
                             || !(1..=1200).contains(&slam.distance)
                             || slam.loss == 0
+                            || !(-4.0..=0.0).contains(&slam.gravity)
                             || m.grip_hits.iter().any(|hit| hit[0] >= slam.at)
                     })
                     || m.grip_hits.len() > 16
@@ -269,6 +343,7 @@ impl Controller {
                 if (!inherited && required.iter().any(|k| present & (1u64 << *k) == 0))
                     || h.row >= self.attack_rows
                     || h.channel > 1
+                    || (h.carry && (h.strike == 0 || h.start != start))
                     || h.require_mask & h.exclude_mask != 0
                     || h.start >= h.stop
                     || h.start < start
@@ -307,9 +382,14 @@ impl Controller {
             let last = m.last_sample(actor).map_err(|reason| (m.id, reason))?;
             if last == 0
                 || last > 65535
+                || self
+                    .jump_slain
+                    .as_ref()
+                    .is_some_and(|p| p.movement == m.id && u32::from(p.impact) >= last)
                 || u32::from(m.first) >= last
                 || m.end.is_some_and(|v| u32::from(v) > last)
                 || m.interrupt.is_some_and(|v| u32::from(v) >= last)
+                || m.impact.is_some_and(|v| u32::from(v) >= last)
                 || m.sustain.is_some_and(|[_, hi]| u32::from(hi) >= last)
                 || m.hits.iter().any(|h| u32::from(h.stop) > last + 1)
                 || m.grip_hits.iter().any(|e| u32::from(e[0]) >= last)

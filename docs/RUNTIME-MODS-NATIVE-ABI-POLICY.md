@@ -563,7 +563,7 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
 ## 独立导出 `rm_native_call_v1`（游戏函数/命名点调用与重放，run193，版本 1）
 
 - 形态：`RM_NATIVE_EXPORT const RmNativeCallV1 *rm_native_call_v1(void);`（getter；`runtime/mod_native_call.h`；24B/字段偏移由 `test_native_abi` 锁定；`abi=1`）；
-  可选导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 49→**52** 项。
+  可选导出，不进 `RmHostApi` v17；`tools/check_host_symbols.py` 49→**57** 项（52 为 run201 后；57 为 #48/#49 合入后）。
 - 字段：`call_point(api,name,args,nargs,original,out)`、`call_addr(api,addr,args,nargs,original,out)`；0 成功并写 `*out`（可空），-1 错误。
   `original != 0` 绕过该入口所有 hook（`fnhook_call_original` + `t_guest_cpu` 上下文；重放不重入自己的 AROUND/Forge/端口 hook）；`original == 0` 走正常 hook 链。
   仅游戏线程 hook/`host.frame`（无当前 CPU 报错）；参数 0..8 个 u32；浮点/双精度未支持；地址必须是 recompiled 函数入口。Lua `rm.call_point` / WASM `rm_call_point` 共用
@@ -575,7 +575,7 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
 
 ## 独立导出 `rm_native_touch_button_v2`（虚拟按键通用指针轨迹，run201，版本 2）与 `rm_native_touch_stream_v1`（原始触摸流，版本 1）
 
-- 0.28.0-preview 的 `rm_native_touch_button_v1`（40B，仅 down/pressed/visible）随该预览版撤回，不再保留；`0.29.0-preview` 起使用 v2 + 原始流（导出 50→**52** 项）。
+- 0.28.0-preview 的 `rm_native_touch_button_v1`（40B，仅 down/pressed/visible）随该预览版撤回，不再保留；`0.29.0-preview` 起使用 v2 + 原始流（导出 50→**52** 项；其后 #48/#49 合入到 **57**）。
 - `rm_native_touch_button_v2`：`RM_NATIVE_EXPORT const RmNativeTouchButtonV2 *rm_native_touch_button_v2(void);`（`runtime/mod_native_touch.h`；40B：`size,abi` + `add/set/remove/state`；`abi=2`）。
   - `RmTouchButtonSpecV2` 56B：`size,version(2),flags,reserved,x,y,size_frac,opacity,id,label,buttons`；`flags` bit0=visible（宿主绘制默认圆钮）、bit1=hit（可命中/捕获）；`visible=0,hit=1` 为隐身触控区（模组自绘轮盘等），`visible=1,hit=0` 仅展示。
   - `RmTouchButtonStateV2` 40B：`size,flags,pointers,reserved,x,y,start_x,start_y,dx,dy`；`flags`：bit0 down、bit1 pressed、bit2 released、bit3 canceled、bit4 visible、bit5 hit、bit6 inside；三个沿在 `state` 读取后清零；`dx=(x-start_x)*aspect`、`dy=y-start_y`（高度单位）；`pointers` 为捕获指针数（同一按钮可多指；主指针=最早仍按住者）。
@@ -583,5 +583,17 @@ PR #22（Daozaa；维护者本地合并并重跑 Linux 测试/valgrind）新增�
 - `rm_native_touch_stream_v1`：`RM_NATIVE_EXPORT const RmNativeTouchStreamV1 *rm_native_touch_stream_v1(void);`（`runtime/mod_native_touch_stream.h`；24B：`size,abi` + `points/events`；`abi=1`）。
   - `RmTouchPointV1` 32B（`id,source,x,y,start_x,start_y,dx,dy`）；`RmTouchEventV1` 36B（`id,source,phase,x,y,start_x,start_y,dx,dy`；phase 0 down/1 move/2 up/3 cancel）；`source` 0=触屏手指、1=桌面左键鼠标；坐标窗口比例，`dx/dy` 高度单位。
   - `points(api,out,max)` 返回当前指针数（≤10）；`events(api,out,max)` 从 64 条环形队列取最多 max 条并移除（未取走保留）；`max` 越界返回 -1；仅非菜单/输入/聊天/布局编辑时投递，状态切换/FocusLost 清空；Android/OHOS 真实手指 + 桌面左键；与 `rm.input_touch`（旧鼠标模拟触控）独立。
-- 验证：`tests/test_touch_buttons.c` + `test-touch-buttons`（轨迹/沿/多指/隐身/仅展示/鼠标/原始流/64 环/reset）；无头 1474 checks（`test-runtime-mod` + native/WASM fixture + `test_native_abi` 断言 40/56/40/24/32/36B）；真实游戏 run201 轮盘探针（`visible=0,hit=1` 隐身区，鼠标按下→拖到右/上→松开：`dx=0.12 sector=right`、`dy=-0.13 sector=up`、`CLOSE sector=up`；`raw_points=1 raw_events=1`）；`make ci` 1474、leak 1474/0 正常 / 1283/0 skip-WASM、gu、settings-panel；导出 52。
+- 验证：`tests/test_touch_buttons.c` + `test-touch-buttons`（轨迹/沿/多指/隐身/仅展示/鼠标/原始流/64 环/reset）；无头 1559 checks（`test-runtime-mod` + native/WASM fixture + `test_native_abi` 断言 40/56/40/24/32/36B；run201 时为 1474）；真实游戏 run201 轮盘探针（`visible=0,hit=1` 隐身区，鼠标按下→拖到右/上→松开：`dx=0.12 sector=right`、`dy=-0.13 sector=up`、`CLOSE sector=up`；`raw_points=1 raw_events=1`）；`make ci` 1559、leak 1559/0 正常 / 1299/0 skip-WASM、gu、settings-panel；当前导出 **57**。
   未验证：Android/OHOS 真机多指/触屏、WASM/native 实机、与内置触控/菜单手势重叠；`buttons` 不含键盘/鼠标/自定义动作名；按钮坐标按窗口比例，不随 4:3 黑边对齐。
+
+## #47/#48/#49 合入后的新增导出与怪物控制器扩展（run203，2026-12-28）
+
+- 导出 52→**57** 项：#47/#48 增加 `rm_native_hit_detail_v1`、`rm_native_magnet_spike_v1`、`rm_native_magnet_spike_command_v1`、`rm_native_monster_world_v1`；PR #49 增加 `rm_native_monster_combat_v1`（直接导出函数，非 getter）：
+  `int rm_native_monster_combat_v1(const RmHostApi *api, const RmMonsterViewV2 *view, RmMonsterCombatV1 *out)`（`api,view` 对应当前回调；`out->size=sizeof, version=1`；返回 0 成功/-1 不可用）。
+- `RmMonsterCombatV1` 72B：`size,version,instance,flags,accepted[8],hits,last_part,reaction,part,secondary,bearing`（`flags`: `RM_COMBAT_REACTION=1`, `RM_COMBAT_GUARDED=2`；`accepted[0]` 对应部位 0；`last_part=255` 空）。
+- `RmMonsterWorldV1` 1356B（`rm_native_monster_world_v1`）；`RmHitDetailV1` 40B（`rm_native_hit_detail_v1`）；`RmMagnetSpikeV1` 200B + 命令导出；均不改 `RmHostApi` v17、`RmMonsterViewV2` 436B / `RmMonsterControlV2` 64B / `RmMonsterActionV1` 80B / `RmMonsterActionStateV1` 56B。
+- PR #49 新动作（opt-in，数值 **27–30**，与 #48 的 10–26 不冲突）：`RM_ACTION_POSE_PAIR`、`RM_ACTION_AIR_STEP`、`RM_ACTION_REACTION_GUARD`、`RM_ACTION_GRIP_JOINT`；`data.pose/air/grip` 并入既有 80B union（偏移：pose.weight=20、air.probe=20、grip.offset=32、grip.weight=44）。
+- 宿主↔Rust GU 的 `RmMonsterActions`/`Packet` 内部布局（非公开 mod ABI）：合并后 `world` 偏移 3460（C）/4648（Packet，含 1188B exchange 前缀）、`combat` 偏移 4816/6004，总大小 4888/6076；`gu_monster` 接受 actions-only（3460+header=4648）、actions+world（4816+header=6004，兼容 #48 与无 combat 包）和完整 world+combat（4888+header=6076）三种 wire size；#49 旧 3532 包未发布不保留。
+- PR #49 字段/行为：`combat:true` + `combat` 回执/`REACTION_GUARD`（`accepted`/`hits` 合计复用世界事件受理伤害入口，16 条事件队列溢出不影响合计）；`pose_pair`、`air_step`、`grip_pose`/`GRIP_JOINT`；`moves[].impact/impact_from/pose_track`、`hits[].strike/carry`、`on_slain` 单三元组或 1..16 组；`air_slain` 保持 #48 数字 move ID，新增 `jump_slain: {move,impact,gravity,speed}` 给 `AIR_STEP` 控制器跳跃；`AIR_STEP`/`FLIGHT`/`FOLLOW` 每帧互斥（声明飞行轨道优先）；`elemental_damage` 按属性耐性缩放声明的属性份额；`grip_slam.gravity` -4..0。
+- 验证：`make ci` **1559 checks** 双后端（LuaJIT+Lua54；较 0.29 的 1474 +85）+ `test-touch-buttons` + `test-mod-shaders` + audio 57 + docs 91/0 + hit-settle 7 + rmod_check 23 + test_mhgu_ports 25（1 skipped）+ settings-locale 6 + native-abi/layering；`make leak-runtime-mod` **1559/0** 正常 / **1299/0** skip-WASM（valgrind 0/0）；`make test-gu-content` 通过（`379/379/384/0` hooks/originals，较 0.29 的 376/376/381/0 +3 hooks）；`make test-settings-panel` 通过；导出 **57**。证据 `docs/evidence/p2/run203-pr49-merge.txt`。
+- 未验证：合并后的真实游戏怪物狩猎（PR 作者在 Windows x64 做过 Lunagaron 单机全流程验证；本机 Linux 只做编译/无头测试/嵌入 GU adapter，未跑合并后实机狩猎）；Android/联机；`gu_content_replay` 目标因缺 `verify_equipment_registry` 模块未能运行（与本次合并无关，CI 不含该目标）。

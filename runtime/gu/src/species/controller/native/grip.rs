@@ -12,6 +12,7 @@ pub(crate) struct Grip {
     sequence: Option<u16>,
     spent: u8,
     flight: Option<Flight>,
+    landing: Option<(u32, u32, f32)>,
 }
 
 struct Flight {
@@ -23,6 +24,18 @@ struct Flight {
 impl Grip {
     pub(super) fn guided(&self) -> bool {
         self.guided
+    }
+
+    pub(super) fn landed(&self, ctx: &MonsterContext<'_>, v: &View) -> bool {
+        self.landing.is_some_and(|(actor, action, remaining)| {
+            remaining > 0.
+                && v.base.flags & (REACTION | AREA_CHANGED | SEEK | SLAIN | ENTRY) == 0
+                && v.hunter_action == action
+                && v.hunter_hp != 0
+                && ctx
+                    .primary_hunter_actor()
+                    .is_some_and(|h| h.actor_address() == actor)
+        })
     }
 
     pub(super) fn update(
@@ -37,6 +50,13 @@ impl Grip {
         let f = &v.base;
         let c = &exchange.control;
         let strict = controller.grip_frames.is_some();
+        if self.landed(ctx, v) {
+            if let Some((_, _, left)) = &mut self.landing {
+                *left -= f.delta;
+            }
+        } else {
+            self.landing = None;
+        }
         let requested = c.flags & CONTROL_GRIP != 0;
         let fresh = confirmed
             && self.last_hp > v.hunter_hp
@@ -194,9 +214,12 @@ impl Grip {
             let t = (flight.elapsed / f32::from(slam.frames)).min(1.);
             let mut place =
                 core::array::from_fn(|i| flight.from[i] + (flight.to[i] - flight.from[i]) * t);
+            // Fixed endpoints with acceleration in GU units per frame².
+            let duration = f32::from(slam.frames);
+            place[1] += 0.5 * slam.gravity * duration * duration * t * (t - 1.);
             // The guidance service places the root 50 units below the joint.
             place[1] += 50.;
-            if !ctx.guide_knocked_down_hunter(place, f.delta, tumble) || !pay_hits() {
+            if !ctx.guide_held_hunter(place, f.delta, tumble, controller.grip_pose) || !pay_hits() {
                 return false;
             }
             if t < 1. {
@@ -207,6 +230,11 @@ impl Grip {
             let actual = hunter.character().position();
             if (0..3).all(|i| (actual[i] - flight.to[i]).abs() <= 60.) {
                 unsafe { hunter.deal_environment_damage(i32::from(slam.loss)) };
+                if controller.grip_pose && unsafe { hunter.is_alive() } {
+                    // No further guidance or damage. Only the pose can blend
+                    // out, and only while this exact knockdown continues.
+                    self.landing = Some((hunter.actor_address(), v.hunter_action, 180.));
+                }
                 if controller.trace {
                     info!(
                         "monster grip slam move={} frames={} loss={}",
@@ -218,7 +246,7 @@ impl Grip {
         }
         // This checks local ownership, single-player roster, live quest
         // hunter, current damage action, distance, floor and terrain.
-        if !ctx.guide_knocked_down_hunter(point, f.delta, tumble) {
+        if !ctx.guide_held_hunter(point, f.delta, tumble, controller.grip_pose) {
             return false;
         }
         pay_hits()
