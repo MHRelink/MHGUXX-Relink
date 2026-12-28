@@ -55,6 +55,8 @@
 //     the head is a hit on a leg here, for far less damage. After PAIR_MIN such pairs, reports adding up to more than
 //     PAIR_RATIO times the copy's hits, and PAIR_HIGH of the pairs each over it (a damage cheat counted only on the
 //     hunter's own game raises every hit; a swing paired with the next one only some). Unpaired hits don't count.
+// With AcceptModdedDamage On, the owner uses a reporting hunter's hits even when one of those checks fails; the checks
+// still log and pair, and AutokickCheaters still acts on the class/style/moves signs (turn it off to keep modded players).
 // Autokick ([Multiplayer] AutokickCheaters, default Off): in a hub this game hosts (whoever posted the quest), the checks
 // run with lag compensation off too, and a weapon class, a style or weapon actions this game has nothing for
 // (TRUST_KICK: never the damage, which real lag can trip, nor an unknown weapon piece) send that hunter away from the
@@ -175,7 +177,10 @@ static void hs_send(const void *m, uint32_t len) {
 }
 
 static volatile uint8_t g_distrust[4];  // TRUST_* reasons: this quest, that hunter's reports aren't used
-static bool reports(int slot, uint64_t now) { return g_hello[slot] && now - g_hello[slot] < HELLO_STALE && !g_distrust[slot]; }
+static bool reports(int slot, uint64_t now) {
+    return g_hello[slot] && now - g_hello[slot] < HELLO_STALE &&
+           (config_live_accept_modded_damage() || !g_distrust[slot]);
+}
 static bool reports_shots(int slot, uint64_t now) { return reports(slot, now) && (g_caps[slot] & HELLO_SHOTS); }
 
 // A bow or bowgun shell's attack, from a hunter: fills *player with that hunter.
@@ -301,8 +306,12 @@ static void distrust(int slot, int why, const char *fmt, ...) {
     va_end(ap);
     bool first = !g_distrust[slot];
     g_distrust[slot] |= (uint8_t)why;
-    LOG("[hitsync] slot %d: %s%s\n", slot, what,
-        first && active() ? ": its hit reports aren't used for the rest of this quest (its copy's hits count, as in the original game)" : "");
+    const char *effect = "";
+    if (first && active())
+        effect = config_live_accept_modded_damage()
+                     ? ": its hit reports are still applied (AcceptModdedDamage)"
+                     : ": its hit reports aren't used for the rest of this quest (its copy's hits count, as in the original game)";
+    LOG("[hitsync] slot %d: %s%s\n", slot, what, effect);
     kick(slot, why, g_slot_pl[slot]);
 }
 

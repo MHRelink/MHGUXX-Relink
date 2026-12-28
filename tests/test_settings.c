@@ -40,10 +40,12 @@ int main(int argc, char **argv) {
     set_env("MHGU_WINDOW", "900x600");
     set_env("MHGU_FOV", "1.6");
     set_env("MHGU_FRAMERATE", "144.5");
+    set_env("MHGU_ACCEPT_MODDED_DAMAGE", "");
     Config initial = g_config;
     config_load();
     Config c = config_editable();
     assert(config_live_allow_live_join() == 1);  // [Multiplayer] AllowLiveJoin default
+    assert(!config_live_accept_modded_damage());  // [Multiplayer] AcceptModdedDamage default
     assert(c.width == 0 && c.height == 0 && c.render_w == 0 && c.render_h == 0);
     assert(fabsf(c.fov - 1.1f) < 0.001f);
     assert(g_config.width == 900 && fabsf(g_config.fov - 1.6f) < 0.001f);
@@ -200,6 +202,7 @@ int main(int argc, char **argv) {
     Config fsr_config=config_editable();
     assert(config_defaults().sync_small_monsters==1);
     assert(config_defaults().allow_live_join==1);
+    assert(config_defaults().accept_modded_damage==0);
     assert(config_defaults().share_urgent==1);
     assert(config_defaults().share_deviant==1);
     assert(config_defaults().shader_prewarm==1);
@@ -453,6 +456,32 @@ int main(int argc, char **argv) {
         set_env("MHGU_CONFIG", path);
         g_config = initial; config_load();
     }
-    puts("PASS: INI round trip, Auto/Desktop, environment overrides, comments/unknown keys, duplicate aliases, quest removal, invalid input, atomic write failure, live volume and English/Spanish, icons, hot settings, keybinds and restart classification, a new player's menu language.");
+    {   // [Multiplayer] AcceptModdedDamage: off by default, an environment override, and a hot INI setting
+        char accept_path[1200];
+        snprintf(accept_path, sizeof accept_path, "%s.accept", path);
+        remove(accept_path);
+        FILE *af = fopen(accept_path, "wb"); assert(af);
+        fputs("[Multiplayer]\r\nAcceptModdedDamage = Off\r\n", af); fclose(af);
+        set_env("MHGU_CONFIG", accept_path);
+        set_env("MHGU_ACCEPT_MODDED_DAMAGE", "1");
+        g_config = initial; config_load();
+        assert(config_live_accept_modded_damage());
+        set_env("MHGU_ACCEPT_MODDED_DAMAGE", "");
+        g_config = initial; config_load();
+        Config ac = config_editable();
+        assert(!config_live_accept_modded_damage() && ac.accept_modded_damage == 0);
+        ac.accept_modded_damage = 1;
+        assert(config_save(&ac, error, sizeof error) && config_live_accept_modded_damage() &&
+               !config_restart_key("AcceptModdedDamage"));
+        char accept_help[2048];
+        assert(config_help("AcceptModdedDamage", accept_help, sizeof accept_help) &&
+               strstr(accept_help, "Default: Off"));
+        g_config = initial; config_load();
+        assert(config_live_accept_modded_damage() && config_editable().accept_modded_damage == 1);
+        remove(accept_path);
+        set_env("MHGU_CONFIG", path);
+        g_config = initial; config_load();
+    }
+    puts("PASS: INI round trip, Auto/Desktop, environment overrides, comments/unknown keys, duplicate aliases, quest removal, invalid input, atomic write failure, live volume and English/Spanish, icons, hot settings, keybinds and restart classification, a new player's menu language, AcceptModdedDamage.");
     return 0;
 }

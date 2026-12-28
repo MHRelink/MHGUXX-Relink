@@ -283,7 +283,9 @@ Every setting is also in `mhguxx-relink.ini`, with a comment above each one that
   each other's hubs; empty = public), `SyncSmallMonsters`,
   `ShareUrgentCredit` (default On: an Urgent quest someone else posted counts for you too when you clear it, if you
   have unlocked it yourself), `ShareDeviantCredit` (default On: the same for Deviant / Special Permit quests, so the
-  next level unlocks for you too)
+  next level unlocks for you too), `AcceptModdedDamage` (default Off: use the hit reports of hunters whose weapon,
+  style, moves or damage your game doesn't have, for rooms where players use different mods; this trusts their damage
+  numbers, so use it only with people you trust, and turn `AutokickCheaters` off too)
 - `[Monster HP]`: factors on monster HP and part HP (flinches, breaks, severs) for 1 to 4 hunters in Hub quests, and per-quest exceptions (default: all 1, the
   original game). The F1 menu's Rebalanced button sets 0.74, 1, 1.26, 1.48: Monster Hunter Rise's 1, 1.35, 1.7, 2 with
   2 hunters as the game's own HP. In a hub, the values of the player who created it are used

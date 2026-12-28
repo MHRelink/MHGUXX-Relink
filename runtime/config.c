@@ -161,6 +161,7 @@
     .sync_small_monsters = 1,                                                                       \
     .allow_live_join = 1,                                                                           \
     .lag_compensation = 1,                                                                          \
+    .accept_modded_damage = 0,                                                                      \
     .share_urgent = 1,                                                                              \
     .share_deviant = 1,                                                                             \
     /* [Monster HP, Village Quests] */                                                              \
@@ -676,6 +677,13 @@ static const char DEFAULT_INI[] =
     "; otherwise. Emulator players in a crossplay hub need the Lag Compensation Forge plugin for it.\n"
     "; Default: On\n"
     "LagCompensation = On\n"
+    "\n"
+    "; Apply the hit reports other hunters send even when this game doesn't have their weapon, style, moves or\n"
+    "; damage values. Needed in rooms where players use different mods. This trusts the hunter's own game: a modified\n"
+    "; client can report any damage, so use it only in private rooms with people you trust. AutokickCheaters still\n"
+    "; treats unknown gear and moves as it did before.\n"
+    "; Default: Off\n"
+    "AcceptModdedDamage = Off\n"
     "\n"
     "; Clearing an Urgent quest posted by someone else also counts for you, if you have unlocked it yourself. The\n"
     "; original game only counts it for the hunter who posted it. This only changes your own save, the others in the\n"
@@ -1219,6 +1227,7 @@ const ConfigSetting g_settings[] = {
     ON_OFF("Multiplayer", "SyncSmallMonsters", sync_small_monsters, false),
     ON_OFF("Multiplayer", "AllowLiveJoin", allow_live_join, false),
     ON_OFF("Multiplayer", "LagCompensation", lag_compensation, false),
+    ON_OFF("Multiplayer", "AcceptModdedDamage", accept_modded_damage, false),
     ON_OFF("Multiplayer", "ShareUrgentCredit", share_urgent, false),
     ON_OFF("Multiplayer", "ShareDeviantCredit", share_deviant, false),
     {"Monster HP", "1Player|1Players", SET_FACTOR, F(hp.scale[0]), 0, HP_SCALE_MIN, HP_SCALE_MAX, NULL, NULL, false, ERR_HP},
@@ -1802,6 +1811,7 @@ void config_load(void) {
     if ((e = getenv("MHGU_LDN_PORT")) && atoi(e) > 0) g_config.ldn_port = atoi(e);
     if ((e = getenv("MHGU_SYNC_ZAKO"))) g_config.sync_small_monsters = atoi(e) != 0;
     if ((e = getenv("MHGU_LAGCOMP"))) g_config.lag_compensation = atoi(e) != 0;
+    if ((e = getenv("MHGU_ACCEPT_MODDED_DAMAGE")) && *e) g_config.accept_modded_damage = atoi(e) != 0;
     if ((e = getenv("MHGU_AUTOKICK"))) g_config.ldn_autokick = atoi(e) != 0;
     if ((e = getenv("MHGU_LDN_JOIN"))) snprintf(g_config.ldn_join, sizeof g_config.ldn_join, "%s", e);
     if ((e = getenv("MHGU_LDN_SERVER"))) snprintf(g_config.ldn_server, sizeof g_config.ldn_server, "%s", e);
