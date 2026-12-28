@@ -18,6 +18,11 @@ struct RmHostApi;
 typedef int (*RmNativeRegisterContentFn)(const struct RmHostApi *api, const char *json, uint32_t len);
 typedef RmNativeRegisterContentFn RmNativeForgeContentFn;  // old symbol remains an alias
 
+// Optional rm_native_register_style_module_v1. Trusted guest code only. One style manifest
+// and RMS1 image copied at init in place of register_content. See sdk/runtime-mod/style.
+typedef int (*RmNativeRegisterStyleModuleV1)(const struct RmHostApi *api, const char *json, uint32_t len,
+                                              const void *image, uint32_t bytes);
+
 // Optional, independent "rm_native_register_monsters_v1" export. Same once-at-init
 // batch as register_content. Requires controller.callback=true (legacy: native=true).
 // Only this mod's controlled species reach its handler.

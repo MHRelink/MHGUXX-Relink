@@ -1584,6 +1584,17 @@ static void n_shared_list_at(wasm_exec_env_t env, uint64_t *args) {
     else n = -1;
     native_raw_set_return(n);
 }
+static void n_register_style_module(wasm_exec_env_t env, uint64_t *args) {
+    native_raw_return_type(int32_t, args);
+    native_raw_get_arg(uint32_t, ptr, args); native_raw_get_arg(uint32_t, len, args);
+    native_raw_get_arg(uint32_t, addr, args); native_raw_get_arg(uint32_t, bytes, args);
+    native_raw_set_return(-1);
+    if (!g_wasm || wasm_runtime_get_module_inst(env) != g_wasm->inst || !len || len > RM_CONTENT_BATCH_MAX ||
+        !bytes || bytes > RM_STYLE_MAX) return;
+    const char *json = wasm_out(ptr, len);
+    const void *image = wasm_out(addr, bytes);
+    if (json && image) native_raw_set_return(rm_host_register_style_module(g_wasm->owner, json, len, image, bytes));
+}
 static void n_register_content(wasm_exec_env_t env, uint64_t *args) {
     native_raw_return_type(int32_t, args);
     native_raw_get_arg(uint32_t, ptr, args); native_raw_get_arg(uint32_t, len, args);
@@ -1981,6 +1992,7 @@ static NativeSymbol g_rm_natives[] = {
     {"rm_shared_list_count", (void *)n_shared_list_count, "()i", NULL},
     {"rm_shared_list_at", (void *)n_shared_list_at, "(iii)i", NULL},
     {"rm_register_content", (void *)n_register_content, "(ii)i", NULL},
+    {"rm_register_style_module_v1", (void *)n_register_style_module, "(iiii)i", NULL},
     {"rm_forge_content", (void *)n_register_content, "(ii)i", NULL},
     {"rm_shared_set", (void *)n_shared_set, NULL, NULL},
     {"rm_shared_get", (void *)n_shared_get, NULL, NULL},

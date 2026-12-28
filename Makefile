@@ -462,9 +462,11 @@ test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_hit_mod.c -o $(O)/runtime-mod-test/mods/native-hit/native-hit-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	@mkdir -p $(O)/runtime-mod-test/mods/forge-content-c
 	$(CC) -O2 -fPIC -shared -Iruntime sdk/runtime-mod/examples/forge-content-c/main.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/forge-content-c/bridge.$(if $(filter windows,$(PLATFORM)),dll,so)
+	$(CC) -O2 -fPIC -shared -Iruntime tests/style_module_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/forge-content-c/style.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_content_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-content/native-content-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init sdk/runtime-mod/examples/forge-content-c/main.c -o $(O)/runtime-mod-test/mods/forge-content-c/bridge.wasm
+	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/style_module_mod.c -o $(O)/runtime-mod-test/mods/forge-content-c/style.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-monster
 	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_monster_mod.c -o $(O)/runtime-mod-test/mods/wasm-monster/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-test

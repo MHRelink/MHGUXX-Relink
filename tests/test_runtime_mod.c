@@ -4155,6 +4155,51 @@ static void test_monster_dispatch(void) {
 }
 
 
+#include "style_module_fixture.h"
+static uint32_t check_style_batch(Cpu *cpu, const char *json, uint32_t len) {
+    (void)cpu;
+    uint32_t n;
+    const void *image = rm_style_batch(&n);
+    CHECK(!rm_monster_batch_owner() && len == sizeof style_json - 1 && !strcmp(json, style_json));
+    CHECK(image && n == sizeof style_code && !memcmp(image, style_code, n));
+    ++batches;
+    return 0;
+}
+
+static void test_style_module(const char *ini, const char *lua, int expected) {
+    const char *ids[] = {"forge-content-c"};
+    uint32_t n;
+    mod(ids[0], ini, lua);
+    batches = 0;
+    start(ids, 1);
+    CHECK(runtime_mods_loaded_count() == expected && runtime_mods_failed_count() == !expected);
+    CHECK(!rm_style_batch(&n) && !n);
+    runtime_mods_content_drain(NULL, check_style_batch);
+    CHECK(batches == expected && !rm_style_batch(&n) && !n && !runtime_mods_content_pending());
+    stop();
+}
+
+static void test_style_modules(void) {
+    puts("== RMS1 style module: Lua, Native, WASM and init rollback ==");
+    put_bytes("forge-content-c/test.rms", (const unsigned char *)style_code, sizeof style_code);
+    put("forge-content-c/style.json", style_json);
+    const char *lua = "local s = rm.asset_read('style.json')\n"
+                      "assert(not rm.register_style_module_v1(s, 'RMS1'))\n"
+                      "assert(rm.register_style_module_v1(s, rm.asset_read('test.rms')))\n"
+                      "assert(not rm.register_content(s))\n";
+    test_style_module("", lua, 1);
+    test_style_module("", "assert(rm.register_style_module_v1(rm.asset_read('style.json'), rm.asset_read('test.rms')))\nerror('rollback')", 0);
+#ifdef _WIN32
+    test_style_module("kind = native\nnative = style.dll\nnative_abi_min = 17\n", "", 1);
+#else
+    test_style_module("kind = native\nnative = style.so\nnative_abi_min = 17\n", "", 1);
+#endif
+#ifdef RM_USE_WAMR
+    if (!(getenv("RM_TEST_SKIP_WASM") && *getenv("RM_TEST_SKIP_WASM") == '1'))
+        test_style_module("kind = wasm\nwasm = style.wasm\n", "", 1);
+#endif
+}
+
 static void test_content_batch(void) {
     bridge_backend = "lua";
     const char *ids[] = {"forge-bridge", "forge-rows", "forge-rollback", "forge-invalid"};
@@ -5756,6 +5801,7 @@ int main(int argc, char **argv) {
     test_mhgu_content_meta();
     test_mhgu_on_damage_settle();
     test_content_batch();
+    test_style_modules();
     test_monster_dispatch();
     if (rm_wasm_available() && !(getenv("RM_TEST_SKIP_WASM") && *getenv("RM_TEST_SKIP_WASM") == '1'))
         test_script_monsters();

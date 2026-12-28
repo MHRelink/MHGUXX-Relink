@@ -2199,6 +2199,14 @@ static int l_panel_focus(lua_State *L) {
     return 1;
 }
 
+static int l_register_style_module(lua_State *L) {
+    size_t len, bytes;
+    const char *json = luaL_checklstring(L, 1, &len);
+    const char *image = luaL_checklstring(L, 2, &bytes);
+    if (rm_host_register_style_module(lua_mod(L), json, len, image, bytes)) return api_err(L, "%s", rm_host_last_error());
+    lua_pushboolean(L, 1); return 1;
+}
+
 static int l_register_content(lua_State *L) {
     size_t len;
     const char *json = luaL_checklstring(L, 1, &len);
@@ -2509,6 +2517,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"scene_submit_v1", l_scene_submit_v1},
         {"ui_panel_focus", l_panel_focus},
         {"register_content", l_register_content},
+        {"register_style_module_v1", l_register_style_module},
         {"forge_content", l_register_content},  // old name, same queue
         {"content_claim", l_content_claim},
         {"content_alloc", l_content_alloc},

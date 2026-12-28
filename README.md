@@ -379,6 +379,8 @@ RoomPassword =       ; optional: a password for the room
 Lua 作者也可用 [SDK](sdk/runtime-mod/README.md) 的 `mhgu.*` 声明内容。F1 → 模组 → 运行时模组可查看依赖、加载顺序、设置与冲突。
 在「重启后加载顺序」中拖动模组或选择「上移」「下移」，按「保存」将顺序写入 `runtime_mods/enabled.txt`。重启时仍会遵守依赖和模组清单中的排序规则。「当前加载顺序」显示本次启动的实际结果。`rmod_list.py` 可离线检查。项目不附带 Eden Browser、Anime Toon 等外部模组。
 
+**外部武器风格**：Lua、Native、WASM 都能注册模组自带的 [RMS1 控制器](sdk/runtime-mod/README.md#外部武器风格模块-rms1)。在支持此接口的客户端上，安装或更新风格只需放入独立模组目录并重启，不用重编客户端。控制器会执行客机代码，只安装可信来源的包。
+
 **开始试用**：[三端示例](sdk/runtime-mod/examples/README.md#原生内容示例三选一)演示 Cross Grip、Twin Arc 和 Anchor Cut，使用相同 ID，**只启用其中一个**。启动后查找 `[rm] register_content <id>: registered (rc=0)`。字段与混用规则见 [API §5.3.8](docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm)。
 
 **最小 Lua 示例**：在 `runtime_mods/hello/` 创建以下两个文件。示例只注册道具，不会直接发放到道具箱。先确认 ID `5350` 未被其他模组占用。

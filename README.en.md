@@ -480,6 +480,8 @@ All three backends accept the same JSON and can use callbacks to select moves pe
 For declarative Lua mods, the [SDK](sdk/runtime-mod/README.md) provides `mhgu.*` helpers. F1 → Mods → Runtime Mods shows dependencies, load order, settings and conflicts.
 Under **Load order on restart**, drag a row or use **Move up** or **Move down**. Save writes the order to `runtime_mods/enabled.txt`. **Current load order** shows what actually loaded this session. Dependencies and manifest ordering rules still apply on restart. Use `rmod_list.py` for an offline check. External mods such as Eden Browser and Anime Toon are not bundled.
 
+**External weapon styles:** Lua, Native and WASM mods can register a bundled [RMS1 controller](sdk/runtime-mod/README.md#外部武器风格模块-rms1). Once the client supports this API, adding or updating a style takes a mod folder and a restart, not a client rebuild. Controllers execute guest code. Only install trusted packs.
+
 **Try it:** The [three examples](sdk/runtime-mod/examples/README.md#原生内容示例三选一) demonstrate Cross Grip, Twin Arc and Anchor Cut. They use the same IDs, so **enable only one**. Look for `[rm] register_content <id>: registered (rc=0)` at startup. See [API §5.3.8](docs/RUNTIME-MODS-API.md#538-relink-内置原生内容注册lua--native--wasm) for fields and compatibility rules.
 
 **Minimal Lua example:** Create these two files in `runtime_mods/hello/`. This registers an item without adding it to the item box. Check that no other mod uses item ID `5350`.

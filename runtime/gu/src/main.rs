@@ -53,11 +53,17 @@ unsafe extern "C" fn gu_start(base: u32, services: *const host::Services) -> u32
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn gu_apply(data: *const u8, len: usize, owner: u32) -> u32 {
+unsafe extern "C" fn gu_apply(data: *const u8, len: usize, owner: u32, module: usize) -> u32 {
     if data.is_null() || !(1..=65536).contains(&len) || !gu_bindings::service::on_game_thread() {
         return 1;
     }
-    match registry::apply(unsafe { core::slice::from_raw_parts(data, len) }, owner) {
+    let bytes = unsafe { core::slice::from_raw_parts(data, len) };
+    let result = if module == 0 {
+        registry::apply(bytes, owner)
+    } else {
+        unsafe { weapon::style::module::apply(bytes, module) }
+    };
+    match result {
         Ok(()) => 0,
         Err(err) => {
             host::reject(&err);

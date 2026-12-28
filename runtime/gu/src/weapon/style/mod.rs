@@ -20,6 +20,7 @@ mod ground_input;
 mod guard;
 mod manual;
 mod menu;
+pub(crate) mod module;
 pub(super) use menu::validate_arts;
 mod multiplayer;
 mod physical;

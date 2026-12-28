@@ -4634,6 +4634,12 @@ RM_NATIVE_EXPORT int rm_native_register_content_v1(const RmHostApi *api, const c
     if (!m || !api || api != m->native_api || native_api_mod(api) != m) return -1;
     return rm_host_register_content(m, json, len);
 }
+RM_NATIVE_EXPORT int rm_native_register_style_module_v1(const RmHostApi *api, const char *json, uint32_t len,
+                                                        const void *image, uint32_t bytes) {
+    RmMod *m = g_native_running;
+    if (!m || !api || api != m->native_api || native_api_mod(api) != m) return -1;
+    return rm_host_register_style_module(m, json, len, image, bytes);
+}
 RM_NATIVE_EXPORT int rm_native_register_monsters_v1(const RmHostApi *api, const char *json,
                                                          uint32_t len, RmMonsterThinkV1 think) {
     if (!think || rm_native_register_content_v1(api, json, len)) return -1;
@@ -7062,6 +7068,26 @@ int rm_host_register_content(RmMod *m, const char *json, size_t len) {
     return 0;
 }
 
+// Code requires an explicit opt-in, never a filename or address in register_content JSON.
+int rm_host_register_style_module(RmMod *m, const char *json, size_t len, const void *image, size_t bytes) {
+    if (!image || bytes < 60 || bytes > RM_STYLE_MAX || memcmp(image, "RMS1", 4)) {
+        set_error("register_style_module_v1: expected RMS1 image (max 1MiB)"); return -1;
+    }
+    void *copy = malloc(bytes);
+    if (!copy) { set_error("register_style_module_v1: out of memory"); return -1; }
+    if (rm_host_register_content(m, json, len)) { free(copy); return -1; }
+    memcpy(copy, image, bytes);
+    m->style_module = copy;
+    m->style_size = (uint32_t)bytes;
+    return 0;
+}
+
+static __thread const RmMod *style_batch;
+const void *rm_style_batch(uint32_t *bytes) {
+    *bytes = style_batch ? style_batch->style_size : 0;
+    return style_batch ? style_batch->style_module : NULL;
+}
+
 int runtime_mods_monster_ready(const char *id) {
     if (!id || !*id || !H->initialized || H->shutting_down) return 0;
     for (int i = 0; i < H->nmods; ++i) {
@@ -7094,7 +7120,9 @@ void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, 
         registering = k;
         if (m->active && !m->failed && !m->rollback_done) {
             monster_batch_owner = (m->monster_think || m->monster_think2 || m->script_think) ? (uint32_t)i + 1 : 0;
+            style_batch = m;
             uint32_t rc = send ? send(cpu, m->content_batch, (uint32_t)strlen(m->content_batch)) : UINT32_MAX;
+            style_batch = NULL;
             m->monster_ready = !rc && monster_batch_owner;
             monster_batch_owner = 0;
             if (k) {
@@ -7106,6 +7134,9 @@ void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, 
         }
         registering = NULL;
         free(m->content_batch);
+        free(m->style_module);
+        m->style_module = NULL;
+        m->style_size = 0;
         m->content_batch = NULL;
     }
 }
@@ -7185,6 +7216,7 @@ void runtime_mods_shutdown(void) {
         if (!m->is_native && !m->is_wasm && m->lua_priv) rm_lua_close(m);
         free_locales(m);
         free(m->content_batch);
+        free(m->style_module);
         free(m);
     }
     free(H->mods); H->mods = NULL; H->nmods = H->cap_mods = 0;

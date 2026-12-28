@@ -23,7 +23,7 @@ KNOWN_API = {
     "data_read", "data_write", "data_delete", "data_exists", "romfs_read", "romfs_exists", "ui_font", "ui_font_raw", "ui_font_use", "ui_texture", "ui_texture_raw", "ui_texture_destroy", "ui_image", "ui_image_at", "ui_space",
     "ui_rect", "ui_line", "ui_text_at", "ui_progress", "ui_content_w", "ui_content_h",
     "patch_add", "patch_remove", "game_base",
-    "register_content", "forge_content", "content_claim", "content_alloc", "content_meta", "content_meta_get", "content_list",
+    "register_content", "register_style_module_v1", "forge_content", "content_claim", "content_alloc", "content_meta", "content_meta_get", "content_list",
     "instance_create", "instance_get", "instance_list", "instance_update", "instance_delete",
     "guest_arena_stats", "input_down", "input_key_pressed", "input_mouse", "input_mouse_free", "input_pressed",
     "input_released", "input_sticks", "input_touch", "keybind_get", "keybind_mod", "keybind_rows", "keybind_set",

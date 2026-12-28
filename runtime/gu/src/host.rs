@@ -10,7 +10,7 @@ use core::{
 pub(crate) struct Services {
     memalign: unsafe extern "C" fn(usize, usize) -> *mut u8,
     free: unsafe extern "C" fn(*mut u8),
-    attach: unsafe extern "C" fn(*const c_void, *const c_void, *mut *const c_void) -> u32,
+    attach: unsafe extern "C" fn(*const c_void, *const c_void, *mut *const c_void, u32) -> u32,
     log: extern "C" fn(*const u8, usize, u32),
     load: unsafe extern "C" fn(u32, *mut u8, usize) -> i32,
     store: unsafe extern "C" fn(u32, *const u8, usize, u32) -> i32,
@@ -98,12 +98,20 @@ pub(crate) fn store(slot: u8, data: &[u8], backup: u32) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) unsafe extern "C" fn stage_style_hook(
+    target: *const c_void,
+    handler: *const c_void,
+    previous: *mut *const c_void,
+) {
+    unsafe { (host().attach)(target, handler, previous, 1) };
+}
+
 pub(crate) unsafe fn attach(
     target: *const c_void,
     handler: *const c_void,
     previous: *mut *const c_void,
 ) {
-    if unsafe { (host().attach)(target, handler, previous) } == 0 {
+    if unsafe { (host().attach)(target, handler, previous, 0) } == 0 {
         panic!("GU table hook failed");
     }
 }

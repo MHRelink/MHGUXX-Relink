@@ -101,7 +101,7 @@ def start(elf, batches, equipment=None, mixed=False):
 
     def send(data, expected=0, owner=0):
         g.cpu.mem_write(buf, data)
-        rc = g.run(entry, buf, len(data), owner, count=45_000_000)
+        rc = g.run(entry, buf, len(data), owner, 0, count=45_000_000)
         assert rc == expected, (rc, g.logs[-6:])
 
     assert g.run(entry, buf, 65537) == g.run(entry, 0, 1) == 1

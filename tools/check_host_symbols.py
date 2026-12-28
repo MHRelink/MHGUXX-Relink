@@ -54,7 +54,7 @@ EXPORTS = ["runtime_mods_init", "runtime_mods_frame", "runtime_mods_shutdown", "
            "hle_lookup_impl", "hle_register",
            "rm_native_guest_callback_add", "rm_native_call_f32_get", "rm_native_call_f32_set", "rm_native_call_f64_get", "rm_native_call_f64_set",
            "rm_native_panel_focus_v1", "rm_native_forge_v1", "rm_native_content_query_v1", "rm_native_content_claim_v1", "rm_native_content_meta_set_v1", "rm_native_instance_v1",
-           "rm_native_forge_content_v1", "rm_native_register_content_v1"]
+           "rm_native_forge_content_v1", "rm_native_register_content_v1", "rm_native_register_style_module_v1"]
 
 EXPORTS.append("rm_native_hit_detail_v1")
 EXPORTS.extend(["rm_native_magnet_spike_v1", "rm_native_magnet_spike_command_v1"])

@@ -64,6 +64,8 @@ struct RmMod {
     int hooks_disabled;
     int rollback_done;
     char *content_batch;
+    void *style_module;
+    uint32_t style_size;
     RmMonsterThinkV1 monster_think;
     RmMonsterThinkV2 monster_think2;
     int (*script_think)(RmMod *, const RmMonsterViewV2 *, RmMonsterControlV2 *, uint32_t *, char *, size_t);
@@ -309,6 +311,9 @@ int rm_host_content_claim(RmMod *mod, const char *kind, uint32_t id);
 int rm_host_content_alloc(RmMod *mod, const char *kind, uint32_t first, uint32_t last, uint32_t *out);
 void rm_host_claims_release(RmMod *mod);
 int rm_host_register_content(RmMod *mod, const char *json, size_t len);
+#define RM_STYLE_MAX (1u << 20)
+int rm_host_register_style_module(RmMod *mod, const char *json, size_t len, const void *image, size_t bytes);
+const void *rm_style_batch(uint32_t *bytes);
 void rm_host_content_error(const char *reason, size_t len);
 int rm_host_content_meta_set(RmMod *mod, const char *kind, uint32_t id, const char *json);
 const char *rm_host_content_meta_get(const char *kind, uint32_t id, const char **owner);

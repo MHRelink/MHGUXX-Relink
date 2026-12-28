@@ -6,6 +6,10 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+## 外部武器风格模块（RMS1）
+
+[三端入口](RUNTIME-MODS-API.md#外部武器风格模块-rms1)共用启动队列。`test-runtime-mod` 检查三端提交、复制和初始化回滚；`test-gu-content` 在默认 GU 镜像中检查同类两个外部控制器、无效镜像、重复 ID、帧更新与 HUD 调度。离线测试不代表实机菜单、输入、渲染或联机验收。以下历史轮次的数字不含该新增导出。
+
 ## 当前状态快照（2026-12-28，run204 后；PR #45/#44/#46/#47/#48/#49 已合入；0.29.0-preview 为合并前发布；Forge 上限 1024/1022）
 
 - **当前 master 测试/CI**：`make ci` = native-abi 守卫 + `test-layering` + `test-docs-links`（**92 文件 0 断链**）+ SDK/rmod_check + `test_mhgu_ports` **25**（1 skipped）+ `hit-settle-csv` 7 + `test-runtime-mod` 双后端

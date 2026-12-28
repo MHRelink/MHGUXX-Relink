@@ -2,6 +2,8 @@
 
 Lua, Native and WASM enqueue one JSON batch per mod during initialization. The host owns the bytes and drops failed initializations. When there is work, [gu_content.c](../gu_content.c) runs the built-in adapter once on GU 1.4.0’s game thread. [registry.rs](src/registry.rs) validates the rows and local controllers before applying them. New registrations do not call Forge, load an NRO or accept mod-supplied code pointers.
 
+For executable styles, the separate [RMS1 entry point](../../sdk/runtime-mod/README.md#外部武器风格模块-rms1) accepts a manifest and a trusted ARM guest image through the same startup queue. The host checks relative relocations and stages hooks before [publishing a controller](src/weapon/style/module.rs). Each module owns its optional frame and foreground HUD callbacks. No content-specific build flags or client-side list are required. The normal JSON path remains data-only.
+
 ## Coexistence with mhgu-sdk
 
 - With only legacy content, the original SDK starts normally. A new-only session uses private services and does not scan legacy tables.

@@ -69,6 +69,8 @@ RM_IMPORT("rm_ui_panel") extern int rm_ui_panel(const char *title, int tl, const
 RM_IMPORT("rm_ui_page") extern int rm_ui_page(const char *title, int tl, const char *fn, int fl);
 // Startup only, copied UTF-8 JSON (1..65536 bytes, no NUL). 0 = queued, -1 = rejected.
 RM_IMPORT("rm_register_content") extern int rm_register_content(const char *json, int len);
+// Trusted RMS1 controller, supplied as bytes alongside a style manifest during init only.
+RM_IMPORT("rm_register_style_module_v1") extern int rm_register_style_module_v1(const char *json, int len, const void *image, int bytes);
 RM_IMPORT("rm_forge_content") extern int rm_forge_content(const char *json, int len);
 // Optional value APIs. Add -Iruntime and include mod_native_content.h (monster/catalog),
 // mod_native_pcm.h (audio) and mod_native.h (scene). No native library or SDK service required.

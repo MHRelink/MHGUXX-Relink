@@ -237,6 +237,26 @@ python3 sdk/runtime-mod/rmod_check.py build/runtime_mods/my-mod
 - 返回成功只表示入队。重启后在日志中确认 `[rm] register_content <id>: registered (rc=0)`。如出现 `rejected`，检查 `[gu]` 日志，先不要保存，修正后重启。
 - 混用时仅在该角色的 `relink-content-<slot>.json` 不存在时读取 `mhgu-sdk-<slot>.json`。只写新版扩展档；切回旧版不会看到新版进度。详见[存档和共存说明](../../runtime/gu/README.md#coexistence-with-mhgu-sdk)。
 
+### 外部武器风格模块 RMS1
+
+普通招式优先用 `styles[].moves`。需要独立输入、动作路由或逐帧状态时，模组可以自带一个 ARM32 控制器，**无需添加核心 feature、内置名称、旧 SDK 或客户端构建输入**。三端是注册入口，不是把 Lua/WASM 函数地址当作 ARM 回调。旧客户端需升级一次。只安装可信模块，客机代码不受脚本错误隔离保护。
+
+作者可用 Clang + LLD 单独编译[最小示例](style/example.c)，玩家使用打包好的 `controller.rms`，不需要工具链。从仓库根目录执行：
+
+```sh
+python sdk/runtime-mod/style/build.py controller.rms sdk/runtime-mod/style/example.c
+```
+
+沿用普通 Lua 模组的 `mod.ini`，把生成文件放到 `main.lua` 旁。示例使用空闲风格 ID `59271`，可在原生风格菜单选择，按辅助键短暂显示 Ready，不改原生招式。换 ID 时同时修改 C 描述符和清单。
+
+```lua
+assert(rm.register_style_module_v1, "RMS1 client required")
+local image = assert(rm.asset_read("controller.rms"))
+assert(rm.register_style_module_v1([[{"id":59271,"weapon":7,"name":"Probe","details":"HUD test","art_slots":1}]], image))
+```
+
+也可从文件读取清单；逐模块分发 `romfs/` 资源。查看[三端入口与生命周期](../../docs/RUNTIME-MODS-API.md#外部武器风格模块-rms1)、[公共头文件](style/rm_style.h)和 [Native/WASM 双目标测试](../../tests/style_module_mod.c)。
+
 ### 8.1 导入 mhgu-mods 注册数据
 
 [import_ports.py](converters/import_ports.py) 用 Python 3.11+（读取边境图标和小地图时另需 Pillow），离线读取 [mhgu-mods 0f76432](https://github.com/a3905579045-alt/mhgu-mods/tree/0f76432b9c780df37a0de1ccea74eff04a1abcae) 的 46 份 JSON 和 9 份 TOML（含示例和参考参数）。[ports.json](converters/ports.json) 列出 20 个可选包、转换工具和需要的本地文件。它不是 Forge 后端，也不会执行上游 `package.py`。在仓库根目录运行，`--out` 必须指向**不存在**的目录：

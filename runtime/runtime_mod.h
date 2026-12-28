@@ -14,7 +14,7 @@ struct Cpu;
 typedef uint32_t (*GuHudDraw)(unsigned op, const void *data, unsigned count, uint32_t value, float width);
 int gu_hud_enabled(void);
 int gu_hud_menu_enabled(void);
-void gu_styles_update(void *cpu);
+void gu_styles_update(void *cpu, float dt);
 void gu_hud_frame(void *cpu, GuHudDraw draw, int menu, float w, float h, float dt);
 
 typedef struct {

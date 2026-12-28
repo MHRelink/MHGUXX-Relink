@@ -1,5 +1,5 @@
 // Relink's GU 1.4 adapter runs in the same ARM address space as the tables it extends.
-// No module loader, plugin enumeration, dynamic exports or external service lookups.
+// Only explicit RM style submissions include executable code. Ordinary JSON is data only.
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -98,9 +98,45 @@ static bool in_text(uint32_t p) {
     return p >= GU_CONTENT_BASE + sizeof image && p < image.text_end && !(p & 3);
 }
 
-// The guest prepares the private registries first. Do not expose menu/save hooks for
-// rejected batches. Hold only the current startup requests, never mod-supplied addresses.
-typedef struct { uint32_t target, detour, out, old[2]; bool entry; } Hook;
+// RMS1 is trusted ARM code, not a sandbox. Never accept absolute pointers from the manifest.
+typedef struct { uint32_t start, desc, end, frame, draw; } StyleImage;
+static StyleImage loading;
+static bool staging, refused;
+static uint32_t style_bytes;
+static struct { uint32_t frame, draw; } channels[64];
+static unsigned nchannels;
+
+static bool map_style(const uint32_t *data, uint32_t n) {
+    // Linker header, ARM text, descriptor and data, sorted ELF32 REL pairs, then zero BSS.
+    if (n < 60 || n > RM_STYLE_MAX || data[0] != 0x31534d52 || nchannels >= 64) return false;
+    uint32_t code = data[1], rel = data[2], size = data[3];
+    if (code <= 16 || rel > n || rel < 44 || code > rel - 44 || (code | rel) & 3 || (n - rel) & 7 ||
+        size < n || size > RM_STYLE_MAX || style_bytes + size > (8u << 20)) return false;
+    const uint32_t *desc = data + code / 4;
+    uint32_t prev = 0, mask = 0;
+    for (uint32_t i = rel / 4; i < n / 4; i += 2) {
+        uint32_t offset = data[i];
+        if (data[i+1] != 23 || (offset & 3) || offset <= prev || offset < code + 12 || offset > rel - 4 ||
+            data[offset/4] < 16 || data[offset/4] >= size) return false;
+        if (offset < code + 44) mask |= 1u << ((offset - code) / 4);
+        prev = offset;
+    }
+    for (unsigned i = 3; i < 11; ++i) {
+        if (i >= 7 && !desc[i]) continue;
+        if (!(mask & (1u << i)) || desc[i] >= code || (desc[i] & 3)) return false;
+    }
+    uint32_t base = hle_try_alloc(size);
+    if (!base) return false;
+    style_bytes += size;  // HLE allocations remain resident even if a later preflight fails.
+    memcpy(G2H(base), data, rel);
+    for (uint32_t i = rel / 4; i < n / 4; i += 2) ST32(base + data[i], base + data[data[i]/4]);
+    loading = (StyleImage){base + 16, base + code, base + size, desc[7] ? base + desc[7] : 0, desc[8] ? base + desc[8] : 0};
+    interp_add_range(loading.start, loading.desc);
+    return true;
+}
+
+// A failed module initialization must not publish callbacks or another owner's hooks.
+typedef struct { uint32_t target, detour, out, old[2]; bool entry, external; } Hook;
 #define HOOK_LIMIT 2048  // dispatch.c MAX_HOOKS
 static Hook *pending;
 static int count;
@@ -108,14 +144,16 @@ static int count;
 static bool attach(Hook *h) {
     static uint32_t tramp = GU_CONTENT_TRAMP;
     uint32_t target = h->target, out = h->out;
-    if (target < text || target >= text + g_modules[0].text_size || (target & 3) || !in_text(h->detour)) return false;
-    if (out && (out < image.text_end || out > image.end - 4 || (out & 3))) return false;
+    if (target < text || target >= text + g_modules[0].text_size || (target & 3)) return false;
+    if (!h->external && (!in_text(h->detour) ||
+        (out && (out < image.text_end || out > image.end - 4 || (out & 3))))) return false;
     uint32_t next, entry = dispatch_function_at(target, &next);
     if (!entry || !dispatch_lookup(entry)) return false;
     h->entry = target == entry;
     if (h->entry) {
         if (!fnhook_room(target, out != 0)) return false;
         uint32_t prev = h->old[0] = fnhook_get(target);
+        if (h->external && prev && !out) return false;  // a replacement must chain an existing owner
         if (out) {
             if (tramp >= GU_CONTENT_END || !fnhook_add_trampoline(tramp, prev ? prev : target, !prev)) return false;
             ST32(out, tramp);
@@ -126,6 +164,7 @@ static bool attach(Hook *h) {
     // Only the hand-written inline handlers replay the displaced instructions themselves.
     // Never relocate a function prologue into a slot (it may contain PC-relative loads).
     if (!next) next = text + g_modules[0].text_size;
+    if (h->external && LD32(target) == 0xe51ff004u) return false;  // an inline site cannot chain
     if (out || target + 8 > next || dispatch_interpret(entry, next) < 0) return false;
     memcpy(h->old, G2H(target), 8);
     ST32(target, 0xe51ff004u);
@@ -136,6 +175,17 @@ static bool attach(Hook *h) {
 
 static void gu_attach(Cpu *c) {
     Hook h = {.target=c->r[0], .detour=c->r[1], .out=c->r[2]};
+    if (c->r[3]) {
+        c->r[0] = 0;
+        if (!staging || !pending) return;
+        if (count >= HOOK_LIMIT || (h.target | h.detour | h.out) & 3 ||
+            h.detour < loading.start || h.detour >= loading.desc ||
+            (h.out && (h.out < loading.desc + 44 || h.out > loading.end - 4))) {
+            refused = true;
+            return;
+        }
+        h.external = true;
+    }
     if (!pending) {  // lazy hooks after startup
         c->r[0] = attach(&h);
         return;
@@ -238,21 +288,22 @@ static void gu_monster(Cpu *c) {
     memcpy(G2H(src + sizeof view), &out, sizeof out);
 }
 
-// Slot 0: damage numbers + settings; slot 1: weapon updates + foreground HUD.
-static uint32_t hud_entry[2], staged_hud[2];
+static uint32_t hud_entry, staged_hud;
 static _Thread_local GuHudDraw hud_draw;
 static _Thread_local int hud_menu;
+static bool have_draw;
+int gu_hud_enabled(void) { return hud_entry || have_draw; }
+int gu_hud_menu_enabled(void) { return hud_entry != 0; }
 
-int gu_hud_enabled(void) { return hud_entry[0] || hud_entry[1]; }
-int gu_hud_menu_enabled(void) { return hud_entry[0] != 0; }
-
-// Keep quest state current even when rendering is disabled or the window is hidden.
-void gu_styles_update(void *cpu) {
-    if (!cpu || !hud_entry[1]) return;
+// Updates do not depend on visible UI, the menu or the renderer.
+void gu_styles_update(void *cpu, float dt) {
+    if (!cpu || !nchannels) return;
     Cpu *c = cpu, saved = *c;
-    c->r[0] = 1;
-    guest_call(c, hud_entry[1]);
-    *c = saved;
+    for (unsigned i = 0; i < nchannels; ++i) if (channels[i].frame) {
+        memcpy(&c->r[0], &dt, 4);
+        guest_call(c, channels[i].frame);
+        *c = saved;
+    }
 }
 
 void gu_hud_frame(void *cpu, GuHudDraw draw, int menu, float w, float h, float dt) {
@@ -260,14 +311,21 @@ void gu_hud_frame(void *cpu, GuHudDraw draw, int menu, float w, float h, float d
     Cpu *c = cpu, saved = *c;
     hud_draw = draw;
     hud_menu = menu;
-    for (unsigned i = 0; i < (menu ? 1u : 2u); ++i) {
-        if (!hud_entry[i]) continue;
+    if (hud_entry) {
         c->r[0] = menu;
         memcpy(&c->r[1], &w, 4);
         memcpy(&c->r[2], &h, 4);
         memcpy(&c->r[3], &dt, 4);
-        guest_call(c, hud_entry[i]);
+        guest_call(c, hud_entry);
         *c = saved;
+    }
+    if (!menu && w > 0 && w <= 16384 && h > 0 && h <= 16384) {
+        for (unsigned i = 0; i < nchannels; ++i) if (channels[i].draw) {
+            memcpy(&c->r[0], &w, 4);
+            memcpy(&c->r[1], &h, 4);
+            guest_call(c, channels[i].draw);
+            *c = saved;
+        }
     }
     hud_draw = NULL;
 }
@@ -275,8 +333,8 @@ void gu_hud_frame(void *cpu, GuHudDraw draw, int menu, float w, float h, float d
 static void gu_hud(Cpu *c) {
     uint32_t op = c->r[0] >> 8, n = c->r[0] & 255, p = c->r[1];
     c->r[0] = 0;
-    if (!op && n < 2 && pending && !hud_entry[n] && !staged_hud[n] && in_text(p)) {
-        staged_hud[n] = p;
+    if (!op && !n && pending && !hud_entry && !staged_hud && in_text(p)) {
+        staged_hud = p;
         c->r[0] = 1;
         return;
     }
@@ -297,34 +355,63 @@ static void gu_hud(Cpu *c) {
     c->r[0] = hud_draw(op, G2H(p), n, c->r[2], width);
 }
 
-static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
-    if (count < 0 || !size || size > RM_CONTENT_BATCH_MAX) return 1;
+static uint32_t submit(Cpu *c, const char *json, uint32_t size, uint32_t module) {
     memcpy(G2H(scratch), json, size);
     c->r[0] = scratch;
     c->r[1] = size;
     c->r[2] = rm_monster_batch_owner();
-    int before = count;
-    memset(staged_hud, 0, sizeof staged_hud);
+    c->r[3] = module;
     guest_call(c, image.apply);
-    if (count < 0) return 1;
-    if (c->r[0]) {
-        // Do not let the next mod publish hooks staged by a partially applied batch.
-        if (count != before) count = -1;
-        return c->r[0];
+    return c->r[0];
+}
+
+static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
+    if (count < 0 || !size || size > RM_CONTENT_BATCH_MAX) return 1;
+    uint32_t bytes;
+    const void *module = rm_style_batch(&bytes);
+    if (module && !map_style(module, bytes)) {
+        static const char error[] = "invalid RMS1 image or style module limit";
+        rm_host_content_error(error, sizeof error - 1);
+        return 1;
     }
-    for (int i = 0; i < count; ++i) {
+    int before = count;
+    staged_hud = 0;
+    refused = false;
+    staging = module != NULL;
+    uint32_t rc = submit(c, json, size, module ? loading.desc | 1u : 0);
+    staging = false;
+    if (count < 0) return 1;
+    if (rc || refused) {
+        if (refused) LOG("[gu] invalid style hook request during initialization\n");
+        if (module) count = before;
+        else if (count != before) count = -1;
+        return rc ? rc : 1;
+    }
+    int i = 0;
+    for (; i < count; ++i) {
         if (attach(&pending[i])) continue;
         LOG("[gu] cannot attach at main+%x; reverting this batch's hooks\n", pending[i].target - text);
+        rc = 1;
+        break;
+    }
+    // No fallible hook operations after publishing an append-only style entry.
+    if (!rc && module) rc = submit(c, json, size, loading.desc);
+    if (rc) {
         while (i > 0) {
             Hook *h = &pending[--i];
             if (h->entry) fnhook_set(h->target, h->old[0]);
             else memcpy(G2H(h->target), h->old, 8);
         }
         interp_code_changed();
-        count = -1;
-        return 1;
+        count = module ? before : -1;
+        return rc;
     }
-    for (unsigned i = 0; i < 2; ++i) if (staged_hud[i]) hud_entry[i] = staged_hud[i];
+    if (module) {
+        channels[nchannels].frame = loading.frame;
+        channels[nchannels++].draw = loading.draw;
+        have_draw |= loading.draw != 0;
+    }
+    if (staged_hud) hud_entry = staged_hud;
     committed = true;
     count = 0;
     return 0;
