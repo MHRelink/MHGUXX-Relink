@@ -692,6 +692,19 @@ static void view_proj(const CamRecord *c, double *vp) {
     mat_mul(v, p, vp);
 }
 
+bool vk_scene_reprojection(const CamRecord *cur, const CamRecord *prev, float out[16]) {
+    double now[16], before[16], inv[16], x[16];
+    view_proj(cur, now);
+    view_proj(prev, before);
+    if (!mat_inv(now, inv)) return false;
+    mat_mul(inv, before, x);
+    for (unsigned i = 0; i < 16; ++i) {
+        out[i] = (float)x[i];
+        if (!isfinite(out[i])) return false;
+    }
+    return true;
+}
+
 static void eye_of(const CamRecord *c, double *e) {  // eye = -t R^T (view rows 0-2 = R, row 3 = t)
     const float *m = c->view;
     for (int j = 0; j < 3; j++) e[j] = -(m[12] * m[j * 4] + m[13] * m[j * 4 + 1] + m[14] * m[j * 4 + 2]);

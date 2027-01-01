@@ -1849,15 +1849,21 @@ static void test_scene_filter_settings(void) {
         "rm.setting_float{id='scene_27',default=600,min=50,max=10000,step=10}\n"
         "rm.setting_float{id='scene_28',default=1,min=0,max=2,step=0.05}\n"
         "rm.setting_float{id='scene_29',default=0.25,min=0.05,max=0.8,step=0.025}\n"
+        "rm.setting_choice{id='scene_30',choices={'off','on','split'},default='off'}\n"
+        "rm.setting_float{id='scene_34',default=0.5,min=0,max=1,step=0.05}\n"
         "rm.setting_action{id='restore',fn=function() rm.reset_settings() end}\n");
     start(ids, 2);
     float p[RM_SCENE_PARAMS];
     rm_render_watch_scene("absent");
-    CHECK(!rm_render_scene_options(p));
+    CHECK(!rm_render_scene_options(p) && !rm_render_scene_enabled());
     rm_render_watch_scene(ids[0]);
+    CHECK(rm_render_scene_enabled());
     CHECK(rm_render_scene_options(p) && p[0] == 1.25f && p[1] == 0 && p[7] == 1);
     CHECK(p[20] == 0.75f && p[21] == -45.f);
     CHECK(p[26] == 0 && p[27] == 600 && p[28] == 1 && p[29] == 0.25f);
+    CHECK(p[30] == 0 && p[31] == 0 && p[34] == 0.5f);
+    rm_ui_set_choice("rm.filter-controls.scene_30", 2);
+    rm_ui_set_float("rm.filter-controls.scene_34", 0.75);
     rm_ui_set_float("rm.filter-controls.scene_23", 0.5);
     rm_ui_set_float("rm.filter-controls.scene_24", 1.5);
     rm_ui_adjust("rm.filter-controls.scene_25", 1);
@@ -1874,10 +1880,20 @@ static void test_scene_filter_settings(void) {
     runtime_mods_frame(.016f);
     CHECK(rm_render_scene_options(p) && p[0] == 2.5f && p[7] == 0 && p[15] == 0 && p[21] == 35.f && p[22] == 1);
     CHECK(p[23] == 0.5f && p[24] == 1.5f && p[25] == 1);
+    CHECK(p[30] == 2 && p[34] == 0.75f);
+    rm_scene_nr_report(-1);
+    CHECK(rm_scene_nr_status() == -1);
+    rm_scene_nr_report(0);
     CHECK(p[26] == 2 && p[27] == 2000 && p[28] == 0.5f && p[29] == 0.125f);
     rm_ui_adjust("rm.filter-controls.scene_enabled", -1);
     runtime_mods_frame(.016f);
-    CHECK(!rm_render_scene_options(p));
+    CHECK(!rm_render_scene_options(p) && !rm_render_scene_enabled());
+    rm_ui_adjust("rm.filter-controls.scene_enabled", 1);
+    runtime_mods_frame(.016f);
+    CHECK(rm_render_scene_options(p) && rm_render_scene_enabled());
+    rm_ui_adjust("rm.filter-controls.scene_enabled", -1);
+    runtime_mods_frame(.016f);
+    CHECK(!rm_render_scene_enabled());
     CHECK(rm_ui_save() == 0 && !rm_ui_dirty());
     rm_ui_activate("rm.filter-controls.restore");
     CHECK(rm_ui_dirty());
@@ -4387,13 +4403,23 @@ static void test_native_scene(void) {
     CHECK(!scene_filter_ready(world, false, false));  // mask target using the same depth
     CHECK(!scene_filter_ready(world, true, true));    // attachment feedback
     CHECK(scene_filter_ready(world, false, true));    // Hub without translucent draws
+    CHECK(scene_filter_boundary(world, 7, false, true));
+    CHECK(!scene_filter_boundary(world, 4, false, true));
+    CHECK(!scene_filter_boundary(world, 7, true, true));
+    CHECK(!scene_filter_boundary(world, 7, false, false));
+    CHECK(!scene_filter_boundary(other, 7, false, true));
+    world->closed = true;
+    CHECK(!scene_filter_boundary(scene_filter_begin(&history, 1, 10, 20), 7, false, true));
+    world->closed = false;
     CHECK(!scene_pass_ready(world));                  // geometry queue uses its existing rule
     scene_pass_draw(world, 7, false, true);
     CHECK(scene_filter_ready(world, false, false));
     CHECK(scene_pass_ready(world) && !scene_pass_ready(other));
     scene_filter_clear(&history, 11, 0);
     CHECK(scene_pass_ready(world) && !other->writes);
+    world->closed = true;
     scene_filter_clear(&history, 0, 20);
+    CHECK(!world->closed);
     CHECK(!scene_pass_ready(world) && !world->writes);
     CHECK(!scene_filter_ready(world, false, true));
     scene_pass_draw(world, 7, true, false);
@@ -4792,9 +4818,9 @@ static void test_setting_groups(void) {
     start(ids, 1);
     CHECK(runtime_mods_setting_count() == 3);
     Rows *list = mod_list(0);
-    const RmUiRow *mod = row_find(list, "rm.manage:priority:types");
-    CHECK(mod && mod->settings_page >= RM_UI_PAGE_SETTINGS);
-    int page = mod ? mod->settings_page : RM_UI_PAGE_SETTINGS;
+    const RmUiRow *types_mod = row_find(list, "rm.manage:priority:types");
+    CHECK(types_mod && types_mod->settings_page >= RM_UI_PAGE_SETTINGS);
+    int page = types_mod ? types_mod->settings_page : RM_UI_PAGE_SETTINGS;
     static Rows rows;
     rows.n = 0;
     rm_ui_rows(page, 0, collect, &rows);
@@ -4804,10 +4830,10 @@ static void test_setting_groups(void) {
     CHECK(!strcmp(rows.rows[2].id, "rm.types.rate"));
     CHECK(rows.rows[3].kind == RM_UI_SETTING_GROUP && !strcmp(rows.rows[3].title, "Actions"));
     CHECK(!strcmp(rows.rows[4].id, "rm.types.ping"));
-    CHECK(!row_find(&rows, "rm-group.types.empty"));
+    CHECK(!row_find(&rows, "rm-group.types:empty"));
     rows.n = 0;
     rm_ui_rows(6, 0, collect, &rows);
-    CHECK(!row_find(&rows, "rm-group.types.timing") && row_find(&rows, "rm.types.rate"));
+    CHECK(!row_find(&rows, "rm-group.types:timing") && row_find(&rows, "rm.types.rate"));
     CHECK(!rm_ui_dirty());
     rm_ui_set_float("rm.types.rate", 4.5);
     CHECK(rm_ui_dirty() && rm_ui_get_float("rm.types.rate") == 4.5);
@@ -4819,11 +4845,32 @@ static void test_setting_groups(void) {
     start(ids, 1);
     rows.n = 0;
     rm_ui_rows(page, 0, collect, &rows);
-    CHECK(rows.n == 3 && row_find(&rows, "rm.types.rate") && !row_find(&rows, "rm-group.types.duplicate"));
+    CHECK(rows.n == 3 && row_find(&rows, "rm.types.rate") && !row_find(&rows, "rm-group.types:duplicate"));
     stop();
     char path[1400];
     snprintf(path, sizeof path, "%s/types/settings_groups.ini", g_mods);
     remove(path);
+
+    // Dots are legal in both IDs. These groups used to share one panel expansion key.
+    const char *dotted[] = {"a.b", "a"};
+    for (int i = 0; i < 2; i++)
+        mod(dotted[i], "", "rm.setting_bool{id='flag',label='Flag',default=true}\n");
+    put("a.b/settings_groups.ini", "c = First | flag\n");
+    put("a/settings_groups.ini", "b.c = Second | flag\n");
+    start(dotted, 2);
+    list = mod_list(0);
+    const RmUiRow *first = row_find(list, "rm.manage:priority:a.b");
+    const RmUiRow *second = row_find(list, "rm.manage:priority:a");
+    CHECK(first && second && first->settings_page != second->settings_page);
+    if (first && second) {
+        rows.n = 0;
+        rm_ui_rows(first->settings_page, 0, collect, &rows);
+        rm_ui_rows(second->settings_page, 0, collect, &rows);
+        CHECK(rows.n == 4 && rows.rows[0].kind == RM_UI_SETTING_GROUP && rows.rows[2].kind == RM_UI_SETTING_GROUP);
+        CHECK(!strcmp(rows.rows[0].id, "rm-group.a.b:c"));
+        CHECK(!strcmp(rows.rows[2].id, "rm-group.a:b.c"));
+    }
+    stop();
 }
 
 static void test_addr_hooks(void) {
@@ -5840,6 +5887,11 @@ static void test_net_ldn_api(void) {
     rm_net_ldn_bind(&ops);
     int port = 0;
     CHECK(rm_host_net_ldn_open(NULL, 47350, &port) == 0);  // no owner
+    {
+        static RmMod resv_mod = {.id = "resv-port-mod"};
+        CHECK(rm_host_net_ldn_open(&resv_mod, 47360, &port) == 0);  // default reserved handshake port rejected
+        CHECK(strstr(runtime_mods_last_error(), "reserved for runtime mod handshake") != NULL);
+    }
     const char *ids[] = {"net-ldn-test"};
     g_notify_count = 0;
     g_notice_title[0] = g_notice_text[0] = 0;
@@ -8843,6 +8895,148 @@ static void test_drop_in_and_stale(void) {
     set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
 }
 
+static void test_chinese_mod_names(void) {
+    printf("\n== Chinese/UTF-8 mod folder names, UTF-8 ids, BOM mod.ini, folder != id ==\n");
+    size_t base = strlen(g_mods);
+#if defined(_WIN32)
+    snprintf(g_mods + base, sizeof g_mods - base, "/zh-%lu", (unsigned long)_getpid());
+#else
+    snprintf(g_mods + base, sizeof g_mods - base, "/zh-%lu", (unsigned long)getpid());
+#endif
+    set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
+    mkdir(g_mods, 0755);
+
+    // 1) Chinese folder + Chinese id + UTF-8 BOM in mod.ini + romfs + dependency on another Chinese mod
+    put("\xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93/mod.ini",
+        "[mod]\n"
+        "id = \xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93\n"
+        "name = \xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93\n"
+        "version = 1.0.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n");
+    put("\xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93/main.lua", "rm.log('info', 'zh-lib ok')");
+
+    put("\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/mod.ini",
+        "\xEF\xBB\xBF[mod]\n"
+        "id = \xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\n"
+        "name = \xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\n"
+        "version = 1.2.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n"
+        "[dependencies]\n"
+        "\xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93 = >=1.0.0\n");
+    put("\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/main.lua",
+        "rm.setting_bool{id='show_hp', key='show_hp', label='\xE6\x98\xBE\xE7\xA4\xBA\xE8\xA1\x80\xE9\x87\x8F', default=true}\n"
+        "rm.log('info', 'zh-hp ok')\n");
+    put("\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/romfs/marker.txt", "ok");
+
+    // 2) Chinese folder with spaces + ASCII id (user renamed folder to Chinese)
+    put("\xE5\xA4\xAA\xE5\x88\x80 \xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9/mod.ini",
+        "[mod]\n"
+        "id = ls-motion\n"
+        "name = \xE5\xA4\xAA\xE5\x88\x80\xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9\n"
+        "version = 2.0.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n");
+    put("\xE5\xA4\xAA\xE5\x88\x80 \xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9/main.lua", "rm.log('info', 'ls-motion ok')");
+    put("\xE5\xA4\xAA\xE5\x88\x80 \xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9/romfs/marker.txt", "ok");
+
+    // All three auto-load cleanly, RomFS layers found from actual folders, config & report work
+    const char *layers[8] = {0};
+    int nl = runtime_mods_romfs_layers(layers, 8);
+    CHECK(nl == 2);
+    int found_zh_romfs = 0, found_ls_romfs = 0;
+    for (int i = 0; i < nl; i++) {
+        if (strstr(layers[i], "\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/romfs")) found_zh_romfs = 1;
+        if (strstr(layers[i], "\xE5\xA4\xAA\xE5\x88\x80 \xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9/romfs")) found_ls_romfs = 1;
+        free((void *)layers[i]);
+    }
+    CHECK(found_zh_romfs && found_ls_romfs);
+
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_last_init_error()[0] == 0);
+
+    // Toggle setting and save config.ini inside the Chinese folder
+    rm_ui_adjust("rm.\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6.show_hp", -1);
+    CHECK(rm_ui_dirty() == 1);
+    CHECK(rm_ui_save() == 0);
+    {
+        char cfg[1200], buf[256] = "";
+        snprintf(cfg, sizeof cfg, "%s/\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/config.ini", g_mods);
+        FILE *cf = fopen(cfg, "rb");
+        CHECK(cf != NULL);
+        if (cf) { size_t rn = fread(buf, 1, sizeof buf - 1, cf); buf[rn] = 0; fclose(cf); }
+        CHECK(strstr(buf, "show_hp=false") != NULL);
+    }
+
+    // compatibility.json contains both Chinese id and ASCII id cleanly
+    rm_ui_activate("rm.manage:export-compat");
+    {
+        char rp[1200];
+        snprintf(rp, sizeof rp, "%s/compatibility.json", g_mods);
+        FILE *rf = fopen(rp, "rb");
+        CHECK(rf != NULL);
+        if (rf) {
+            fseek(rf, 0, SEEK_END);
+            long sz = ftell(rf);
+            fseek(rf, 0, SEEK_SET);
+            char *rb = sz > 0 ? calloc(1, (size_t)sz + 1) : NULL;
+            if (rb && fread(rb, 1, (size_t)sz, rf) == (size_t)sz) {
+                CHECK(strstr(rb, "\"id\":\"\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\"") != NULL);
+                CHECK(strstr(rb, "\"id\":\"ls-motion\"") != NULL);
+            } else {
+                CHECK(0);
+            }
+            free(rb);
+            fclose(rf);
+        }
+    }
+    stop();
+
+    // 3) Opt-out in enabled.txt by Chinese id and by ASCII id
+    put("enabled.txt", "# off: \xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\n# off: ls-motion\n");
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "\xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93"));
+    stop();
+
+    // 4) Invalid manifest id (path traversal / invalid UTF-8) is still rejected
+    put("bad-zh-id/mod.ini",
+        "[mod]\n"
+        "id = ../evil\n"
+        "name = Bad\n"
+        "version = 1.0.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n");
+    put("bad-zh-id/main.lua", "");
+    put("bad-utf8-id/mod.ini",
+        "[mod]\n"
+        "id = \xFF\xFE\n"
+        "name = BadUTF8\n"
+        "version = 1.0.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n");
+    put("bad-utf8-id/main.lua", "");
+    put("enabled.txt", "bad-zh-id\nbad-utf8-id\n# off: \xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93\n# off: \xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\n# off: ls-motion\n");
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 2);
+    stop();
+
+    g_mods[base] = 0;
+    set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
+}
+
 // Feedback #3 issue 1: one attack instance hits X then Y; another instance contacts X before the first settles on Y.
 // No target has more than one pending record, yet A's second hit on Y must keep inst=1 idx=2 (not restart at 1).
 static void test_interleaved_hit_index(void) {
@@ -9745,6 +9939,85 @@ static void test_identity_mapping(void) {
         ident_clean();
     }
 
+    // ---- K (W8): F1 identity status, explicit backup, orphan cleanup (preserving active+disabled), and restore ----
+    {
+        char entries[2400], map[8192], bak[1400], h1[40], h2[40], h3[40];
+        ident_clean();
+        ident_sha("{\"logical_key\":\"blade\"}", 23, h1);
+        ident_sha("{\"logical_key\":\"off\"}", 21, h2);
+        ident_sha("{\"logical_key\":\"ghost\"}", 23, h3);
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/blade\",\"id\":29312,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"},"
+                 "{\"owner\":\"ident-b\",\"kind\":\"item\",\"key\":\"ident-b/item/off\",\"id\":29313,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"},"
+                 "{\"owner\":\"ghost-mod\",\"kind\":\"item\",\"key\":\"ghost-mod/item/ghost\",\"id\":29314,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 h1, h2, h3);
+        ident_write_mapping(entries, 10);
+        ident_mod_meta("ident-a", "item", 29312, "{\"logical_key\":\"blade\"}");
+        ident_mod_meta("ident-b", "item", 29313, "{\"logical_key\":\"off\"}");
+        start(a_ids, 1); /* ident-a active, ident-b known-disabled, ghost-mod orphan */
+
+        static Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *st = row_find(&b, "rm.manage.identity.status");
+        const RmUiRow *bk = row_find(&b, "rm.manage:identity-backup");
+        const RmUiRow *pr = row_find(&b, "rm.manage:identity-prune-orphans");
+        CHECK(st && strstr(st->help, "mapping v10;") != NULL &&
+              strstr(st->help, "entries=3 (active=1, disabled=1, orphan=1)") != NULL);
+        CHECK(bk != NULL && pr != NULL && row_find(&b, "rm.manage:identity-restore-backup") == NULL);
+
+        /* Explicit backup creates mapping.json.bak and surfaces restore action */
+        rm_ui_activate("rm.manage:identity-backup");
+        ident_path(bak, sizeof bak, "mapping.json.bak");
+        {
+            FILE *bf = fopen(bak, "rb");
+            CHECK(bf != NULL);
+            if (bf) fclose(bf);
+        }
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        CHECK(row_find(&b, "rm.manage:identity-restore-backup") != NULL);
+
+        /* Explicit orphan cleanup removes ONLY ghost-mod (keeps ident-a active & ident-b disabled) and bumps v10 -> v11 */
+        rm_ui_activate("rm.manage:identity-prune-orphans");
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":11,") != NULL &&
+              strstr(map, "ident-a/item/blade") != NULL && strstr(map, "ident-b/item/off") != NULL &&
+              strstr(map, "ghost-mod/item/ghost") == NULL && ident_file_digest_matches(map));
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        st = row_find(&b, "rm.manage.identity.status");
+        CHECK(st && strstr(st->help, "mapping v11;") != NULL &&
+              strstr(st->help, "entries=2 (active=1, disabled=1, orphan=0)") != NULL);
+        CHECK(row_find(&b, "rm.manage:identity-prune-orphans") == NULL);
+
+        /* Explicit restore brings back v10 with all 3 entries (including ghost-mod) */
+        rm_ui_activate("rm.manage:identity-restore-backup");
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":10,") != NULL &&
+              strstr(map, "ghost-mod/item/ghost") != NULL && ident_file_digest_matches(map));
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        st = row_find(&b, "rm.manage.identity.status");
+        CHECK(st && strstr(st->help, "mapping v10;") != NULL &&
+              strstr(st->help, "entries=3 (active=1, disabled=1, orphan=1)") != NULL);
+
+        /* Corrupt backup is strictly rejected without altering mapping.json */
+        {
+            FILE *bf = fopen(bak, "wb");
+            CHECK(bf != NULL);
+            if (bf) { fputs("{\"schema\":1,\"mapping_version\":99,\"digest\":\"sha256:00000000000000000000000000000000\",\"entries\":[]}\n", bf); fclose(bf); }
+        }
+        rm_ui_activate("rm.manage:identity-restore-backup");
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":10,") != NULL &&
+              strstr(map, "ghost-mod/item/ghost") != NULL);
+
+        remove(bak);
+        stop();
+        ident_clean();
+    }
+
     CHECK(!ident_exists() && !ident_dir_exists());  // every keyed scenario cleaned up after itself
 }
 
@@ -9919,7 +10192,33 @@ static void test_handshake_providers_and_gate(void) {
     CHECK(json_valid(report_json));
     CHECK(strstr(report_json, "\"last_gate\":{\"quest\":11401,\"mode\":\"depart\",\"verdict\":\"BLOCK\","
                               "\"peers\":1,\"timed_out\":false,\"summary\":") != NULL);
+
+    /* W2 F1 handshake status panel: emits status, peer, last_gate, and per-item issue rows while bound. */
+    {
+        static Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *st = row_find(&b, "rm.manage.handshake.status");
+        const RmUiRow *pr = row_find(&b, "rm.manage.handshake.peer.0");
+        const RmUiRow *lg = row_find(&b, "rm.manage.handshake.last_gate");
+        const RmUiRow *is0 = row_find(&b, "rm.manage.handshake.issue.0");
+        const RmUiRow *is1 = row_find(&b, "rm.manage.handshake.issue.1");
+        CHECK(st && strstr(st->help, "enabled; peers=1;") != NULL);
+        CHECK(pr && strstr(pr->title, "10.0.0.2") != NULL && strstr(pr->title, "ABI v18") != NULL);
+        CHECK(lg && strstr(lg->title, "depart quest #11401 -> BLOCK") != NULL &&
+              strstr(lg->help, "missing map hs-gate-mod/map/arena") != NULL);
+        CHECK(is0 && strstr(is0->title, "10.0.0.2") != NULL && strstr(is0->title, "missing") != NULL);
+        CHECK(is1 && strstr(is1->title, "10.0.0.2") != NULL &&
+              strstr(is1->title, "hs-gate-mod/map/arena") != NULL);
+    }
+
     rm_hs_host_report_bind(NULL, NULL, NULL, NULL);
+    {
+        static Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        CHECK(row_find(&b, "rm.manage.handshake.status") == NULL);
+    }
     rm_hs_host_shutdown(&h);
     stop();
     ident_clean();
@@ -10397,6 +10696,7 @@ int main(int argc, char **argv) {
 
     test_android_drop_in();
     test_drop_in_and_stale();
+    test_chinese_mod_names();
     test_trust_full_lua();
     test_f1_events();
     test_scene_filter_settings();

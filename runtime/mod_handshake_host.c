@@ -240,6 +240,167 @@ static size_t hs_clear_peers(RmHsHost *h, uint64_t now) {
     return removed;
 }
 
+static const char *hs_cat_name(uint8_t cat) {
+    switch (cat) {
+    case RMHS_CAT_QUEST: return "quest";
+    case RMHS_CAT_MAP: return "map";
+    case RMHS_CAT_SPECIES: return "species";
+    case RMHS_CAT_EQUIPMENT: return "equipment";
+    case RMHS_CAT_REWARD: return "reward";
+    case RMHS_CAT_BEHAVIOR: return "behavior";
+    default: return "item";
+    }
+}
+
+static void hs_append_issue_text(HsBuf *b, const RmHsGateIssue *it) {
+    char target[RMHS_KEY_MAX + 32];
+    if (it->key[0]) snprintf(target, sizeof target, "%s", it->key);
+    else if (it->id != 0) snprintf(target, sizeof target, "#%u", (unsigned)it->id);
+    else snprintf(target, sizeof target, "quest");
+
+    if (it->peer_ip != 0) {
+        char ip[16];
+        hs_fmt_ip(ip, it->peer_ip);
+        hb_printf(b, "[%s] ", ip);
+    } else {
+        hb_puts(b, "[local] ");
+    }
+
+    switch (it->reason) {
+    case RMHS_REASON_MISSING:
+        hb_printf(b, "missing %s %s", hs_cat_name(it->category), target);
+        break;
+    case RMHS_REASON_SAME_ID_DIFF_CONTENT:
+        if (it->peer_id != 0)
+            hb_printf(b, "same id diff content %s %s (local=#%u, peer=#%u)", hs_cat_name(it->category), target,
+                      (unsigned)it->id, (unsigned)it->peer_id);
+        else
+            hb_printf(b, "same id diff content %s %s", hs_cat_name(it->category), target);
+        break;
+    case RMHS_REASON_FORMAT_UNSUPPORTED:
+        if (it->category != 0)
+            hb_printf(b, "lacks v2 format for %s %s", hs_cat_name(it->category), target);
+        else
+            hb_puts(b, "lacks required v2 format support");
+        break;
+    case RMHS_REASON_BEHAVIOR_MISMATCH:
+        hb_printf(b, "behavior mismatch %s %s", hs_cat_name(it->category), target);
+        break;
+    case RMHS_REASON_MAPPING_CONFLICT:
+        if (it->peer_id != 0)
+            hb_printf(b, "mapping conflict %s %s (local=#%u, peer=#%u)", hs_cat_name(it->category), target,
+                      (unsigned)it->id, (unsigned)it->peer_id);
+        else
+            hb_printf(b, "mapping conflict %s %s", hs_cat_name(it->category), target);
+        break;
+    case RMHS_REASON_NO_HANDSHAKE:
+        hb_puts(b, "no handshake (legacy/timeout); quest requires v2");
+        break;
+    case RMHS_REASON_COSMETIC:
+        hb_printf(b, "cosmetic fallback %s %s", hs_cat_name(it->category), target);
+        break;
+    case RMHS_REASON_ADVISORY:
+        if (it->category != 0)
+            hb_printf(b, "advisory %s %s", hs_cat_name(it->category), target);
+        else
+            hb_puts(b, "hit-settlement/lag advisory");
+        break;
+    default:
+        hb_printf(b, "%s %s %s", rm_hs_reason_name(it->reason), hs_cat_name(it->category), target);
+        break;
+    }
+}
+
+static void hs_collect_gate_issues(RmHsHostGate *g) {
+    g->issue_count = 0;
+    g->issue_total = 0;
+    g->detail[0] = 0;
+    if (g->agg.verdict == RMHS_OK) return;
+
+    if (g->self_blocked) {
+        RmHsGateIssue *it = &g->issues[g->issue_count++];
+        memset(it, 0, sizeof *it);
+        it->peer_ip = 0;
+        it->reason = RMHS_REASON_FORMAT_UNSUPPORTED;
+        g->issue_total = 1;
+    } else {
+        size_t np = g->agg.peer_count;
+        if (np > RMHS_MAX_PEERS) np = RMHS_MAX_PEERS;
+        for (size_t pi = 0; pi < np; pi++) {
+            const RmHsPeerEval *pe = &g->agg.peers[pi];
+            uint32_t ip = pi < g->target_count ? g->target_ips[pi] : 0u;
+            size_t added_for_peer = 0;
+            size_t nr = pe->result_count;
+            if (nr > RMHS_MAX_DEPS) nr = RMHS_MAX_DEPS;
+            for (size_t ri = 0; ri < nr; ri++) {
+                const RmHsResult *r = &pe->results[ri];
+                if (r->reason == RMHS_REASON_NONE) continue;
+                added_for_peer++;
+                if (g->issue_total < 255u) g->issue_total++;
+                if (g->issue_count < RM_HS_GATE_MAX_ISSUES) {
+                    RmHsGateIssue *it = &g->issues[g->issue_count++];
+                    memset(it, 0, sizeof *it);
+                    it->peer_ip = ip;
+                    it->category = r->category;
+                    it->flags = r->flags;
+                    it->reason = r->reason;
+                    it->id = r->id;
+                    it->peer_id = r->peer_id;
+                    snprintf(it->key, sizeof it->key, "%s", r->key);
+                }
+            }
+            /* Include peer-level reasons (e.g. NO_HANDSHAKE, FORMAT_UNSUPPORTED, ADVISORY on DEGRADE) not already
+             * captured by per-dep results. */
+            if (added_for_peer == 0 || pe->verdict != RMHS_OK) {
+                size_t nrs = pe->reason_count;
+                if (nrs > RMHS_MAX_REASONS) nrs = RMHS_MAX_REASONS;
+                for (size_t k = 0; k < nrs; k++) {
+                    uint8_t reason = pe->reasons[k];
+                    bool dup = false;
+                    if (reason == RMHS_REASON_NONE) continue;
+                    if (reason == RMHS_REASON_ADVISORY && pe->verdict == RMHS_OK) continue;
+                    for (size_t e = 0; e < g->issue_count; e++) {
+                        if (g->issues[e].peer_ip == ip && g->issues[e].reason == reason) {
+                            dup = true;
+                            break;
+                        }
+                    }
+                    if (dup) continue;
+                    if (g->issue_total < 255u) g->issue_total++;
+                    if (g->issue_count < RM_HS_GATE_MAX_ISSUES) {
+                        RmHsGateIssue *it = &g->issues[g->issue_count++];
+                        memset(it, 0, sizeof *it);
+                        it->peer_ip = ip;
+                        it->reason = reason;
+                    }
+                }
+            }
+        }
+    }
+
+    HsBuf b = {g->detail, sizeof g->detail, 0};
+    bool has_no_hs = false;
+    for (size_t i = 0; i < g->issue_count; i++) {
+        if (i > 0) hb_puts(&b, "; ");
+        hs_append_issue_text(&b, &g->issues[i]);
+        if (g->issues[i].reason == RMHS_REASON_NO_HANDSHAKE) has_no_hs = true;
+    }
+    if (g->issue_total > g->issue_count)
+        hb_printf(&b, "; +%u more", (unsigned)(g->issue_total - g->issue_count));
+    if (b.len == 0) hb_puts(&b, g->summary);
+    if (g->agg.verdict == RMHS_BLOCK) {
+        if (g->self_blocked)
+            hb_puts(&b, ". Use a v1-compatible quest/loadout.");
+        else if (has_no_hs)
+            hb_puts(&b, ". Use a v1-compatible quest or update both clients.");
+        else
+            hb_puts(&b, ". Align the listed mod(s) or choose a v1-compatible quest.");
+    } else if (g->agg.verdict == RMHS_DEGRADE) {
+        hb_puts(&b, ". Optional behavior may degrade; you may continue.");
+    }
+    (void)hb_finish(&b);
+}
+
 static void hs_fill_gate_result(const RmHsHostGate *g, RmHsGateResult *out) {
     if (!out) return;
     memset(out, 0, sizeof *out);
@@ -255,6 +416,11 @@ static void hs_fill_gate_result(const RmHsHostGate *g, RmHsGateResult *out) {
     if (out->reason_count > RMHS_MAX_REASONS) out->reason_count = RMHS_MAX_REASONS;
     for (size_t i = 0; i < out->reason_count; i++) out->reasons[i] = g->agg.reasons[i];
     snprintf(out->summary, sizeof out->summary, "%s", g->summary);
+    out->issue_count = g->issue_count;
+    if (out->issue_count > RM_HS_GATE_MAX_ISSUES) out->issue_count = RM_HS_GATE_MAX_ISSUES;
+    out->issue_total = g->issue_total;
+    for (size_t i = 0; i < out->issue_count; i++) out->issues[i] = g->issues[i];
+    snprintf(out->detail, sizeof out->detail, "%s", g->detail);
 }
 
 static void hs_gate_finalize(RmHsHost *h, const char *log_prefix) {
@@ -266,6 +432,7 @@ static void hs_gate_finalize(RmHsHost *h, const char *log_prefix) {
         (void)rm_hs_aggregate(tmp, n, &g->agg);
     }
     (void)rm_hs_format_aggregate_summary(&g->agg, g->summary, sizeof g->summary);
+    hs_collect_gate_issues(g);
     g->state = RMHS_GATE_DONE;
     if (g->request_id != 0) (void)rm_hs_state_clear_query(&h->state, g->request_id);
     hs_fill_gate_result(g, &h->last_gate);
@@ -1044,4 +1211,65 @@ size_t rm_hs_host_report_json(char *out, size_t cap) {
     n = rm_hs_host_format_report_json(host, out, cap);
     if (unlock) unlock(lctx);
     return n;
+}
+
+bool rm_hs_host_ui_snapshot_from(const RmHsHost *h, RmHsUiSnapshot *out) {
+    RmHsPeer peers[RMHS_MAX_PEERS];
+    uint64_t now = 0;
+    size_t n;
+    if (!out) return false;
+    memset(out, 0, sizeof *out);
+    if (!h || !h->initialized) return false;
+    if (h->ops && h->ops->now_ms) now = h->ops->now_ms(h->ctx);
+    n = rm_hs_state_peers(&h->state, now, peers, RMHS_MAX_PEERS);
+    for (size_t i = 1; i < n; i++) {
+        RmHsPeer key = peers[i];
+        size_t j = i;
+        while (j > 0 && hs_peer_cmp(&peers[j - 1], &key) > 0) {
+            peers[j] = peers[j - 1];
+            j--;
+        }
+        peers[j] = key;
+    }
+    out->available = true;
+    out->enabled = h->enabled;
+    out->detail_log = h->detail_log;
+    out->instance = h->instance;
+    out->peer_count = (uint8_t)n;
+    for (size_t i = 0; i < n; i++) {
+        const RmHsPeer *p = &peers[i];
+        const RmHsHello *hh = &p->hello;
+        uint64_t age = now >= p->seen_ms ? now - p->seen_ms : 0;
+        RmHsUiPeer *up = &out->peers[i];
+        up->ip = p->ip;
+        up->mapping_version = hh->mapping_version;
+        up->age_ms = age > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)age;
+        up->abi_actual = hh->abi_actual;
+        up->abi_min = hh->abi_min;
+        up->abi_max = hh->abi_max;
+        up->content_fmt = hh->content_fmt;
+        up->wid_ver = hh->wid_ver;
+        up->save_ver = hh->save_ver;
+        up->icon_bits = hh->icon_bits;
+        up->lag_comp = hh->lag_comp;
+        up->supports_v2 = hh->supports_v2;
+    }
+    rm_hs_host_stats(h, &out->stats);
+    out->has_last_gate = h->has_last_gate;
+    if (h->has_last_gate) out->last_gate = h->last_gate;
+    return true;
+}
+
+bool rm_hs_host_ui_snapshot(RmHsUiSnapshot *out) {
+    const RmHsHost *host = g_report_host;
+    RmHsHostLockFn lock = g_report_lock, unlock = g_report_unlock;
+    void *lctx = g_report_lock_ctx;
+    bool ok;
+    if (!out) return false;
+    memset(out, 0, sizeof *out);
+    if (!host) return false;
+    if (lock) lock(lctx);
+    ok = rm_hs_host_ui_snapshot_from(host, out);
+    if (unlock) unlock(lctx);
+    return ok;
 }

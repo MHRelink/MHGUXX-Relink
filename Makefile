@@ -16,17 +16,17 @@ ANDROID  := $(filter android,$(PLATFORM))
 OHOS     := $(filter ohos ohos-x86_64,$(PLATFORM))
 ABI      ?= arm64-v8a
 
-# Optional Vulkan renderer. Keep objects and executables separate across toggles.
+# Optional Effekseer Vulkan renderer (Windows x64 UCRT64 / Linux / Android). Keep objects and executables separate across toggles.
 EFFEKSEER ?= 0
 ifeq ($(EFFEKSEER),1)
-ifeq ($(PLATFORM),windows)
+ifneq ($(filter windows linux,$(PLATFORM)),)
 O ?= obj-efk
 B ?= build-efk
 else ifeq ($(PLATFORM),android)
 O ?= obj-android-efk/$(ABI)
 B ?= build-android-efk
 else
-$(error EFFEKSEER=1 requires Windows x64 UCRT64 or Android)
+$(error EFFEKSEER=1 requires Windows x64 UCRT64, Linux, or Android)
 endif
 else ifneq ($(EFFEKSEER),0)
 $(error EFFEKSEER must be 0 or 1)
@@ -90,7 +90,7 @@ endif
 RT_HDRS += $(RM_LUA_HDRS)
 
 # Phase 2 WASM backend: WAMR 2.3.0 (vendored third_party/wamr; asmjit vendored for offline build).
-# Linux desktop: fast-jit + interp; Android: interp-only (fast-jit is x86-64 only); OHOS/Windows: stub.
+# Linux desktop: fast-jit + interp; Android: interp-only (fast-jit is x86-64 only); Windows: interp + AOT.
 RM_WASM ?= $(if $(filter linux android windows,$(PLATFORM)),1,0)
 ifeq ($(RM_WASM),1)
   WAMR_ROOT    := third_party/wamr
@@ -432,8 +432,11 @@ test-sdk-helpers:
 	$(O)/sdk-helpers/monster-attack-trace-test
 	$(CC) -std=c11 -O1 -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/precise-roll/test.c -o $(O)/sdk-helpers/precise-roll-test
 	$(O)/sdk-helpers/precise-roll-test
+	$(CC) -std=c11 -O1 -Wall -Wextra -Werror -Iruntime sdk/runtime-mod/examples/native-v18/test.c -o $(O)/sdk-helpers/native-v18-test
+	$(O)/sdk-helpers/native-v18-test
 	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/monster-attack-trace/trace.c -o $(O)/sdk-helpers/trace.so
 	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/precise-roll/example.c -o $(O)/sdk-helpers/roll.so
+	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime sdk/runtime-mod/examples/native-v18/native.c -o $(O)/sdk-helpers/native-v18.so
 
 # Host-only checks of the B4-min handshake protocol core (runtime/mod_handshake.c): frozen wire format, offline
 # dependency evaluation and peer/answer cache state machine. Pure C99, no runtime harness, no network or game files.
@@ -547,6 +550,12 @@ test-engine-modules: $(LIB_STAMPS)
 
 # Runtime Mods (Phase 1: Lua host core, F1 bridge, hooks, events, limits). Host-only: test stubs replace the
 # dispatch/overlay/game symbols; Lua backend is the current RM_LUA (desktop Linux: LuaJIT; RM_LUA=lua54 also runs).
+.PHONY: test-runtime-exit
+test-runtime-exit:
+	@mkdir -p $(O)/runtime-mod-test
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Iruntime tests/test_runtime_mod_exit.c -pthread -o $(O)/runtime-mod-test/test-runtime-exit$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/runtime-mod-test/test-runtime-exit$(if $(filter windows,$(PLATFORM)),.exe)
+
 .PHONY: test-runtime-pcm
 test-runtime-pcm:
 	@mkdir -p $(O)/runtime-mod-test
@@ -557,9 +566,17 @@ test-runtime-pcm:
 # a 1024-row buffer on the stack, exceeding MinGW's default 2 MiB reserve.
 ifeq ($(PLATFORM),windows)
 test-runtime-mod: private RTFLAGS += -Wl,--stack,8388608
+ifeq ($(RM_WASM),1)
+.PHONY: test-wamr-windows
+test-wamr-windows: $(WAMR_LIB)
+	@mkdir -p $(O)/runtime-mod-test
+	$(CC) -std=gnu11 -O2 $(WAMR_INC) tests/test_wamr_windows.c $(WAMR_LIB) -lstdc++ -lws2_32 -lbcrypt -lm -pthread -o $(O)/runtime-mod-test/test-wamr-windows.exe
+	$(O)/runtime-mod-test/test-wamr-windows.exe
+test-runtime-mod: test-wamr-windows
+endif
 endif
 .PHONY: test-runtime-mod
-test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o
+test-runtime-mod: test-runtime-pcm test-runtime-exit $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o
 	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit $(O)/runtime-mod-test/mods/native-content $(O)/runtime-mod-test/mods/v18
 	@for mode in 13 17 113 117 118 18 218 318 418 119; do \
 	    case $$mode in \
@@ -645,6 +662,11 @@ bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha
 test-rmod-compat:
 	python3 tests/test_rmod_compat.py
 
+# Offline identity mapping CLI checks (docs/RUNTIME-MODS-ABI-V18-IDENTITY.md).
+.PHONY: test-rmod-identity
+test-rmod-identity:
+	python3 tests/test_rmod_identity.py
+
 # Runtime Mods SDK checks: examples pass rmod_check, the bash/unit tests pass, and the SDK mod_api.h copy matches.
 .PHONY: test-rmod-sdk
 test-rmod-sdk:
@@ -655,6 +677,7 @@ test-rmod-sdk:
 	python3 tests/test_rmod_audit.py
 	python3 tests/test_rmod_list.py
 	$(MAKE) test-rmod-compat
+	$(MAKE) test-rmod-identity
 	python3 tests/test_hit_settle_csv.py
 	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/ui-font sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel sdk/runtime-mod/examples/forge-bridge
 
@@ -816,7 +839,7 @@ $(WAMR_LIB): $(WAMR_ROOT)/product-mini/platforms/android/CMakeLists.txt $(WAMR_R
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
 else ifeq ($(PLATFORM),windows)
 # Windows: minimal CMake project over WAMR's windows platform (interp + AOT; no Fast-JIT/WASI/libc).
-$(WAMR_LIB): $(WAMR_ROOT)/core/shared/platform/windows/shared_platform.cmake scripts/wamr-windows/CMakeLists.txt
+$(WAMR_LIB): $(WAMR_ROOT)/core/shared/platform/windows/shared_platform.cmake $(WAMR_ROOT)/core/shared/platform/windows/platform_internal.h scripts/wamr-windows/CMakeLists.txt
 	@mkdir -p $(WAMR_BUILD)
 	cmake -S scripts/wamr-windows -B $(WAMR_BUILD) -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=$(CC) -DCMAKE_CXX_COMPILER=$(CXX) -DWAMR_ROOT_DIR=$(abspath $(WAMR_ROOT)) > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
@@ -901,6 +924,16 @@ test-gu-content: tests/test_gu_content.c $(O)/rt/gu_content.o $(O)/test-interp.o
 	  rm "$$d/save_0/mhgu-sdk-0.json" "$$d/save_0/relink-content-0.json"; rmdir "$$d/save_0" "$$d"
 	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) invalid
 	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) full
+
+# Experimental 033 Vulkan backend, opt in at build time on Windows only.
+SCENE_NR_ENABLED := $(if $(and $(filter windows,$(PLATFORM)),$(filter 033,$(SCENE_NR))),1,0)
+ifeq ($(SCENE_NR_ENABLED),1)
+RTFLAGS += -DMHGU_SCENE_NR_033
+endif
+$(O)/scene_nr.id: FORCE
+	@mkdir -p $(O); [ "$$(cat $@ 2>/dev/null)" = '$(SCENE_NR_ENABLED)' ] || echo '$(SCENE_NR_ENABLED)' > $@
+$(O)/rt/nvn/vulkan/exec.o $(O)/rt/nvn/vulkan/device.o $(O)/rt/runtime_mod_lua.o: $(O)/scene_nr.id
+$(O)/rt/nvn/vulkan/exec.o: runtime/nvn/vulkan/scene_nr.h
 
 $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)

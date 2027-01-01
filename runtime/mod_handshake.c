@@ -166,6 +166,26 @@ bool rm_hs_detail_log_from_env(const char *value) {
     return value && value[0] == '1' && value[1] == '\0';
 }
 
+uint16_t rm_hs_port_from_env(const char *value, uint16_t default_port) {
+    unsigned long v = 0;
+    size_t i;
+    if (!value || !value[0])
+        return default_port;
+    for (i = 0; value[i] != '\0'; i++) {
+        if (value[i] < '0' || value[i] > '9')
+            return default_port;
+        v = v * 10ul + (unsigned long)(value[i] - '0');
+        if (v > 65535ul)
+            return default_port;
+    }
+    if (v < 1024ul || v > 65535ul)
+        return default_port;
+    /* Do not collide with existing Relink virtual UDP sidecar / crossplay ports. */
+    if (v == 47318ul || v == 47319ul || v == 47321ul || v == 47322ul || v == 47350ul)
+        return default_port;
+    return (uint16_t)v;
+}
+
 bool rm_hs_key_valid(const char *key) {
     size_t n = 0;
     if (!key || key[0] == 0)

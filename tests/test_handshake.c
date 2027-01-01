@@ -319,6 +319,24 @@ static void test_switch_and_helpers(void) {
     CHECK_EQ(rm_hs_detail_log_from_env("true"), 0);
     CHECK_EQ(rm_hs_detail_log_from_env("on"), 0);
 
+    /* Port config (MHGU_RM_HANDSHAKE_PORT): strict decimal 1024..65535, rejecting reserved Relink ports. */
+    CHECK_EQ(rm_hs_port_from_env(NULL, 47360), 47360);
+    CHECK_EQ(rm_hs_port_from_env("", 47360), 47360);
+    CHECK_EQ(rm_hs_port_from_env("47361", 47360), 47361);
+    CHECK_EQ(rm_hs_port_from_env("1024", 47360), 1024);
+    CHECK_EQ(rm_hs_port_from_env("65535", 47360), 65535);
+    CHECK_EQ(rm_hs_port_from_env("0", 47360), 47360);
+    CHECK_EQ(rm_hs_port_from_env("1023", 47360), 47360);
+    CHECK_EQ(rm_hs_port_from_env("65536", 47360), 47360);
+    CHECK_EQ(rm_hs_port_from_env(" 47361", 47360), 47360);
+    CHECK_EQ(rm_hs_port_from_env("47361x", 47360), 47360);
+    CHECK_EQ(rm_hs_port_from_env("-1", 47360), 47360);
+    CHECK_EQ(rm_hs_port_from_env("47318", 47360), 47360);
+    CHECK_EQ(rm_hs_port_from_env("47319", 47360), 47360);
+    CHECK_EQ(rm_hs_port_from_env("47321", 47360), 47360);
+    CHECK_EQ(rm_hs_port_from_env("47322", 47360), 47360);
+    CHECK_EQ(rm_hs_port_from_env("47350", 47360), 47360);
+
     /* Key charset: [A-Za-z0-9._:/-]{1,128}. */
     CHECK(rm_hs_key_valid("a"));
     CHECK(rm_hs_key_valid("akumi/map/sleeping-bird"));

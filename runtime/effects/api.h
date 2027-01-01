@@ -7,6 +7,12 @@
 extern "C" {
 #endif
 
+#if !defined(_WIN32) && defined(__GNUC__)
+#define EFK_EXPORT __attribute__((visibility("default")))
+#else
+#define EFK_EXPORT
+#endif
+
 enum {
     F8_FAIL = -1,
     F8_EMPTY = 0,
@@ -41,15 +47,15 @@ typedef struct F8Query {
 // One bank at a time. Files may have the same original path in different effects.
 // Status 2 requires a camera for a zero-area warm draw. Begin playing only at 3.
 // Offsets are in authoring units. Yaw is in radians. The speed multiplier is per instance.
-int fxlab8_bank(const F8Asset *items, uint32_t count);
-int fxlab8_status(void);
-int fxlab8_tick(const F8Frame *camera);
-uint64_t fxlab8_play(uint32_t key, uint32_t seed, const F8Pose *pose);
-int fxlab8_edit(uint64_t id, uint32_t op, const F8Pose *pose);
-int fxlab8_poll(uint64_t id, F8Query *result);
-int fxlab8_release(void);
+EFK_EXPORT int fxlab8_bank(const F8Asset *items, uint32_t count);
+EFK_EXPORT int fxlab8_status(void);
+EFK_EXPORT int fxlab8_tick(const F8Frame *camera);
+EFK_EXPORT uint64_t fxlab8_play(uint32_t key, uint32_t seed, const F8Pose *pose);
+EFK_EXPORT int fxlab8_edit(uint64_t id, uint32_t op, const F8Pose *pose);
+EFK_EXPORT int fxlab8_poll(uint64_t id, F8Query *result);
+EFK_EXPORT int fxlab8_release(void);
 // Ready bank only. 0 available, 1 invalid sound, 2 invalid curve, negative unavailable.
-int fxlab19_dependency(uint32_t key);
+EFK_EXPORT int fxlab19_dependency(uint32_t key);
 typedef struct F19Cue {
     uint32_t bytes, key;
     uint64_t id;
@@ -59,12 +65,12 @@ typedef struct F19Cue {
 } F19Cue;
 // No audio device is touched. The consumer can resolve resource against its own package.
 // 1 popped, 0 empty, -1 invalid size, -2 inactive bank.
-int fxlab19_cue(F19Cue *out);
+EFK_EXPORT int fxlab19_cue(F19Cue *out);
 // Optional inputs must be four finite floats. One trigger of each kind per active update.
 // Trigger requests are retained across pause. A tail, stop, or stale id rejects new requests.
-uint64_t fxlab20_play(uint32_t key, uint32_t seed, const F8Pose *pose, const float *inputs);
-int fxlab20_inputs(uint64_t id, const float *inputs);
-int fxlab20_trigger(uint64_t id, uint32_t index);
+EFK_EXPORT uint64_t fxlab20_play(uint32_t key, uint32_t seed, const F8Pose *pose, const float *inputs);
+EFK_EXPORT int fxlab20_inputs(uint64_t id, const float *inputs);
+EFK_EXPORT int fxlab20_trigger(uint64_t id, uint32_t index);
 
 // All requests copy data synchronously. The bank provider retains camera and bank control.
 // Owner tokens prevent accidental cross-talk among cooperating clients. Not a security boundary.
@@ -81,7 +87,7 @@ typedef struct F21Api {
     int (*trigger)(uint64_t owner, uint64_t id, uint32_t index);
     int (*cue)(uint64_t owner, F19Cue *);
 } F21Api;
-int fxlab21_get(F21Api *table);
+EFK_EXPORT int fxlab21_get(F21Api *table);
 
 // Stage one trusted importer-produced group (group=0), synchronously copying all file bytes.
 // At most one submission in flight per bank. Poll only the last ticket for this owner.
@@ -94,7 +100,7 @@ typedef struct F22Api {
     int (*unbind)(uint64_t owner, uint32_t port);
     int (*resident)(uint64_t owner);
 } F22Api;
-int fxlab22_get(F22Api *table);
+EFK_EXPORT int fxlab22_get(F22Api *table);
 
 // Optional linear per-instance RGB multiplier (0..1); pose.gain remains independent alpha.
 // owner=0 uses a bank key, owner != 0 a local port. Null color retains the legacy path.
@@ -103,8 +109,8 @@ typedef struct F25Tint {
     uint32_t bytes;
     float r, g, b;
 } F25Tint;
-uint64_t fxlab25_play(uint64_t owner, uint32_t port, uint32_t seed, const F8Pose *pose, const float *inputs,
-                      const F25Tint *tint);
+EFK_EXPORT uint64_t fxlab25_play(uint64_t owner, uint32_t port, uint32_t seed, const F8Pose *pose, const float *inputs,
+                                 const F25Tint *tint);
 
 // Row vectors in Effekseer space. Scale is uniform, specified once in pose.scale.
 // pose.yaw must be zero when a full basis is supplied. A legacy MOVE clears this basis.
@@ -113,14 +119,14 @@ typedef struct F30Transform {
     F8Pose pose;
     float axes[3][3];
 } F30Transform;
-int fxlab30_transform(uint64_t owner, uint64_t id, const F30Transform *transform);
+EFK_EXPORT int fxlab30_transform(uint64_t owner, uint64_t id, const F30Transform *transform);
 
 // Optional bank initialization hint. Bit k requests GPU resource preparation
 // during loading of group k. No instance or GPU dispatch is created.
 // 0 preserves fxlab8_bank semantics. CPU-only, isolated and unsupported
 // groups are skipped. An out-of-range bit fails before the bank is enqueued.
 // Load and prime still run on the render thread. Use before interactive play.
-int fxlab67_bank(const F8Asset *items, uint32_t count, uint32_t gpuMask);
+EFK_EXPORT int fxlab67_bank(const F8Asset *items, uint32_t count, uint32_t gpuMask);
 
 #ifdef __cplusplus
 }

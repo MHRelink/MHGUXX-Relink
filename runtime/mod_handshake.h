@@ -383,6 +383,10 @@ bool rm_hs_enabled_from_env(const char *value);
  * and the adapter passes getenv("MHGU_RM_HANDSHAKE_LOG"). */
 bool rm_hs_detail_log_from_env(const char *value);
 
+/* Parse MHGU_RM_HANDSHAKE_PORT (strict decimal 1024..65535, rejecting reserved Relink virtual ports 47318/47319/
+ * 47321/47322/47350). Returns `default_port` on NULL, empty, invalid, out-of-range, or reserved collision. */
+uint16_t rm_hs_port_from_env(const char *value, uint16_t default_port);
+
 /* True when `key` is 1..RMHS_KEY_MAX bytes of [A-Za-z0-9._:/-] (no NUL); NULL/empty/invalid -> false. */
 bool rm_hs_key_valid(const char *key);
 

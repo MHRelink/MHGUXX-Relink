@@ -424,11 +424,7 @@ static const char *identity_status_name(int status) {
     }
 }
 static int identity_owner_ok(const char *s) {
-    if (!s || !*s || strlen(s) > RM_IDENTITY_OWNER_MAX) return 0;
-    if (!strcmp(s, ".") || !strcmp(s, "..")) return 0;
-    for (const char *p = s; *p; p++)
-        if (!(isalnum((unsigned char)*p) || *p == '-' || *p == '_' || *p == '.')) return 0;
-    return 1;
+    return name_ok(s);
 }
 static int identity_local_ok(const char *s) {
     if (!s) return 0;
@@ -616,11 +612,12 @@ static void identity_canonical_entries(const RmIdentityEntry *e, int n, RmBuf *b
     rmbuf_c(b, ']');
 }
 
-// Atomically writes mapping.json from the in-memory state (caller already bumped version; entries sorted). On success
-// updates H->identity_digest; on failure the old file is untouched and an error is set/logged. Caller holds identity_mu.
-static int identity_save_locked(void) {
+// Atomically writes a canonical mapping file (`mapping.json` or `mapping.json.bak`) from the given entries/version.
+// On success copies computed digest into `digest_out` (if non-NULL). Caller holds identity_mu.
+static int identity_write_file_locked(const char *filename, const RmIdentityEntry *entries, int nentries,
+                                      int64_t version, char digest_out[RM_IDENTITY_HASH_LEN + 1]) {
     RmBuf canon = {0}, file = {0};
-    identity_canonical_entries(H->identity_entries, H->nidentity, &canon);
+    identity_canonical_entries(entries, nentries, &canon);
     if (canon.oom) {
         rmbuf_free(&canon);
         set_error("identity: mapping save failed: out of memory");
@@ -630,7 +627,7 @@ static int identity_save_locked(void) {
     identity_hash_short(canon.p ? canon.p : "", canon.len, digest);
     char head[160];
     snprintf(head, sizeof head, "{\"schema\":%d,\"mapping_version\":%lld,\"digest\":\"%s\",\"entries\":", RM_IDENTITY_SCHEMA,
-             (long long)H->identity_version, digest);
+             (long long)version, digest);
     rmbuf_str(&file, head);
     rmbuf_add(&file, canon.p ? canon.p : "", canon.len);
     rmbuf_str(&file, "}\n");
@@ -642,8 +639,8 @@ static int identity_save_locked(void) {
     }
     char idir[PATH_MAX], tmp[PATH_MAX], dst[PATH_MAX];
     int n1 = snprintf(idir, sizeof idir, "%s/.identity", H->dir);
-    int n2 = snprintf(tmp, sizeof tmp, "%s/.identity/mapping.json.tmp", H->dir);
-    int n3 = snprintf(dst, sizeof dst, "%s/.identity/mapping.json", H->dir);
+    int n2 = snprintf(tmp, sizeof tmp, "%s/.identity/%s.tmp", H->dir, filename);
+    int n3 = snprintf(dst, sizeof dst, "%s/.identity/%s", H->dir, filename);
     if (n1 < 0 || n2 < 0 || n3 < 0 || (size_t)n1 >= sizeof idir || (size_t)n2 >= sizeof tmp || (size_t)n3 >= sizeof dst) {
         rmbuf_free(&canon);
         rmbuf_free(&file);
@@ -662,7 +659,7 @@ static int identity_save_locked(void) {
         int e = errno;
         rmbuf_free(&canon);
         rmbuf_free(&file);
-        set_error("identity: mapping save failed: cannot create mapping.json.tmp: %s", strerror(e));
+        set_error("identity: mapping save failed: cannot create %s.tmp: %s", filename, strerror(e));
         return -1;
     }
     size_t wrote = fwrite(file.p ? file.p : "", 1, file.len, f);
@@ -672,15 +669,25 @@ static int identity_save_locked(void) {
     rmbuf_free(&file);
     if (bad) {
         remove(tmp);
-        set_error("identity: mapping save failed: write mapping.json.tmp failed");
+        set_error("identity: mapping save failed: write %s.tmp failed", filename);
         return -1;
     }
     if (rm_replace_file(tmp, dst) != 0) {
         int e = errno;
         remove(tmp);
-        set_error("identity: mapping save failed: cannot replace mapping.json: %s", strerror(e));
+        set_error("identity: mapping save failed: cannot replace %s: %s", filename, strerror(e));
         return -1;
     }
+    if (digest_out) memcpy(digest_out, digest, RM_IDENTITY_HASH_LEN + 1);
+    return 0;
+}
+
+// Atomically writes mapping.json from the in-memory state (caller already bumped version; entries sorted). On success
+// updates H->identity_digest; on failure the old file is untouched and an error is set/logged. Caller holds identity_mu.
+static int identity_save_locked(void) {
+    char digest[RM_IDENTITY_HASH_LEN + 1];
+    if (identity_write_file_locked("mapping.json", H->identity_entries, H->nidentity, H->identity_version, digest) != 0)
+        return -1;
     memcpy(H->identity_digest, digest, sizeof H->identity_digest);
     return 0;
 }
@@ -776,6 +783,171 @@ static int identity_parse_entry(const RJson *o, RmIdentityEntry *e, char *err, s
     return 1;
 }
 
+// Strictly parse + validate a mapping JSON file. Returns 1 on success (caller owns *out_entries), 0 on error.
+// When missing_ok is 1, ENOENT yields 1 with empty entries, version 0, and digest of "[]".
+static int identity_parse_file(const char *path, int missing_ok, RmIdentityEntry **out_entries, int *out_n,
+                               int64_t *out_ver, char out_digest[RM_IDENTITY_HASH_LEN + 1], char *err, size_t errsz) {
+    *out_entries = NULL;
+    *out_n = 0;
+    *out_ver = 0;
+    out_digest[0] = 0;
+    err[0] = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        if (missing_ok && errno == ENOENT) {
+            identity_hash_short("[]", 2, out_digest);
+            return 1;
+        }
+        snprintf(err, errsz, "cannot read mapping.json: %s", strerror(errno));
+        return 0;
+    }
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    if (sz < 0 || (unsigned long)sz > RM_IDENTITY_FILE_MAX) {
+        fclose(f);
+        snprintf(err, errsz, "%s", sz < 0 ? "cannot size mapping.json" : "mapping.json too large");
+        return 0;
+    }
+    rewind(f);
+    char *data = malloc((size_t)sz + 1);
+    if (!data) {
+        fclose(f);
+        snprintf(err, errsz, "out of memory");
+        return 0;
+    }
+    size_t rd = fread(data, 1, (size_t)sz, f);
+    int rerr = ferror(f);
+    fclose(f);
+    if (rerr || rd != (size_t)sz) {
+        free(data);
+        snprintf(err, errsz, "cannot read mapping.json");
+        return 0;
+    }
+    data[rd] = 0;
+
+    RmIdentityEntry *out = NULL;
+    int nout = 0, capout = 0;
+    RJsonPool pool = {0};
+    RJson *root = NULL;
+    size_t epos = 0;
+    IdentityResv *resv = NULL;
+    const char **keys = NULL;
+    size_t nresv = 0, capresv = 0;
+    int64_t version = 0;
+    char digest[RM_IDENTITY_HASH_LEN + 1] = "";
+    RmBuf canon = {0};
+    int ok = 0;
+
+    root = rj_parse(data, rd, &pool, &epos);
+    if (!root) {
+        snprintf(err, errsz, "invalid JSON at byte %zu", epos);
+        goto parse_done;
+    }
+    if (root->type != RJ_OBJ) {
+        snprintf(err, errsz, "root is not an object");
+        goto parse_done;
+    }
+    {
+        static const char *const fields[] = {"schema", "mapping_version", "digest", "entries"};
+        for (size_t i = 0; i < sizeof fields / sizeof *fields; i++)
+            if (!rj_get(root, fields[i])) { snprintf(err, errsz, "missing field '%s'", fields[i]); goto parse_done; }
+        if (root->nkeys != (int)(sizeof fields / sizeof *fields)) { snprintf(err, errsz, "unknown top-level fields"); goto parse_done; }
+    }
+    {
+        int64_t schema = 0;
+        if (!rj_is_int(rj_get(root, "schema"), &schema) || schema != RM_IDENTITY_SCHEMA) {
+            snprintf(err, errsz, "unsupported schema");
+            goto parse_done;
+        }
+        if (!rj_is_int(rj_get(root, "mapping_version"), &version) || version < 0) {
+            snprintf(err, errsz, "invalid mapping_version");
+            goto parse_done;
+        }
+        const RJson *dv = rj_get(root, "digest");
+        if (dv->type != RJ_STR || !identity_hash_ok(dv->str)) { snprintf(err, errsz, "invalid digest"); goto parse_done; }
+        snprintf(digest, sizeof digest, "%s", dv->str);
+        const RJson *ev = rj_get(root, "entries");
+        if (ev->type != RJ_ARR) { snprintf(err, errsz, "entries is not an array"); goto parse_done; }
+        if (ev->n > 65536) { snprintf(err, errsz, "too many entries"); goto parse_done; }
+        for (int i = 0; i < ev->n; i++) {
+            if (nout == capout) {
+                int nc = capout ? capout * 2 : 8;
+                RmIdentityEntry *np = realloc(out, (size_t)nc * sizeof *np);
+                if (!np) { snprintf(err, errsz, "out of memory"); goto parse_done; }
+                out = np;
+                capout = nc;
+            }
+            memset(&out[nout], 0, sizeof out[nout]);
+            char eerr[160];
+            if (!identity_parse_entry(ev->items[i], &out[nout], eerr, sizeof eerr)) {
+                snprintf(err, errsz, "entry %d: %s", i, eerr);
+                goto parse_done;
+            }
+            nout++;
+        }
+    }
+    identity_sort_entries(out, nout);
+    for (int i = 1; i < nout; i++)
+        if (out[i].kind == out[i - 1].kind && out[i].id == out[i - 1].id) {
+            snprintf(err, errsz, "duplicate (kind,id): %s 0x%x", kind_name_of_claim(out[i].kind), out[i].id);
+            goto parse_done;
+        }
+    if (nout) {
+        keys = malloc((size_t)nout * sizeof *keys);
+        if (!keys) { snprintf(err, errsz, "out of memory"); goto parse_done; }
+        for (int i = 0; i < nout; i++) keys[i] = out[i].key;
+        qsort(keys, (size_t)nout, sizeof *keys, identity_cmp_cstr);
+        for (int i = 1; i < nout; i++)
+            if (!strcmp(keys[i], keys[i - 1])) { snprintf(err, errsz, "duplicate key: %s", keys[i]); goto parse_done; }
+    }
+    for (int i = 0; i < nout; i++) {
+        if (nresv + 1 + (size_t)out[i].nlegacy > capresv) {
+            size_t nc = capresv ? capresv * 2 : 16;
+            while (nc < nresv + 1 + (size_t)out[i].nlegacy) nc *= 2;
+            IdentityResv *np = realloc(resv, nc * sizeof *np);
+            if (!np) { snprintf(err, errsz, "out of memory"); goto parse_done; }
+            resv = np;
+            capresv = nc;
+        }
+        resv[nresv++] = (IdentityResv){out[i].kind, out[i].id};
+        for (int j = 0; j < out[i].nlegacy; j++) resv[nresv++] = (IdentityResv){out[i].kind, out[i].legacy_ids[j]};
+    }
+    if (nresv > 1) qsort(resv, nresv, sizeof *resv, identity_resv_cmp);
+    for (size_t i = 1; i < nresv; i++)
+        if (resv[i].kind == resv[i - 1].kind && resv[i].id == resv[i - 1].id) {
+            snprintf(err, errsz, "content id %s 0x%x is reserved by more than one mapping entry",
+                     kind_name_of_claim(resv[i].kind), resv[i].id);
+            goto parse_done;
+        }
+    identity_canonical_entries(out, nout, &canon);
+    if (canon.oom) { snprintf(err, errsz, "out of memory"); goto parse_done; }
+    {
+        char computed[RM_IDENTITY_HASH_LEN + 1];
+        identity_hash_short(canon.p ? canon.p : "", canon.len, computed);
+        if (strcmp(computed, digest) != 0) {
+            snprintf(err, errsz, "digest mismatch (file %.39s, computed %s)", digest, computed);
+            goto parse_done;
+        }
+    }
+    ok = 1;
+
+parse_done:
+    if (ok) {
+        *out_entries = out;
+        *out_n = nout;
+        *out_ver = version;
+        memcpy(out_digest, digest, RM_IDENTITY_HASH_LEN + 1);
+    } else {
+        free(out);
+    }
+    free(resv);
+    free(keys);
+    rmbuf_free(&canon);
+    rj_pool_free(&pool);
+    free(data);
+    return ok;
+}
+
 // Parse + validate mapping.json. On any failure: identity_unavailable(reason), file untouched, zero entries.
 static void identity_load(void) {
     pthread_mutex_lock(&identity_mu);
@@ -797,167 +969,14 @@ static void identity_load(void) {
         pthread_mutex_unlock(&identity_mu);
         return;
     }
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        if (errno == ENOENT) {
-            // No file: mapping is available and empty; no file is created until the first keyed bind.
-            H->identity_ok = 1;
-            identity_hash_short("[]", 2, H->identity_digest);
-            pthread_mutex_unlock(&identity_mu);
-            return;
-        }
-        char msg[192];
-        snprintf(msg, sizeof msg, "cannot read mapping.json: %s", strerror(errno));
-        identity_unavailable(msg);
-        pthread_mutex_unlock(&identity_mu);
-        return;
-    }
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    if (sz < 0 || (unsigned long)sz > RM_IDENTITY_FILE_MAX) {
-        fclose(f);
-        identity_unavailable(sz < 0 ? "cannot size mapping.json" : "mapping.json too large");
-        pthread_mutex_unlock(&identity_mu);
-        return;
-    }
-    rewind(f);
-    char *data = malloc((size_t)sz + 1);
-    if (!data) {
-        fclose(f);
-        identity_unavailable("out of memory");
-        pthread_mutex_unlock(&identity_mu);
-        return;
-    }
-    size_t rd = fread(data, 1, (size_t)sz, f);
-    int rerr = ferror(f);
-    fclose(f);
-    if (rerr || rd != (size_t)sz) {
-        free(data);
-        identity_unavailable("cannot read mapping.json");
-        pthread_mutex_unlock(&identity_mu);
-        return;
-    }
-    data[rd] = 0;
-
     RmIdentityEntry *out = NULL;
-    int nout = 0, capout = 0;
-    RJsonPool pool = {0};
-    RJson *root = NULL;
-    char err[192];
-    err[0] = 0;
-    size_t epos = 0;
-    IdentityResv *resv = NULL;
-    const char **keys = NULL;
-    size_t nresv = 0, capresv = 0;
+    int nout = 0;
     int64_t version = 0;
     char digest[RM_IDENTITY_HASH_LEN + 1] = "";
-    RmBuf canon = {0};
-    int ok = 0;
-    const char *failmsg = err;
-
-    root = rj_parse(data, rd, &pool, &epos);
-    if (!root) {
-        snprintf(err, sizeof err, "invalid JSON at byte %zu", epos);
-        goto load_done;
-    }
-    if (root->type != RJ_OBJ) {
-        snprintf(err, sizeof err, "root is not an object");
-        goto load_done;
-    }
-    {
-        static const char *const fields[] = {"schema", "mapping_version", "digest", "entries"};
-        for (size_t i = 0; i < sizeof fields / sizeof *fields; i++)
-            if (!rj_get(root, fields[i])) { snprintf(err, sizeof err, "missing field '%s'", fields[i]); goto load_done; }
-        if (root->nkeys != (int)(sizeof fields / sizeof *fields)) { snprintf(err, sizeof err, "unknown top-level fields"); goto load_done; }
-    }
-    {
-        int64_t schema = 0;
-        if (!rj_is_int(rj_get(root, "schema"), &schema) || schema != RM_IDENTITY_SCHEMA) {
-            snprintf(err, sizeof err, "unsupported schema");
-            goto load_done;
-        }
-        if (!rj_is_int(rj_get(root, "mapping_version"), &version) || version < 0) {
-            snprintf(err, sizeof err, "invalid mapping_version");
-            goto load_done;
-        }
-        const RJson *dv = rj_get(root, "digest");
-        if (dv->type != RJ_STR || !identity_hash_ok(dv->str)) { snprintf(err, sizeof err, "invalid digest"); goto load_done; }
-        snprintf(digest, sizeof digest, "%s", dv->str);
-        const RJson *ev = rj_get(root, "entries");
-        if (ev->type != RJ_ARR) { snprintf(err, sizeof err, "entries is not an array"); goto load_done; }
-        if (ev->n > 65536) { snprintf(err, sizeof err, "too many entries"); goto load_done; }
-        for (int i = 0; i < ev->n; i++) {
-            if (nout == capout) {
-                int nc = capout ? capout * 2 : 8;
-                RmIdentityEntry *np = realloc(out, (size_t)nc * sizeof *np);
-                if (!np) { snprintf(err, sizeof err, "out of memory"); goto load_done; }
-                out = np;
-                capout = nc;
-            }
-            memset(&out[nout], 0, sizeof out[nout]);
-            char eerr[160];
-            if (!identity_parse_entry(ev->items[i], &out[nout], eerr, sizeof eerr)) {
-                snprintf(err, sizeof err, "entry %d: %s", i, eerr);
-                goto load_done;
-            }
-            nout++;
-        }
-    }
-    identity_sort_entries(out, nout);
-    // unique (kind,id)
-    for (int i = 1; i < nout; i++)
-        if (out[i].kind == out[i - 1].kind && out[i].id == out[i - 1].id) {
-            snprintf(err, sizeof err, "duplicate (kind,id): %s 0x%x", kind_name_of_claim(out[i].kind), out[i].id);
-            goto load_done;
-        }
-    // unique full key
-    if (nout) {
-        keys = malloc((size_t)nout * sizeof *keys);
-        if (!keys) { snprintf(err, sizeof err, "out of memory"); goto load_done; }
-        for (int i = 0; i < nout; i++) keys[i] = out[i].key;
-        qsort(keys, (size_t)nout, sizeof *keys, identity_cmp_cstr);
-        for (int i = 1; i < nout; i++)
-            if (!strcmp(keys[i], keys[i - 1])) { snprintf(err, sizeof err, "duplicate key: %s", keys[i]); goto load_done; }
-    }
-    // Every primary id + legacy id reserves its kind for one entry only (no primary/legacy collision across entries).
-    for (int i = 0; i < nout; i++) {
-        if (nresv + 1 + (size_t)out[i].nlegacy > capresv) {
-            size_t nc = capresv ? capresv * 2 : 16;
-            while (nc < nresv + 1 + (size_t)out[i].nlegacy) nc *= 2;
-            IdentityResv *np = realloc(resv, nc * sizeof *np);
-            if (!np) { snprintf(err, sizeof err, "out of memory"); goto load_done; }
-            resv = np;
-            capresv = nc;
-        }
-        resv[nresv++] = (IdentityResv){out[i].kind, out[i].id};
-        for (int j = 0; j < out[i].nlegacy; j++) resv[nresv++] = (IdentityResv){out[i].kind, out[i].legacy_ids[j]};
-    }
-    if (nresv > 1) qsort(resv, nresv, sizeof *resv, identity_resv_cmp);
-    for (size_t i = 1; i < nresv; i++)
-        if (resv[i].kind == resv[i - 1].kind && resv[i].id == resv[i - 1].id) {
-            snprintf(err, sizeof err, "content id %s 0x%x is reserved by more than one mapping entry",
-                     kind_name_of_claim(resv[i].kind), resv[i].id);
-            goto load_done;
-        }
-    // digest = sha256 over canonical compact entries array only (sorted entries/arrays, fixed field order, no spaces).
-    identity_canonical_entries(out, nout, &canon);
-    if (canon.oom) { snprintf(err, sizeof err, "out of memory"); goto load_done; }
-    {
-        char computed[RM_IDENTITY_HASH_LEN + 1];
-        identity_hash_short(canon.p ? canon.p : "", canon.len, computed);
-        if (strcmp(computed, digest) != 0) {
-            snprintf(err, sizeof err, "digest mismatch (file %.39s, computed %s)", digest, computed);
-            goto load_done;
-        }
-    }
-    ok = 1;
-
-load_done:
-    if (!ok) {
-        free(out);
-        identity_unavailable(failmsg);
+    char err[192] = "";
+    if (!identity_parse_file(path, 1, &out, &nout, &version, digest, err, sizeof err)) {
+        identity_unavailable(err);
     } else {
-        free(H->identity_entries);
         H->identity_entries = out;
         H->nidentity = H->cap_identity = nout;
         H->identity_version = version;
@@ -965,13 +984,7 @@ load_done:
         H->identity_ok = 1;
         H->identity_unavailable[0] = 0;
         if (nout || version) LOG("[rm] identity: mapping v%lld: %d entries (digest %s)\n", (long long)version, nout, digest);
-        out = NULL;
     }
-    free(resv);
-    free(keys);
-    rmbuf_free(&canon);
-    rj_pool_free(&pool);
-    free(data);
     pthread_mutex_unlock(&identity_mu);
 }
 
@@ -1475,4 +1488,170 @@ bool runtime_mods_handshake_quest_online(uint32_t quest_id, RmHsOnline *out) {
     }
     pthread_mutex_unlock(&report_mu);
     return found;
+}
+
+// ---- W8: F1 identity summary, explicit backup/restore, and explicit orphan cleanup ---------------------------------
+static uint8_t identity_effective_status_locked(const RmIdentityEntry *e) {
+    if (e->status != RM_IDENTITY_STATUS_ACTIVE) return e->status;
+    for (int i = 0; i < H->nmods; ++i) {
+        const RmMod *m = H->mods[i];
+        if (m && m->active && !strcmp(m->id, e->owner)) return RM_IDENTITY_STATUS_ACTIVE;
+    }
+    for (int i = 0; i < H->nknown; ++i) {
+        const RmKnown *k = H->known[i];
+        if (k && !strcmp(k->id, e->owner)) return !k->boot_enabled ? RM_IDENTITY_STATUS_DISABLED : RM_IDENTITY_STATUS_ORPHAN;
+    }
+    return RM_IDENTITY_STATUS_ORPHAN;
+}
+
+static int identity_backup_exists(void) {
+    if (!H->dir[0]) return 0;
+    char bak[PATH_MAX];
+    int n = snprintf(bak, sizeof bak, "%s/.identity/mapping.json.bak", H->dir);
+    if (n < 0 || (size_t)n >= sizeof bak) return 0;
+    struct stat st;
+    return stat(bak, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static void identity_ui_summary(RmIdentityUiSummary *out) {
+    memset(out, 0, sizeof *out);
+    if (!H || !H->dir[0]) {
+        out->ok = 1;
+        return;
+    }
+    pthread_mutex_lock(&identity_mu);
+    out->ok = H->identity_ok;
+    out->version = H->identity_version;
+    out->total = H->nidentity;
+    snprintf(out->digest, sizeof out->digest, "%s", H->identity_digest);
+    snprintf(out->unavailable, sizeof out->unavailable, "%s", H->identity_unavailable);
+    for (int i = 0; i < H->nidentity; i++) {
+        uint8_t st = identity_effective_status_locked(&H->identity_entries[i]);
+        if (st == RM_IDENTITY_STATUS_ACTIVE) out->active++;
+        else if (st == RM_IDENTITY_STATUS_DISABLED) out->disabled++;
+        else out->orphan++;
+    }
+    out->has_backup = identity_backup_exists();
+    pthread_mutex_unlock(&identity_mu);
+}
+
+static int identity_backup_save(char *msg, size_t msgsz) {
+    pthread_mutex_lock(&identity_mu);
+    if (!H->identity_ok) {
+        snprintf(msg, msgsz, "backup skipped: identity mapping unavailable");
+        pthread_mutex_unlock(&identity_mu);
+        return -1;
+    }
+    char digest[RM_IDENTITY_HASH_LEN + 1] = "";
+    if (identity_write_file_locked("mapping.json.bak", H->identity_entries, H->nidentity, H->identity_version, digest) != 0) {
+        snprintf(msg, msgsz, "%.180s", H->last_error);
+        pthread_mutex_unlock(&identity_mu);
+        return -1;
+    }
+    snprintf(msg, msgsz, "backed up v%lld (%d entries) to mapping.json.bak", (long long)H->identity_version, H->nidentity);
+    pthread_mutex_unlock(&identity_mu);
+    return 0;
+}
+
+static int identity_prune_orphans(int *pruned_out, char *msg, size_t msgsz) {
+    if (pruned_out) *pruned_out = 0;
+    pthread_mutex_lock(&identity_mu);
+    if (!H->identity_ok) {
+        snprintf(msg, msgsz, "orphan cleanup skipped: identity mapping unavailable");
+        pthread_mutex_unlock(&identity_mu);
+        return -1;
+    }
+    int nkeep = 0, norphan = 0;
+    for (int i = 0; i < H->nidentity; i++) {
+        if (identity_effective_status_locked(&H->identity_entries[i]) == RM_IDENTITY_STATUS_ORPHAN) norphan++;
+        else nkeep++;
+    }
+    if (!norphan) {
+        snprintf(msg, msgsz, "no orphan entries to clean");
+        pthread_mutex_unlock(&identity_mu);
+        return 0;
+    }
+    // Always back up the pre-cleanup mapping before modifying mapping.json.
+    if (identity_write_file_locked("mapping.json.bak", H->identity_entries, H->nidentity, H->identity_version, NULL) != 0) {
+        snprintf(msg, msgsz, "backup failed before cleanup: %.140s", H->last_error);
+        pthread_mutex_unlock(&identity_mu);
+        return -1;
+    }
+    RmIdentityEntry *kept = nkeep > 0 ? calloc((size_t)nkeep, sizeof *kept) : NULL;
+    if (nkeep > 0 && !kept) {
+        snprintf(msg, msgsz, "orphan cleanup failed: out of memory");
+        pthread_mutex_unlock(&identity_mu);
+        return -1;
+    }
+    int w = 0;
+    for (int i = 0; i < H->nidentity; i++) {
+        if (identity_effective_status_locked(&H->identity_entries[i]) != RM_IDENTITY_STATUS_ORPHAN)
+            kept[w++] = H->identity_entries[i];
+    }
+    RmIdentityEntry *old_entries = H->identity_entries;
+    int old_n = H->nidentity, old_cap = H->cap_identity;
+    int64_t old_ver = H->identity_version;
+    H->identity_entries = kept;
+    H->nidentity = H->cap_identity = nkeep;
+    H->identity_version = old_ver + 1;
+    if (identity_save_locked() != 0) {
+        // Roll back in-memory state cleanly on disk save failure.
+        free(kept);
+        H->identity_entries = old_entries;
+        H->nidentity = old_n;
+        H->cap_identity = old_cap;
+        H->identity_version = old_ver;
+        snprintf(msg, msgsz, "%.180s", H->last_error);
+        pthread_mutex_unlock(&identity_mu);
+        return -1;
+    }
+    free(old_entries);
+    if (pruned_out) *pruned_out = norphan;
+    snprintf(msg, msgsz, "cleaned %d orphan entry(s); mapping now v%lld (%d kept; backup in mapping.json.bak)",
+             norphan, (long long)H->identity_version, nkeep);
+    pthread_mutex_unlock(&identity_mu);
+    return 0;
+}
+
+static int identity_restore_backup(char *msg, size_t msgsz) {
+    pthread_mutex_lock(&identity_mu);
+    if (!H->dir[0]) {
+        snprintf(msg, msgsz, "restore failed: no runtime_mods directory");
+        pthread_mutex_unlock(&identity_mu);
+        return -1;
+    }
+    char bak[PATH_MAX];
+    int n = snprintf(bak, sizeof bak, "%s/.identity/mapping.json.bak", H->dir);
+    if (n < 0 || (size_t)n >= sizeof bak) {
+        snprintf(msg, msgsz, "restore failed: backup path too long");
+        pthread_mutex_unlock(&identity_mu);
+        return -1;
+    }
+    RmIdentityEntry *entries = NULL;
+    int nentries = 0;
+    int64_t version = 0;
+    char digest[RM_IDENTITY_HASH_LEN + 1] = "";
+    char err[192] = "";
+    if (!identity_parse_file(bak, 0, &entries, &nentries, &version, digest, err, sizeof err)) {
+        snprintf(msg, msgsz, "invalid backup: %.160s", err);
+        pthread_mutex_unlock(&identity_mu);
+        return -1;
+    }
+    char saved_digest[RM_IDENTITY_HASH_LEN + 1] = "";
+    if (identity_write_file_locked("mapping.json", entries, nentries, version, saved_digest) != 0) {
+        free(entries);
+        snprintf(msg, msgsz, "%.180s", H->last_error);
+        pthread_mutex_unlock(&identity_mu);
+        return -1;
+    }
+    free(H->identity_entries);
+    H->identity_entries = entries;
+    H->nidentity = H->cap_identity = nentries;
+    H->identity_version = version;
+    memcpy(H->identity_digest, saved_digest, sizeof H->identity_digest);
+    H->identity_ok = 1;
+    H->identity_unavailable[0] = 0;
+    snprintf(msg, msgsz, "restored mapping v%lld (%d entries) from mapping.json.bak", (long long)version, nentries);
+    pthread_mutex_unlock(&identity_mu);
+    return 0;
 }

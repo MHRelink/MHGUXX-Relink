@@ -40,8 +40,14 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool g_mu_recursive;   // recursive: a broadcast send loops back into handshake_udp_received on this thread
 static int g_initialized;     // atomic flag, also guards against receive before init / after shutdown
 static int g_enabled;         // atomic copy of the switch: makes disabled ticks a single load
-static int g_udp_fd = -1;     // virtual UDP socket bound to RM_HANDSHAKE_UDP_PORT (-1: not open)
+static int g_udp_fd = -1;     // virtual UDP socket bound to active handshake port (-1: not open)
 static uint16_t g_udp_port;
+static uint16_t g_cfg_port = RM_HANDSHAKE_UDP_PORT;  // atomic: active handshake port (MHGU_RM_HANDSHAKE_PORT or 47360)
+
+uint16_t handshake_udp_port(void) {
+    uint16_t p = __atomic_load_n(&g_cfg_port, __ATOMIC_ACQUIRE);
+    return p ? p : RM_HANDSHAKE_UDP_PORT;
+}
 
 // ---- RmHsHostOps: real dependencies --------------------------------------------------------------------------
 
@@ -62,10 +68,11 @@ static uint64_t hs_now_ms(void *ctx) {
 
 static bool hs_send_broadcast(void *ctx, const uint8_t *frame, size_t len) {
     int fd = g_udp_fd;
+    uint16_t port = handshake_udp_port();
     (void)ctx;
     if (fd < 0 || !frame || len == 0 || len > RMHS_MAX_FRAME) return false;
     {   // virtual UDP broadcast; ldn_send loops the broadcast back to us synchronously (dropped as self by the core)
-        int r = vsock_host_sendto(fd, frame, (uint32_t)len, 0xFFFFFFFFu, RM_HANDSHAKE_UDP_PORT);
+        int r = vsock_host_sendto(fd, frame, (uint32_t)len, 0xFFFFFFFFu, port);
         return r == (int)len;
     }
 }
@@ -88,11 +95,12 @@ static uint8_t hs_lag_comp(void *ctx) {
 
 static bool hs_send_unicast(void *ctx, uint32_t to_ip, const uint8_t *frame, size_t len) {
     int fd = g_udp_fd;
+    uint16_t port = handshake_udp_port();
     (void)ctx;
     if (fd < 0 || !frame || len == 0 || len > RMHS_MAX_FRAME) return false;
     {
         uint32_t dst = to_ip ? to_ip : 0xFFFFFFFFu;
-        int r = vsock_host_sendto(fd, frame, (uint32_t)len, dst, RM_HANDSHAKE_UDP_PORT);
+        int r = vsock_host_sendto(fd, frame, (uint32_t)len, dst, port);
         return r == (int)len;
     }
 }
@@ -195,16 +203,24 @@ void handshake_init(void) {
     }
     g_udp_fd = -1;
     g_udp_port = 0;
-    if (rm_hs_host_enabled(&g_hs)) {
-        g_udp_fd = vsock_host_open_udp(RM_HANDSHAKE_UDP_PORT, &g_udp_port);
-        if (g_udp_fd < 0)
-            LOG("[rm] handshake: enabled, but virtual UDP port %u could not be opened; HELLO sends will fail\n",
-                (unsigned)RM_HANDSHAKE_UDP_PORT);
-        else
-            LOG("[rm] handshake: enabled (protocol 1, UDP port %u, instance 0x%016llx, detail_log=%s)\n",
-                (unsigned)g_udp_port, (unsigned long long)rm_hs_host_instance(&g_hs), cfg.detail_log ? "on" : "off");
-    } else {
-        LOG("[rm] handshake: disabled (MHGU_RM_HANDSHAKE=0); no HELLO sent\n");
+    {
+        const char *port_env = getenv("MHGU_RM_HANDSHAKE_PORT");
+        uint16_t port = rm_hs_port_from_env(port_env, RM_HANDSHAKE_UDP_PORT);
+        __atomic_store_n(&g_cfg_port, port, __ATOMIC_RELEASE);
+        if (port_env && port_env[0] && port == RM_HANDSHAKE_UDP_PORT && strcmp(port_env, "47360") != 0)
+            LOG("[rm] handshake: ignoring invalid/reserved MHGU_RM_HANDSHAKE_PORT='%s'; using %u\n",
+                port_env, (unsigned)RM_HANDSHAKE_UDP_PORT);
+        if (rm_hs_host_enabled(&g_hs)) {
+            g_udp_fd = vsock_host_open_udp(port, &g_udp_port);
+            if (g_udp_fd < 0)
+                LOG("[rm] handshake: enabled, but virtual UDP port %u could not be opened; HELLO sends will fail\n",
+                    (unsigned)port);
+            else
+                LOG("[rm] handshake: enabled (protocol 1, UDP port %u, instance 0x%016llx, detail_log=%s)\n",
+                    (unsigned)g_udp_port, (unsigned long long)rm_hs_host_instance(&g_hs), cfg.detail_log ? "on" : "off");
+        } else {
+            LOG("[rm] handshake: disabled (MHGU_RM_HANDSHAKE=0); no HELLO sent\n");
+        }
     }
     // The report reads the process-wide host through this binding; lock callbacks use the same mutex as tick/rx.
     // A shutdown leaves the pointer bound and clears the host, so a later report formats "null".

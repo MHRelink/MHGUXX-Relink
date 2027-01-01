@@ -20,26 +20,33 @@
 #include "../net/net.h"
 #include "../overlay_notice.h"
 
-#define FN_SEL_UPDATE  0x5b7b94u   // sQuestSelector::update(sel) (runs every town frame on game thread)
-#define FN_START       0x5bf934u   // host depart confirm: returns 1 to start quest, 0 to cancel cleanly (0x986a14)
-#define FN_TOWN_DEPART 0x8c02a4u   // town/lobby area depart method (called from 0x8bd0fc mode 1)
+#define FN_SEL_UPDATE     0x5b7b94u  // sQuestSelector::update(sel) (runs every town frame on game thread)
+#define FN_BOARD_ENTRY    0x5bd8c0u  // (hall, row) -> Quest Board entry ptr or 0 (read-only)
+#define FN_START          0x5bf934u  // host depart confirm: returns 1 to start quest, 0 to cancel cleanly (0x986a14)
+#define FN_TOWN_DEPART    0x8c02a4u  // town/lobby area depart method (called from 0x8bd0fc mode 1)
+#define FN_BOARD_JOIN     0x980808u  // Quest Board join poll (this, req): 0 pending, 1 joined, 3 failed/cancelled
 
-#define G_SELECTOR     0x1a8ae38u  // sQuestSelector *
-#define G_SQUEST_PP    0x1a38d28u  // sQuest **
-#define G_AREA         0x1a979f0u  // town area object * (same as autojoin.c)
-#define G_MAIN         0x1a99458u  // town input/depart lock owner * (L_8bd330)
+#define G_SELECTOR        0x1a8ae38u // sQuestSelector *
+#define G_SQUEST_PP       0x1a38d28u // sQuest **
+#define G_AREA            0x1a979f0u // town area object * (same as autojoin.c)
+#define G_MAIN            0x1a99458u // town input/depart lock owner * (L_8bd330)
 
-#define SEL_REQUEST    0x1e0u      // u32: 4 = depart request for one update, 3 = cancel depart
-#define SEL_FLAGS      0xd65u      // u8: bit 0 ordered, bit 2 ready, bit 3 depart
-#define SEL_ORDERED    0xd68u      // u32: ordered quest id
-#define SQ_ACTIVE      0xd0u       // sQuest +0xd0: nonzero while inside a quest
-#define AREA_MODE      0x1e0u      // town area UI/input mode (8 = depart lock, 1 = normal walking)
-#define AREA_NEXT      0x1e4u      // pending town area mode when AREA_MODE == 2
-#define AREA_READY     0x384u      // u8: nonzero when area accepts mode changes (f_70adfc)
-#define MAIN_DEPLOCK   0x199u      // u8: 1 while depart transition locks input (cleared in L_8bd330)
+#define SEL_REQUEST       0x1e0u     // u32: 4 = depart request for one update, 3 = cancel depart
+#define SEL_FLAGS         0xd65u     // u8: bit 0 ordered, bit 2 ready, bit 3 depart
+#define SEL_ORDERED       0xd68u     // u32: ordered quest id
+#define SQ_ACTIVE         0xd0u      // sQuest +0xd0: nonzero while inside a quest
+#define AREA_MODE         0x1e0u     // town area UI/input mode (8 = depart lock, 1 = normal walking)
+#define AREA_NEXT         0x1e4u     // pending town area mode when AREA_MODE == 2
+#define AREA_READY        0x384u     // u8: nonzero when area accepts mode changes (f_70adfc)
+#define MAIN_DEPLOCK      0x199u     // u8: 1 while depart transition locks input (cleared in L_8bd330)
+#define JOIN_REQ_STATE    0x1u       // i8: 0 initial (pre-f_5bf558), 1 waiting reply, 2 post-join
+#define JOIN_REQ_ROW      0x5u       // i8: Quest Board row 0..3
+#define JOIN_REQ_RECORD   0x14u      // u32: expected record id at entry+0x00
+#define BOARD_ENTRY_QUEST 0x14u      // u32: quest id inside Quest Board entry
+#define BOARD_ENTRY_SLOT  0x2828u    // u32: poster slot 0..3 inside Quest Board entry
 
-#define FLAG_READY     0x04u
-#define FLAG_DEPART    0x08u
+#define FLAG_READY        0x04u
+#define FLAG_DEPART       0x08u
 
 typedef struct {
     uint32_t sel, quest_id;
@@ -47,6 +54,14 @@ typedef struct {
     int count;
     uint32_t ips[RMHS_MAX_PEERS];
 } DepartContext;
+
+typedef struct {
+    uint32_t sel, req, record_id, quest_id, poster_slot, target_ip;
+    int row;
+    char room[33];
+    int count;
+    uint32_t ips[RMHS_MAX_PEERS];
+} JoinContext;
 
 static bool selector_hooked, fallback_hooked;
 static struct {
@@ -62,6 +77,12 @@ static struct {
     uint32_t area, main_obj;
 } g_dep;
 
+static struct {
+    bool pending;
+    uint32_t request_id;
+    JoinContext ctx;
+} g_join;
+
 static bool sane_ptr(uint32_t a) {
     return a >= 0x08000000u && a < 0xe0000000u && (a & 3u) == 0;
 }
@@ -72,19 +93,23 @@ static bool in_quest(void) {
     return sane_ptr(q) && LD32(q + SQ_ACTIVE) != 0;
 }
 
-static uint32_t call1(Cpu *c, uint32_t fn, uint32_t a0) {
+static uint32_t call2(Cpu *c, uint32_t fn, uint32_t a0, uint32_t a1) {
     uint32_t saved[16];
     memcpy(saved, c->r, sizeof saved);
     c->r[13] = (c->r[13] - 32u) & ~7u;
     for (int i = 0; i < 8; i++) ST32(c->r[13] + 4u * (uint32_t)i, 0);
     c->r[0] = a0;
-    c->r[1] = 0;
+    c->r[1] = a1;
     c->r[2] = 0;
     c->r[3] = 0;
     guest_call(c, fn);
     uint32_t r = c->r[0];
     memcpy(c->r, saved, sizeof saved);
     return r;
+}
+
+static uint32_t call1(Cpu *c, uint32_t fn, uint32_t a0) {
+    return call2(c, fn, a0, 0);
 }
 
 /* Restore town HUD and player movement if a depart was cancelled after 0x8c02a4 (mirrors L_8bd330 without leaving hub). */
@@ -176,11 +201,12 @@ static void depart_wait(uint32_t sel) {
 }
 
 static bool depart_allowed(const RmHsGateResult *gr) {
+    const char *msg = gr->detail[0] ? gr->detail : gr->summary;
     if (gr->verdict == RMHS_BLOCK) {
-        overlay_notice_for("Quest Blocked (Mod Handshake)", gr->summary, 7000);
+        overlay_notice_for("Quest Blocked (Mod Handshake)", msg, 7000);
         return false;
     }
-    if (gr->verdict == RMHS_DEGRADE) overlay_notice_for("Mod Handshake Warning", gr->summary, 5000);
+    if (gr->verdict == RMHS_DEGRADE) overlay_notice_for("Mod Handshake Warning", msg, 5000);
     return true;
 }
 
@@ -310,7 +336,126 @@ static void town_depart_gate(Cpu *c) {
     depart_begin(c, &ctx, false);
 }
 
+static void join_reset(void) {
+    memset(&g_join, 0, sizeof g_join);
+}
+
+static void sort_ips(uint32_t *ips, int count) {
+    for (int i = 1; i < count; i++) {
+        uint32_t ip = ips[i];
+        int j = i;
+        while (j && ips[j - 1] > ip) {
+            ips[j] = ips[j - 1];
+            j--;
+        }
+        ips[j] = ip;
+    }
+}
+
+static bool join_context(Cpu *c, uint32_t req, JoinContext *ctx) {
+    int count, max;
+    if (!sane_ptr(req) || !ldn_net_up() || in_quest()) return false;
+    if ((int8_t)LD8(req + JOIN_REQ_STATE) != 0) return false;
+    int row = (int8_t)LD8(req + JOIN_REQ_ROW);
+    uint32_t sel = LD32(G_SELECTOR);
+    if (row < 0 || row > 3 || !sane_ptr(sel)) return false;
+    uint32_t expected_rec = LD32(req + JOIN_REQ_RECORD);
+    uint32_t entry = call2(c, FN_BOARD_ENTRY, sel, (uint32_t)(uint16_t)row);
+    if (!sane_ptr(entry) || LD32(entry) != expected_rec) return false;
+    uint32_t quest_id = LD32(entry + BOARD_ENTRY_QUEST);
+    if (!quest_id) return false;
+    ctx->count = ldn_players(ctx->ips, NULL, RMHS_MAX_PEERS);
+    if (ctx->count <= 0 || !ldn_party(&count, &max, ctx->room, sizeof ctx->room)) return false;
+    sort_ips(ctx->ips, ctx->count);
+    ctx->sel = sel;
+    ctx->req = req;
+    ctx->row = row;
+    ctx->record_id = expected_rec;
+    ctx->quest_id = quest_id;
+    ctx->poster_slot = LD32(entry + BOARD_ENTRY_SLOT);
+    ctx->target_ip = ctx->poster_slot < 4u ? ldn_slot_ip((int)ctx->poster_slot) : 0u;
+    return true;
+}
+
+static bool join_matches(const JoinContext *ctx) {
+    return g_join.ctx.sel == ctx->sel && g_join.ctx.req == ctx->req && g_join.ctx.row == ctx->row &&
+           g_join.ctx.record_id == ctx->record_id && g_join.ctx.quest_id == ctx->quest_id &&
+           g_join.ctx.poster_slot == ctx->poster_slot && g_join.ctx.target_ip == ctx->target_ip &&
+           g_join.ctx.count == ctx->count && !strcmp(g_join.ctx.room, ctx->room) &&
+           !memcmp(g_join.ctx.ips, ctx->ips, sizeof(uint32_t) * ctx->count);
+}
+
+static bool join_allowed(const RmHsGateResult *gr) {
+    const char *msg = gr->detail[0] ? gr->detail : gr->summary;
+    if (gr->verdict == RMHS_BLOCK) {
+        overlay_notice_for("Quest Join Blocked (Mod Handshake)", msg, 7000);
+        return false;
+    }
+    if (gr->verdict == RMHS_DEGRADE) overlay_notice_for("Mod Handshake Warning", msg, 5000);
+    return true;
+}
+
+// Quest Board join poll (0x980808): gates RMHS_MODE_JOIN while req->state == 0 before f_5bf558 sends any hub join
+// request. Returning 0 keeps the game's join poll running non-blockingly; returning 3 cancels cleanly back to the
+// Quest Board; OK/DEGRADE falls through to the original 0x980808 which sends f_5bf558 and transitions state 0 -> 1.
+static void board_join_gate(Cpu *c) {
+    uint32_t req = c->r[1];
+    if (!sane_ptr(req) || (int8_t)LD8(req + JOIN_REQ_STATE) != 0 || in_quest()) {
+        if (in_quest() || (g_join.pending && g_join.ctx.req == req)) join_reset();
+        fnhook_call_original(c, FN_BOARD_JOIN);
+        return;
+    }
+
+    JoinContext ctx = {0};
+    if (!join_context(c, req, &ctx)) {
+        join_reset();
+        fnhook_call_original(c, FN_BOARD_JOIN);
+        return;
+    }
+
+    if (g_join.pending && join_matches(&ctx)) {
+        RmHsGateResult gr;
+        int st = handshake_gate_poll(&gr);
+        bool ours = gr.mode == RMHS_MODE_JOIN && gr.quest_id == ctx.quest_id && gr.request_id == g_join.request_id;
+        if (ours && st == RMHS_GATE_PENDING) {
+            c->r[0] = 0;
+            return;
+        }
+        join_reset();
+        if (!ours || st != RMHS_GATE_DONE || !join_allowed(&gr)) {
+            c->r[0] = 3u;
+            return;
+        }
+        fnhook_call_original(c, FN_BOARD_JOIN);
+        return;
+    }
+
+    join_reset();
+    RmHsTaskInfo task = {.quest_id = ctx.quest_id};
+    if (handshake_gate_begin(RMHS_MODE_JOIN, &task, ctx.target_ip) != RMHS_ERR_OK) {
+        fnhook_call_original(c, FN_BOARD_JOIN);
+        return;
+    }
+    RmHsGateResult gr;
+    int st = handshake_gate_poll(&gr);
+    if (st == RMHS_GATE_PENDING) {
+        g_join.pending = true;
+        g_join.ctx = ctx;
+        g_join.request_id = gr.request_id;
+        c->r[0] = 0;
+        return;
+    }
+    if (st == RMHS_GATE_DONE && !join_allowed(&gr)) {
+        c->r[0] = 3u;
+        return;
+    }
+    fnhook_call_original(c, FN_BOARD_JOIN);
+}
+
 void handshake_gate_tick(void) {
+    if (g_join.pending &&
+        (in_quest() || !ldn_net_up() || (sane_ptr(g_join.ctx.req) && (int8_t)LD8(g_join.ctx.req + JOIN_REQ_STATE) != 0)))
+        join_reset();
     if (!g_dep.ctx.quest_id) return;
     uint32_t sel = LD32(G_SELECTOR);
     DepartContext ctx = {0};
@@ -351,4 +496,6 @@ void handshake_gate_init(void) {
     fallback_hooked = fnhook_set_outer(FN_TOWN_DEPART, hle_register("handshake:depart_gate", town_depart_gate));
     if (!fallback_hooked)
         LOG("[rm] handshake: depart gate hook at 0x%x could not be installed\n", (unsigned)FN_TOWN_DEPART);
+    if (!fnhook_set_outer(FN_BOARD_JOIN, hle_register("handshake:join_gate", board_join_gate)))
+        LOG("[rm] handshake: join gate hook at 0x%x could not be installed\n", (unsigned)FN_BOARD_JOIN);
 }

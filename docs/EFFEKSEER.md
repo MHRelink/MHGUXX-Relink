@@ -1,6 +1,6 @@
 # Optional Effekseer Vulkan backend
 
-This experimental backend is opt-in on Windows x64 and Android for trusted local Native Runtime Mods.
+This experimental backend is opt-in on Windows x64, Linux, and Android for trusted local Native Runtime Mods.
 The normal build has no Effekseer dependency. The playback API is resolved by name and
 leaves the existing `RmHostApi` layout unchanged. No effect pack, gameplay hook or
 automatic effect replacement is installed.
@@ -35,6 +35,30 @@ The optional build defaults to `obj-efk/` and `build-efk/`. Keep these separate 
 directories when changing the SDK or toolchain. The last command builds the host only.
 The usual Relink requirements still apply to building the game library and running the game.
 Omit `EFFEKSEER=1` to return to the regular build.
+
+## Build on Linux
+
+The same pinned **EffekseerForCpp 1.80.8** source tree builds on Linux with `clang`/`clang++`,
+CMake, Ninja and Vulkan headers (`libvulkan` / `vulkan-headers` + `libxcb` headers for LLGI):
+
+```sh
+sdk=../EffekseerForCpp1.80.8
+libs=../efk-vulkan-1808-linux
+cmake -G Ninja -S "$sdk" -B "$libs" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+  -DCMAKE_CXX_FLAGS="-include algorithm -DVK_USE_PLATFORM_XCB_KHR= -Wno-error=unknown-pragmas" \
+  -DBUILD_VULKAN=ON -DBUILD_VULKAN_COMPILER=OFF -DBUILD_EXAMPLES=OFF -DUSE_OPENAL=OFF -DUSE_DSOUND=OFF -DUSE_XAUDIO2=OFF \
+  -DBUILD_DX9=OFF -DBUILD_DX11=OFF -DBUILD_DX12=OFF -DBUILD_GL=OFF -DBUILD_SHARED_LIBS=OFF
+cmake --build "$libs" --parallel "$(nproc)" --target Effekseer EffekseerRendererCommon EffekseerRendererLLGI EffekseerRendererVulkan LLGI
+make -j"$(nproc)" EFFEKSEER=1 EFK_SDK="$sdk" EFK_BUILD="$libs" effects-objects
+make -j"$(nproc)" EFFEKSEER=1 EFK_SDK="$sdk" EFK_BUILD="$libs" build-efk/mhguxx-relink
+```
+
+`-DVK_USE_PLATFORM_XCB_KHR=` ensures `<vulkan/vulkan.h>` and `<vulkan/vulkan.hpp>` see the
+same platform macro in LLGI without modifying the pinned SDK tree. On Linux ELF, the six
+effects units compile with `-fvisibility=hidden` while `api.h` / `mod_native_effects.h` mark
+only `rm_native_effects_v1` and the 17 `fxlab*` entry points with default visibility, and
+`-Wl,--exclude-libs,ALL` keeps symbols from the five static archives private.
 
 ## Android cross-build
 

@@ -36,7 +36,7 @@ typedef struct RmNativeEffectsV1 {
     int (*bank_gpu)(const F8Asset *, uint32_t count, uint32_t gpuMask);
 } RmNativeEffectsV1;
 typedef const RmNativeEffectsV1 *(*RmNativeEffectsV1Fn)(void);
-const RmNativeEffectsV1 *rm_native_effects_v1(void);
+EFK_EXPORT const RmNativeEffectsV1 *rm_native_effects_v1(void);
 
 #ifdef __cplusplus
 }

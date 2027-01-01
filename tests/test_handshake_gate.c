@@ -39,9 +39,11 @@ static uint64_t g_fake_base;
 #include "hle/handshake_gate.c"
 
 // ---- game facts the gate hard-codes (kept in sync with runtime/hle/handshake_gate.c) --------------------------
-#define FN_SEL_UPDATE_ 0x5b7b94u
-#define FN_START_      0x5bf934u
+#define FN_SEL_UPDATE_  0x5b7b94u
+#define FN_BOARD_ENTRY_ 0x5bd8c0u
+#define FN_START_       0x5bf934u
 #define FN_TOWN_DEPART_ 0x8c02a4u
+#define FN_BOARD_JOIN_  0x980808u
 
 _Static_assert(G_SELECTOR == 0x1a8ae38u && G_SQUEST_PP == 0x1a38d28u &&
                G_AREA == 0x1a979f0u && G_MAIN == 0x1a99458u, "guest globals");
@@ -49,14 +51,19 @@ _Static_assert(SEL_REQUEST == 0x1e0u && SEL_FLAGS == 0xd65u && SEL_ORDERED == 0x
 _Static_assert(FLAG_READY == 4 && FLAG_DEPART == 8 && SQ_ACTIVE == 0xd0u, "selector bits / quest state");
 _Static_assert(AREA_MODE == 0x1e0u && AREA_NEXT == 0x1e4u && AREA_READY == 0x384u &&
                MAIN_DEPLOCK == 0x199u, "cancel restore layout");
+_Static_assert(JOIN_REQ_STATE == 0x1u && JOIN_REQ_ROW == 0x5u && JOIN_REQ_RECORD == 0x14u &&
+               BOARD_ENTRY_QUEST == 0x14u && BOARD_ENTRY_SLOT == 0x2828u, "board join layout");
 
 // Test objects inside the fake guest window (all >= 0x08000000 so the gate's sane_ptr accepts them).
-#define T_SEL   0x08000000u
-#define T_AREA  0x08010000u
-#define T_MAIN  0x08020000u
-#define T_SQPP  0x08030000u
-#define T_SQ    0x08031000u
-#define T_STACK 0x08040000u
+#define T_SEL    0x08000000u
+#define T_AREA   0x08010000u
+#define T_MAIN   0x08020000u
+#define T_SQPP   0x08030000u
+#define T_SQ     0x08031000u
+#define T_STACK  0x08040000u
+#define T_JREQ   0x08050000u
+#define T_BENTRY 0x08070000u  // 4 entries, stride 0x3000 (covers +0x2828 poster_slot; disjoint from T_CTX)
+#define T_BSTRIDE 0x3000u
 #define QID     11401u
 #define QID2    11402u
 #define SUMMARY "verdict=BLOCK missing=map:akumi/map/bird"
@@ -85,11 +92,13 @@ static struct {
     const char *name;
 } g_installed[8];
 static int g_ninstalled;
-static HostFn g_fn_start, g_fn_sel, g_fn_depart;
+static HostFn g_fn_start, g_fn_sel, g_fn_depart, g_fn_join;
 
-static int g_orig_start, g_orig_sel, g_orig_depart, g_orig_other;
-static int g_guest_start, g_guest_other;
-static uint32_t g_fn_start_ret;
+static int g_orig_start, g_orig_sel, g_orig_depart, g_orig_join, g_orig_other;
+static int g_guest_start, g_guest_entry, g_guest_other;
+static uint32_t g_fn_start_ret, g_fn_join_ret;
+static uint32_t g_slot_ips[4];
+static uint32_t g_board_entries[4];
 static int g_reenter;
 
 static int g_notices;
@@ -140,6 +149,7 @@ bool fnhook_set_outer(uint32_t addr, uint32_t detour) {
         if (addr == FN_START) g_fn_start = g_regs[i].fn;
         else if (addr == FN_SEL_UPDATE) g_fn_sel = g_regs[i].fn;
         else if (addr == FN_TOWN_DEPART) g_fn_depart = g_regs[i].fn;
+        else if (addr == FN_BOARD_JOIN) g_fn_join = g_regs[i].fn;
     }
     return true;
 }
@@ -152,6 +162,11 @@ void fnhook_call_original(Cpu *c, uint32_t addr) {
         g_orig_sel++;
     } else if (addr == FN_TOWN_DEPART) {
         g_orig_depart++;
+    } else if (addr == FN_BOARD_JOIN) {
+        g_orig_join++;
+        if (sane_ptr(c->r[1]) && (int8_t)LD8(c->r[1] + JOIN_REQ_STATE) == 0 && g_fn_join_ret == 0u)
+            ST8(c->r[1] + JOIN_REQ_STATE, 1);
+        c->r[0] = g_fn_join_ret;
     } else {
         g_orig_other++;
     }
@@ -165,6 +180,10 @@ void guest_call(Cpu *c, uint32_t addr) {
         if (g_reenter++ > 4 || !g_fn_start) return;
         g_fn_start(c);
         g_reenter--;
+    } else if (addr == FN_BOARD_ENTRY) {
+        g_guest_entry++;
+        uint32_t row = c->r[1];
+        c->r[0] = row < 4u ? g_board_entries[row] : 0u;
     } else {
         g_guest_other++;
     }
@@ -189,6 +208,10 @@ int ldn_players(uint32_t *ips, char (*names)[33], int max) {
         }
     }
     return n;
+}
+
+uint32_t ldn_slot_ip(int slot) {
+    return (slot >= 0 && slot < 4) ? g_slot_ips[slot] : 0u;
 }
 
 void overlay_notice_for(const char *title, const char *text, uint32_t ms) {
@@ -255,9 +278,12 @@ static void fake_reset(void) {
     memset(&gate_fake, 0, sizeof gate_fake);
     begin_elapsed = 0;
     gate_fake.begin_ret = RMHS_ERR_OK;
-    g_orig_start = g_orig_sel = g_orig_depart = g_orig_other = 0;
-    g_guest_start = g_guest_other = 0;
+    g_orig_start = g_orig_sel = g_orig_depart = g_orig_join = g_orig_other = 0;
+    g_guest_start = g_guest_entry = g_guest_other = 0;
     g_fn_start_ret = 1;
+    g_fn_join_ret = 0;
+    memset(g_slot_ips, 0, sizeof g_slot_ips);
+    memset(g_board_entries, 0, sizeof g_board_entries);
     g_reenter = 0;
     g_notices = 0;
     g_notice_title[0] = g_notice_text[0] = 0;
@@ -284,6 +310,7 @@ static void scenario(uint32_t qid) {
     ST32(T_SEL + SEL_ORDERED, qid);
     ST8(T_SEL + SEL_FLAGS, 0x01);
     memset(&g_dep, 0, sizeof g_dep);
+    memset(&g_join, 0, sizeof g_join);
 }
 
 static void snap_game(void) { memcpy(g_snap, G2H(T_SEL), sizeof g_snap); }
@@ -314,15 +341,39 @@ static void call_depart(void) {
     g_fn_depart(&c);
 }
 
+static uint32_t call_join(uint32_t req) {
+    Cpu c;
+    memset(&c, 0, sizeof c);
+    c.r[0] = T_AREA;
+    c.r[1] = req;
+    c.r[13] = T_STACK;
+    g_fn_join(&c);
+    return c.r[0];
+}
+
+static void setup_board_join(int row, uint32_t rec_id, uint32_t qid, uint32_t poster_slot, uint32_t poster_ip) {
+    uint32_t entry = T_BENTRY + (uint32_t)row * T_BSTRIDE;
+    memset(G2H(T_JREQ), 0, 0x100);
+    memset(G2H(entry), 0, T_BSTRIDE);
+    ST8(T_JREQ + JOIN_REQ_STATE, 0);
+    ST8(T_JREQ + JOIN_REQ_ROW, (uint8_t)row);
+    ST32(T_JREQ + JOIN_REQ_RECORD, rec_id);
+    ST32(entry, rec_id);
+    ST32(entry + BOARD_ENTRY_QUEST, qid);
+    ST32(entry + BOARD_ENTRY_SLOT, poster_slot);
+    g_board_entries[row] = entry;
+    if (poster_slot < 4u) g_slot_ips[poster_slot] = poster_ip;
+}
+
 // ---- tests ----------------------------------------------------------------------------------------------------
 static void test_hooks_installed(void) {
     puts("== hooks ==");
     g_nregs = 0;
     g_ninstalled = 0;
-    g_fn_start = g_fn_sel = g_fn_depart = NULL;
+    g_fn_start = g_fn_sel = g_fn_depart = g_fn_join = NULL;
     handshake_gate_init();
-    CHECK(g_ninstalled == 3, "three hooks installed (%d)", g_ninstalled);
-    CHECK(g_fn_start != NULL && g_fn_sel != NULL && g_fn_depart != NULL, "hook functions captured");
+    CHECK(g_ninstalled == 4, "four hooks installed (%d)", g_ninstalled);
+    CHECK(g_fn_start != NULL && g_fn_sel != NULL && g_fn_depart != NULL && g_fn_join != NULL, "hook functions captured");
     for (int i = 0; i < g_ninstalled; i++) {
         if (g_installed[i].addr == FN_START_)
             CHECK(g_installed[i].name && !strcmp(g_installed[i].name, "handshake:start_gate"), "start hook name");
@@ -330,10 +381,12 @@ static void test_hooks_installed(void) {
             CHECK(g_installed[i].name && !strcmp(g_installed[i].name, "handshake:sel_tick"), "selector tick hook name");
         else if (g_installed[i].addr == FN_TOWN_DEPART_)
             CHECK(g_installed[i].name && !strcmp(g_installed[i].name, "handshake:depart_gate"), "depart gate hook name");
+        else if (g_installed[i].addr == FN_BOARD_JOIN_)
+            CHECK(g_installed[i].name && !strcmp(g_installed[i].name, "handshake:join_gate"), "join gate hook name");
     }
     CHECK(g_installed[0].addr == FN_START_ && g_installed[1].addr == FN_SEL_UPDATE_ &&
-              g_installed[2].addr == FN_TOWN_DEPART_,
-          "install order start -> selector -> depart");
+              g_installed[2].addr == FN_TOWN_DEPART_ && g_installed[3].addr == FN_BOARD_JOIN_,
+          "install order start -> selector -> depart -> join");
 }
 
 // FN_START passthroughs: offline, in quest, no peers, no ordered quest, gate-begin failure.
@@ -913,14 +966,14 @@ static void test_context_changes(void) {
 }
 
 static void test_partial_install(void) {
-    const uint32_t failures_at[] = {FN_START_, FN_SEL_UPDATE_, FN_TOWN_DEPART_};
-    for (unsigned i = 0; i < 3; i++) {
+    const uint32_t failures_at[] = {FN_START_, FN_SEL_UPDATE_, FN_TOWN_DEPART_, FN_BOARD_JOIN_};
+    for (unsigned i = 0; i < 4; i++) {
         scenario(QID);
         g_nregs = g_ninstalled = 0;
-        g_fn_start = g_fn_sel = g_fn_depart = NULL;
+        g_fn_start = g_fn_sel = g_fn_depart = g_fn_join = NULL;
         g_fail_hook = failures_at[i];
         handshake_gate_init();
-        CHECK(g_ninstalled == 2, "two hooks remain when hook %u fails", i);
+        CHECK(g_ninstalled == 3, "three hooks remain when hook %u fails", i);
         gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
         gate_done(RMHS_OK, "ok");
         if (!g_fn_start || !g_fn_sel) {
@@ -932,10 +985,14 @@ static void test_partial_install(void) {
             call_start(T_SEL);
             handshake_gate_tick();
             call_sel(T_SEL);
-            CHECK(g_orig_start == 1 && !g_dep.ctx.quest_id, "start can resume without fallback hook");
+            CHECK(g_orig_start == 1 && (fallback_hooked ? g_dep.approved_depart : !g_dep.ctx.quest_id),
+                  "start can resume even if hook %u failed", i);
         }
     }
     g_fail_hook = 0;
+    g_nregs = g_ninstalled = 0;
+    g_fn_start = g_fn_sel = g_fn_depart = g_fn_join = NULL;
+    handshake_gate_init();
 }
 
 // Use the production native slot/GUID checks with a small live peer table in the fake guest window.
@@ -1283,6 +1340,161 @@ static void test_midjoin_deadline(void) {
     }
 }
 
+static void test_board_join_gate(void) {
+    puts("== W1: FN_BOARD_JOIN (RMHS_MODE_JOIN) ==");
+
+    /* 1. Passthroughs: offline, 0 peers, in_quest, state!=0, mismatched record_id, quest_id==0, begin error. */
+    scenario(0);
+    setup_board_join(0, 0x1111u, QID, 0, g_players[0]);
+    g_net_up = false;
+    CHECK(call_join(T_JREQ) == 0u && g_orig_join == 1 && gate_fake.begins == 0, "offline join bypasses gate");
+
+    scenario(0);
+    setup_board_join(0, 0x1111u, QID, 0, g_players[0]);
+    g_nplayers = 0;
+    CHECK(call_join(T_JREQ) == 0u && g_orig_join == 1 && gate_fake.begins == 0, "0-peer join bypasses gate");
+
+    scenario(0);
+    setup_board_join(0, 0x1111u, QID, 0, g_players[0]);
+    ST32(T_SQ + SQ_ACTIVE, 1);
+    CHECK(call_join(T_JREQ) == 0u && g_orig_join == 1 && gate_fake.begins == 0, "in-quest join bypasses gate");
+
+    scenario(0);
+    setup_board_join(0, 0x1111u, QID, 0, g_players[0]);
+    ST8(T_JREQ + JOIN_REQ_STATE, 1);
+    g_fn_join_ret = 1u;
+    CHECK(call_join(T_JREQ) == 1u && g_orig_join == 1 && gate_fake.begins == 0, "state!=0 passes straight through");
+
+    scenario(0);
+    setup_board_join(0, 0x1111u, QID, 0, g_players[0]);
+    ST32(T_JREQ + JOIN_REQ_RECORD, 0x9999u);
+    g_fn_join_ret = 3u;
+    CHECK(call_join(T_JREQ) == 3u && g_orig_join == 1 && gate_fake.begins == 0, "mismatched record_id bypasses gate");
+
+    scenario(0);
+    setup_board_join(0, 0x1111u, 0, 0, g_players[0]);
+    CHECK(call_join(T_JREQ) == 0u && g_orig_join == 1 && gate_fake.begins == 0, "quest_id=0 bypasses gate");
+
+    scenario(0);
+    setup_board_join(0, 0x1111u, QID, 0, g_players[0]);
+    gate_script(RMHS_ERR_ARG, RMHS_GATE_DONE, -1);
+    CHECK(call_join(T_JREQ) == 0u && g_orig_join == 1 && gate_fake.begins == 1, "begin error fails open to original");
+
+    /* 2. Immediate OK with exact poster_slot -> IP targeting. */
+    scenario(0);
+    setup_board_join(1, 0x2222u, QID, 0, 0xA9FE0001u);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_OK, "OK peers=1");
+    CHECK(call_join(T_JREQ) == 0u && g_orig_join == 1 && gate_fake.begins == 1, "immediate OK calls original");
+    CHECK(gate_fake.mode == RMHS_MODE_JOIN && gate_fake.quest == QID && gate_fake.target == 0xA9FE0001u,
+          "immediate OK targets poster IP");
+    CHECK(LD8(T_JREQ + JOIN_REQ_STATE) == 1 && g_notices == 0 && !g_join.pending, "state advanced 0->1, no notice");
+
+    /* 3. Immediate DEGRADE warns and allows. */
+    scenario(0);
+    setup_board_join(2, 0x3333u, QID, 1, 0xA9FE0002u);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_DEGRADE, "DEGRADE peers=1 cosmetic=equipment:100");
+    CHECK(call_join(T_JREQ) == 0u && g_orig_join == 1 && g_notices == 1 &&
+              !strcmp(g_notice_title, "Mod Handshake Warning") && g_notice_ms == 5000,
+          "immediate DEGRADE warns and allows");
+
+    /* 4. Immediate BLOCK cancels cleanly (r0=3), original not called, req->state stays 0. */
+    scenario(0);
+    setup_board_join(0, 0x4444u, QID, 0, 0xA9FE0001u);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_BLOCK, SUMMARY);
+    CHECK(call_join(T_JREQ) == 3u && g_orig_join == 0 && LD8(T_JREQ + JOIN_REQ_STATE) == 0 && !g_join.pending,
+          "immediate BLOCK returns 3 without calling original");
+    CHECK(g_notices == 1 && !strcmp(g_notice_title, "Quest Join Blocked (Mod Handshake)") &&
+              !strcmp(g_notice_text, SUMMARY) && g_notice_ms == 7000,
+          "immediate BLOCK shows join blocked notice");
+
+    /* 5. Async PENDING -> PENDING -> OK: non-blocking poll returns 0 twice, then calls original on DONE/OK. */
+    scenario(0);
+    setup_board_join(0, 0x5555u, QID, 0, 0xA9FE0001u);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_PENDING);
+    gate_more(RMHS_GATE_DONE);
+    gate_done(RMHS_OK, "OK peers=1");
+    CHECK(call_join(T_JREQ) == 0u && g_orig_join == 0 && g_join.pending && LD8(T_JREQ + JOIN_REQ_STATE) == 0,
+          "async poll 1: returns 0 pending");
+    CHECK(call_join(T_JREQ) == 0u && g_orig_join == 0 && g_join.pending && gate_fake.begins == 1,
+          "async poll 2: stays pending without re-begin");
+    CHECK(call_join(T_JREQ) == 0u && g_orig_join == 1 && !g_join.pending && LD8(T_JREQ + JOIN_REQ_STATE) == 1,
+          "async poll 3: DONE/OK calls original and clears pending");
+
+    /* 6. Async PENDING -> BLOCK: returns 3, shows notice, does not call original. */
+    scenario(0);
+    setup_board_join(0, 0x6666u, QID, 2, 0u);  // unknown slot IP -> fallback target_ip=0
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_BLOCK, SUMMARY);
+    CHECK(call_join(T_JREQ) == 0u && g_join.pending && gate_fake.target == 0u,
+          "unknown poster slot falls back to target_ip=0");
+    CHECK(call_join(T_JREQ) == 3u && g_orig_join == 0 && !g_join.pending && g_notices == 1 &&
+              !strcmp(g_notice_title, "Quest Join Blocked (Mod Handshake)"),
+          "async BLOCK returns 3 and shows notice");
+
+    /* 7. Async PENDING -> DEGRADE: warns and proceeds. */
+    scenario(0);
+    setup_board_join(3, 0x7777u, QID, 0, 0xA9FE0001u);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_DONE);
+    gate_done(RMHS_DEGRADE, "DEGRADE peers=1 cosmetic=map:78");
+    CHECK(call_join(T_JREQ) == 0u && g_join.pending, "async DEGRADE starts pending");
+    CHECK(call_join(T_JREQ) == 0u && g_orig_join == 1 && !g_join.pending && g_notices == 1 &&
+              !strcmp(g_notice_title, "Mod Handshake Warning"),
+          "async DEGRADE warns and calls original");
+
+    /* 8. Context change mid-PENDING (different quest on same row) restarts cleanly with a new begin. */
+    scenario(0);
+    setup_board_join(0, 0x8888u, QID, 0, 0xA9FE0001u);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_PENDING);
+    CHECK(call_join(T_JREQ) == 0u && g_join.pending && gate_fake.begins == 1, "initial join pending");
+    setup_board_join(0, 0x8889u, QID2, 0, 0xA9FE0001u);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_OK, "OK peers=1");
+    CHECK(call_join(T_JREQ) == 0u && gate_fake.begins == 2 && gate_fake.quest == QID2 && g_orig_join == 1 &&
+              !g_join.pending,
+          "context change restarts join gate for new quest");
+
+    /* 9. Preemption mid-PENDING (host gate switched to another mode/request_id) cancels join cleanly (r0=3). */
+    scenario(0);
+    setup_board_join(0, 0x9991u, QID, 0, 0xA9FE0001u);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_PENDING);
+    CHECK(call_join(T_JREQ) == 0u && g_join.pending, "preempt test starts pending");
+    gate_fake.res.mode = RMHS_MODE_MIDJOIN;
+    CHECK(call_join(T_JREQ) == 3u && g_orig_join == 0 && !g_join.pending && g_notices == 0,
+          "preempted join cancels cleanly with r0=3");
+
+    /* 10. handshake_gate_tick cleans up stale g_join when going offline. */
+    scenario(0);
+    setup_board_join(0, 0x9992u, QID, 0, 0xA9FE0001u);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_PENDING, RMHS_GATE_PENDING);
+    CHECK(call_join(T_JREQ) == 0u && g_join.pending, "tick cleanup test starts pending");
+    g_net_up = false;
+    handshake_gate_tick();
+    CHECK(!g_join.pending, "handshake_gate_tick clears g_join when offline");
+
+    /* 11. W2 UX: overlay notice prefers per-item detail over coarse summary on BLOCK and DEGRADE. */
+    scenario(0);
+    setup_board_join(0, 0x9993u, QID, 0, 0xA9FE0001u);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_BLOCK, "BLOCK peers=1");
+    snprintf(gate_fake.res.detail, sizeof gate_fake.res.detail,
+             "[10.0.0.2] missing map akumi/map/volcano. Align the listed mod(s) or choose a v1-compatible quest.");
+    CHECK(call_join(T_JREQ) == 3u && g_notices == 1 &&
+              strstr(g_notice_text, "missing map akumi/map/volcano") != NULL,
+          "join BLOCK notice shows per-item detail text");
+
+    scenario(QID);
+    gate_script(RMHS_ERR_OK, RMHS_GATE_DONE, -1);
+    gate_done(RMHS_DEGRADE, "DEGRADE peers=1");
+    snprintf(gate_fake.res.detail, sizeof gate_fake.res.detail,
+             "[10.0.0.2] cosmetic fallback equipment akumi/equip/cape. Optional behavior may degrade; you may continue.");
+    CHECK(call_start(T_SEL) == 1u && g_notices == 1 &&
+              strstr(g_notice_text, "cosmetic fallback equipment akumi/equip/cape") != NULL,
+          "depart DEGRADE notice shows per-item detail text");
+}
+
 int main(void) {
     // Fake guest window: covers the gate's fixed globals (0x1a38d28..0x1a99458) and the test objects (0x08000000..).
     enum { WIN_LO = 0x01800000, WIN_SIZE = 0x06a00000 };
@@ -1313,6 +1525,7 @@ int main(void) {
     test_ordering_edges();
     test_midjoin_deadline();
     test_partial_install();
+    test_board_join_gate();
 
     free(win);
     printf("handshake-gate: %d checks, %d failures\n", checks, failures);

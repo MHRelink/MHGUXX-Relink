@@ -586,6 +586,26 @@ end
         e, _ = self.errors(d2)
         self.assertTrue(any("native = " in x for x in e), e)
 
+    def test_utf8_chinese_mod_ids(self):
+        self.make(mod="中文基础库", fields={"id": "中文基础库", "name": "中文基础库"})
+        d = self.make(
+            mod="显血插件",
+            fields={"id": "显血插件", "name": "显血插件", "provides": "血量显示"},
+            extra="[dependencies]\n中文基础库 = >=1.0.0\n[load_order]\nafter = 中文基础库\n",
+        )
+        e, w = self.errors(d)
+        self.assertEqual(e, [])
+        self.assertEqual(w, [])
+        # > 48 UTF-8 bytes (17 CJK chars = 51 bytes) must be rejected
+        too_long = "中" * 17
+        d_long = self.make(mod=too_long, fields={"id": too_long, "name": "Long"})
+        e, _ = self.errors(d_long)
+        self.assertTrue(any("up to 48 UTF-8 bytes" in x for x in e), e)
+        # Path traversal in id still rejected
+        d_bad = self.make(mod="bad-dot", fields={"id": "a..b", "name": "Bad"})
+        e, _ = self.errors(d_bad)
+        self.assertTrue(any("up to 48 UTF-8 bytes" in x for x in e), e)
+
 
 if __name__ == "__main__":
     unittest.main()

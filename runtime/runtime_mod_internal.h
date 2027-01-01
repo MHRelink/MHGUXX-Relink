@@ -38,7 +38,7 @@ enum {
 
 struct RmMod {
     RmHost *host;
-    char id[32];
+    char id[64];
     char name[64];
     char version[16];
     char dir[PATH_MAX];
