@@ -182,7 +182,10 @@ const GAME: u32 = 0x188ca48;
 const LOBBY: u32 = 0x18979f0;
 const MAIN: u32 = 0x2126498;
 const SELECTOR: u32 = 0x188ae38;
-const VTABLES: [u32; 5] = [0x17301fc, 0x1730258, 0x17302b4, 0x1730310, 0x173036c];
+// Indexed by sGameControl+0x4c: 0 Hub (offline), 1..4 villages, 5 Ranch, 6 Soaratorium, 7 Hunters' Pub (offline).
+const VTABLES: [u32; 8] = [
+    0x1730144, 0x17301fc, 0x1730258, 0x17302b4, 0x1730310, 0x173036c, 0x17303c8, 0x1730424,
+];
 
 // A posted quest owns the departure path. Do not consume it or transport its flags.
 fn can_move(lobby: u32) -> bool {
@@ -212,8 +215,8 @@ fn position() -> Option<(u32, u8, u8)> {
         let top: u32 = read(main, 14376 + (depth - 1) * 4);
         let town: u8 = read(game, 0x4c);
         if top == 0
-            || !(1..=5).contains(&town)
-            || read::<u32>(top, 0) != text() + VTABLES[usize::from(town - 1)]
+            || usize::from(town) >= VTABLES.len()
+            || read::<u32>(top, 0) != text() + VTABLES[usize::from(town)]
             || read::<u32>(top, 0xb8) != 1
         {
             return None;
@@ -376,9 +379,7 @@ unsafe fn change(area: u32) -> u32 {
     let slot = TOWNS.with(|r| {
         r.queued = None;
         // A hunt returns through archive loading before GU enters the town.
-        r.returning = if kind == 2 && offline
-            && r.get(r.active).is_some_and(|e| e.counter.is_some())
-        {
+        r.returning = if kind == 2 && offline {
             r.active
         } else {
             0
