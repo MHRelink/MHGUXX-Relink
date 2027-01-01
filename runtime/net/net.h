@@ -146,7 +146,8 @@ struct RmHsGateResult;
 void handshake_init(void);       // main.c: after runtime_mods_init (identity mapping loaded), before the game starts
 void handshake_shutdown(void);   // clean exit: close the UDP socket (report then formats handshake:null)
 void handshake_tick(void);       // each frame, from the game's input polling (same place as hitsync_tick)
-void handshake_udp_received(uint32_t src_ip, const uint8_t *data, size_t len);  // vsock_deliver intercept, port 47360
+void handshake_udp_received(uint32_t src_ip, const uint8_t *data, size_t len);  // vsock_deliver intercept, active port
+void handshake_aux_received(const void *data, uint32_t len);  // optional native-LDN F_AUX 0xF0 acceleration path
 int handshake_gate_begin(uint8_t mode, const struct RmHsTaskInfo *task, uint32_t target_ip);
 int handshake_gate_poll(struct RmHsGateResult *out);
 void handshake_gate_cancel(void);

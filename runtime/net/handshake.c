@@ -40,6 +40,7 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static bool g_mu_recursive;   // recursive: a broadcast send loops back into handshake_udp_received on this thread
 static int g_initialized;     // atomic flag, also guards against receive before init / after shutdown
 static int g_enabled;         // atomic copy of the switch: makes disabled ticks a single load
+static int g_aux_enabled;     // atomic copy of MHGU_RM_HANDSHAKE_AUX=1 (opt-in native-LDN F_AUX 0xF0 mirror)
 static int g_udp_fd = -1;     // virtual UDP socket bound to active handshake port (-1: not open)
 static uint16_t g_udp_port;
 static uint16_t g_cfg_port = RM_HANDSHAKE_UDP_PORT;  // atomic: active handshake port (MHGU_RM_HANDSHAKE_PORT or 47360)
@@ -66,6 +67,17 @@ static uint64_t hs_now_ms(void *ctx) {
     return plat_now_ns() / 1000000ull;
 }
 
+static void hs_send_aux_mirror(const uint8_t *frame, size_t len) {
+    uint8_t aux[RMHS_AUX_MAX_FRAME];
+    size_t aux_len = 0;
+    uint32_t own_ip;
+    if (!__atomic_load_n(&g_aux_enabled, __ATOMIC_ACQUIRE) || ldn_crossplay()) return;
+    own_ip = ldn_own_ip();
+    if (!own_ip) return;
+    if (rm_hs_aux_wrap(own_ip, frame, len, aux, sizeof aux, &aux_len) == RMHS_ERR_OK)
+        ldn_send_aux(aux, (uint32_t)aux_len);
+}
+
 static bool hs_send_broadcast(void *ctx, const uint8_t *frame, size_t len) {
     int fd = g_udp_fd;
     uint16_t port = handshake_udp_port();
@@ -73,6 +85,7 @@ static bool hs_send_broadcast(void *ctx, const uint8_t *frame, size_t len) {
     if (fd < 0 || !frame || len == 0 || len > RMHS_MAX_FRAME) return false;
     {   // virtual UDP broadcast; ldn_send loops the broadcast back to us synchronously (dropped as self by the core)
         int r = vsock_host_sendto(fd, frame, (uint32_t)len, 0xFFFFFFFFu, port);
+        hs_send_aux_mirror(frame, len);
         return r == (int)len;
     }
 }
@@ -101,6 +114,7 @@ static bool hs_send_unicast(void *ctx, uint32_t to_ip, const uint8_t *frame, siz
     {
         uint32_t dst = to_ip ? to_ip : 0xFFFFFFFFu;
         int r = vsock_host_sendto(fd, frame, (uint32_t)len, dst, port);
+        hs_send_aux_mirror(frame, len);
         return r == (int)len;
     }
 }
@@ -206,7 +220,9 @@ void handshake_init(void) {
     {
         const char *port_env = getenv("MHGU_RM_HANDSHAKE_PORT");
         uint16_t port = rm_hs_port_from_env(port_env, RM_HANDSHAKE_UDP_PORT);
+        bool aux_on = rm_hs_aux_from_env(getenv("MHGU_RM_HANDSHAKE_AUX"));
         __atomic_store_n(&g_cfg_port, port, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_aux_enabled, aux_on ? 1 : 0, __ATOMIC_RELEASE);
         if (port_env && port_env[0] && port == RM_HANDSHAKE_UDP_PORT && strcmp(port_env, "47360") != 0)
             LOG("[rm] handshake: ignoring invalid/reserved MHGU_RM_HANDSHAKE_PORT='%s'; using %u\n",
                 port_env, (unsigned)RM_HANDSHAKE_UDP_PORT);
@@ -216,8 +232,9 @@ void handshake_init(void) {
                 LOG("[rm] handshake: enabled, but virtual UDP port %u could not be opened; HELLO sends will fail\n",
                     (unsigned)port);
             else
-                LOG("[rm] handshake: enabled (protocol 1, UDP port %u, instance 0x%016llx, detail_log=%s)\n",
-                    (unsigned)g_udp_port, (unsigned long long)rm_hs_host_instance(&g_hs), cfg.detail_log ? "on" : "off");
+                LOG("[rm] handshake: enabled (protocol 1, UDP port %u, aux=%s, instance 0x%016llx, detail_log=%s)\n",
+                    (unsigned)g_udp_port, aux_on ? "on" : "off", (unsigned long long)rm_hs_host_instance(&g_hs),
+                    cfg.detail_log ? "on" : "off");
         } else {
             LOG("[rm] handshake: disabled (MHGU_RM_HANDSHAKE=0); no HELLO sent\n");
         }
@@ -239,6 +256,7 @@ void handshake_shutdown(void) {
     }
     __atomic_store_n(&g_initialized, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&g_enabled, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_aux_enabled, 0, __ATOMIC_RELEASE);
     if (g_udp_fd >= 0) {
         vsock_host_close(g_udp_fd);
         g_udp_fd = -1;
@@ -260,6 +278,19 @@ void handshake_udp_received(uint32_t src_ip, const uint8_t *data, size_t len) {
     if (!__atomic_load_n(&g_initialized, __ATOMIC_ACQUIRE)) return;
     pthread_mutex_lock(&g_mu);
     if (__atomic_load_n(&g_initialized, __ATOMIC_ACQUIRE)) rm_hs_host_receive(&g_hs, src_ip, data, len);
+    pthread_mutex_unlock(&g_mu);
+}
+
+void handshake_aux_received(const void *data, uint32_t len) {
+    uint32_t src_ip = 0;
+    const uint8_t *frame = NULL;
+    size_t frame_len = 0;
+    if (!data || len < RMHS_AUX_HEAD + RMHS_HEADER_SIZE) return;
+    if (((const uint8_t *)data)[0] != RMHS_AUX_MAGIC) return;
+    if (!__atomic_load_n(&g_initialized, __ATOMIC_ACQUIRE)) return;
+    if (rm_hs_aux_unwrap((const uint8_t *)data, (size_t)len, &src_ip, &frame, &frame_len) != RMHS_ERR_OK) return;
+    pthread_mutex_lock(&g_mu);
+    if (__atomic_load_n(&g_initialized, __ATOMIC_ACQUIRE)) rm_hs_host_receive(&g_hs, src_ip, frame, frame_len);
     pthread_mutex_unlock(&g_mu);
 }
 

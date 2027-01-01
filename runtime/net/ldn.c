@@ -283,6 +283,7 @@ typedef struct {
     uint8_t game_slot;            // the game's player slot its messages say it has, + 1 (0: not known; see aux_from)
     bool claim_refused;           // it said it is a slot another link holds (aux_from)
     uint64_t mods_free_at;        // its mod lists: when the rate bucket is full again (aux_from)
+    uint64_t hs_free_at;          // its RM handshake F_AUX 0xF0 rate bucket (aux_from)
     bool aux_dropped;             // (for the log: one of its messages was dropped)
     uint8_t account[8], mac[6];   // from its hello (account all zeros: an older build)
 } Link;
@@ -1360,6 +1361,7 @@ static void *station_thread(void *arg) {
             friends_aux_received(buf, (uint32_t)n);
             mods_aux_received(buf, (uint32_t)n);
             voice_aux_received(buf, (uint32_t)n);
+            handshake_aux_received(buf, (uint32_t)n);
             for (int i = 1; i < MAX_NODES; i++)
                 if (i != slot && L.nodes[i].alive) link_send(&L.nodes[i], F_AUX, buf, (uint32_t)n, NULL, 0);
         }
@@ -3522,6 +3524,7 @@ static void *uplink_thread(void *arg) {
             friends_aux_received(buf, (uint32_t)n);
             mods_aux_received(buf, (uint32_t)n);
             voice_aux_received(buf, (uint32_t)n);
+            handshake_aux_received(buf, (uint32_t)n);
         }
     }
     L.uth_run = false;
@@ -4413,6 +4416,15 @@ static bool aux_from(Link *l, int self, const uint8_t *m, int n) {
         if (l->mods_free_at < now) l->mods_free_at = now;
         ok = l->mods_free_at + 1000000000ull <= now + 3000000000ull;
         if (ok) l->mods_free_at += 1000000000ull;
+    }
+    else if (m[0] == 0xF0u) {  // RM handshake F_AUX (W3): 8-byte envelope + frozen RMHS frame, own IP only, 8/s + 16 burst
+        uint64_t now = plat_now_ns();
+        ok = n >= 20 && n <= 1032 && m[1] == 1 && m[2] == 0 && m[3] == 0 && rd32(m + 4) == l->ip;
+        if (ok) {
+            if (l->hs_free_at < now) l->hs_free_at = now;
+            ok = l->hs_free_at + 125000000ull <= now + 2000000000ull;
+            if (ok) l->hs_free_at += 125000000ull;
+        }
     }
     else if (s > 3) ok = false;
     else if (s >= 0) {

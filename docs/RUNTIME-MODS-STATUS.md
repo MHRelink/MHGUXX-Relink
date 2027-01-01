@@ -6,6 +6,8 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+> **2027-01-01（V18 B4-min W3 剩余：可选 `F_AUX 0xF0` 加速传输；仅离线，非实机）**：`runtime/mod_handshake.{h,c}` 新增 `RMHS_AUX_MAGIC (0xF0)` 8 字节封装、`rm_hs_aux_from_env()`（`MHGU_RM_HANDSHAKE_AUX=1`，默认关闭）与 `rm_hs_aux_wrap/unwrap()`；`runtime/net/handshake.c` 保持 UDP 为主路径，启用且非 crossplay 时经 `ldn_send_aux()` 镜像发送并通过 `handshake_aux_received()` 解包回灌；`runtime/net/ldn.c` 在 `aux_from()` 校验 `0xF0` 帧长/版本/保留位/`src_ip == l->ip` 防伪造并施加 8/s + 16 突发限速；`test-handshake` **1433/0**（+29）、`make ci` 与 Linux 主程序链接通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）/wire format**；未实机（归入 W4 / W13 V6）。详见 [证据](evidence/2027-01-01-abi-v18-w3-faux.md)。
+
 > **2027-01-01（WASM 可选特效播放 V1）**　[接入指南](WASM-EFFECTS.md) 与 [验证记录](evidence/2027-01-01-wasm-effects.md)。用 WAMR 测试了批量命令、回执、隔离和回退，用 Windows 离屏 Vulkan 验证了单模组、双模组、混用 Native 客户端和中途卸载。未进行游戏内或移动设备验收。
 
 > **2027-01-01（V18 W11 SDK 工具链：`rmod_new.py` `--v18`/UTF-8 与 `rmod_list.py` V18 元数据/目录解耦；仅离线）**：`sdk/runtime-mod/rmod_new.py` 新增 `--abi 5|18` / `--v18` 原生 V18 脚手架（`native_abi_min/max = 18`、`requires_capabilities = 0x0001@1, 0x0002@1`、`capability_query`/`environment_get`/`lifecycle_register`）并对齐 `valid_mod_id()` 支持中文/UTF-8 ID；`sdk/runtime-mod/rmod_list.py` 暴露 `native_abi` 与 `capabilities`（JSON + 人读）并按逻辑 `id` 优先匹配 `enabled.txt`（支持中文目录名与逻辑 ID 不同）；`test_rmod_new.py` 6 OK、`test_rmod_list.py` 19 OK、`make ci` 与 `test-docs-links` 全通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）**。详见 [证据](evidence/2027-01-01-abi-v18-w11-sdk-tools-v18-utf8.md)。

@@ -387,6 +387,25 @@ bool rm_hs_detail_log_from_env(const char *value);
  * 47321/47322/47350). Returns `default_port` on NULL, empty, invalid, out-of-range, or reserved collision. */
 uint16_t rm_hs_port_from_env(const char *value, uint16_t default_port);
 
+/* Optional native-LDN F_AUX acceleration path (W3): magic 0xF0 (0xE5..0xED existing features, 0xEE voice, 0xEF names).
+ * Envelope: [0]=magic 0xF0, [1]=version 1, [2..3]=0 reserved, [4..7]=src_ip (LE), followed by the frozen RMHS wire
+ * frame verbatim. Opt-in via MHGU_RM_HANDSHAKE_AUX=1 (default off); UDP remains the primary path for crossplay. */
+#define RMHS_AUX_MAGIC     0xF0u
+#define RMHS_AUX_VERSION   1u
+#define RMHS_AUX_HEAD      8u
+#define RMHS_AUX_MAX_FRAME (RMHS_AUX_HEAD + RMHS_MAX_FRAME)
+
+/* Exact "1" -> true; NULL/""/anything else -> false (default off). */
+bool rm_hs_aux_from_env(const char *value);
+
+/* Wrap a frozen RMHS wire frame into an F_AUX 0xF0 envelope. Returns 0 or RMHS_ERR_ARG / RMHS_ERR_BOUNDS. */
+int rm_hs_aux_wrap(uint32_t src_ip, const uint8_t *frame, size_t frame_len, uint8_t *out, size_t out_cap,
+                   size_t *out_len);
+
+/* Validate and unwrap an F_AUX 0xF0 envelope (zero-copy view into `aux`). Returns 0 or RMHS_ERR_ARG / RMHS_ERR_MALFORMED. */
+int rm_hs_aux_unwrap(const uint8_t *aux, size_t aux_len, uint32_t *out_src_ip, const uint8_t **out_frame,
+                     size_t *out_len);
+
 /* True when `key` is 1..RMHS_KEY_MAX bytes of [A-Za-z0-9._:/-] (no NUL); NULL/empty/invalid -> false. */
 bool rm_hs_key_valid(const char *key);
 

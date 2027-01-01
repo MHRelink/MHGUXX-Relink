@@ -3736,8 +3736,81 @@ static void test_end_to_end_wire(void) {
     }
 }
 
+static void test_aux_envelope(void) {
+    uint8_t frame[RMHS_MAX_FRAME];
+    uint8_t aux[RMHS_AUX_MAX_FRAME];
+    size_t flen = 0, alen = 0;
+    uint32_t src_ip = 0;
+    const uint8_t *inner = NULL;
+    size_t inner_len = 0;
+    RmHsHello h, decoded;
+    uint8_t dig[16];
+
+    /* MHGU_RM_HANDSHAKE_AUX switch: only exact "1" enables. */
+    CHECK(rm_hs_aux_from_env("1") == true);
+    CHECK(rm_hs_aux_from_env(NULL) == false);
+    CHECK(rm_hs_aux_from_env("") == false);
+    CHECK(rm_hs_aux_from_env("0") == false);
+    CHECK(rm_hs_aux_from_env("true") == false);
+    CHECK(rm_hs_aux_from_env("on") == false);
+    CHECK(rm_hs_aux_from_env(" 1") == false);
+    CHECK(rm_hs_aux_from_env("01") == false);
+
+    /* Wrap & unwrap a real HELLO wire frame verbatim. */
+    memset(&h, 0, sizeof h);
+    memset(dig, 0xAB, sizeof dig);
+    h.instance = 0x123456789ABCDEF0ull;
+    h.ip = 0x0A000011u;
+    h.abi_actual = 18;
+    h.abi_min = 13;
+    h.abi_max = 18;
+    h.content_fmt = 1;
+    h.wid_ver = 2;
+    h.save_ver = 3;
+    h.icon_bits = 8;
+    h.mapping_version = 4;
+    memcpy(h.mapping_digest, dig, 16);
+    int enc_len = rm_hs_encode_hello(frame, sizeof frame, &h);
+    CHECK(enc_len >= (int)RMHS_HEADER_SIZE);
+    flen = (size_t)enc_len;
+
+    CHECK(rm_hs_aux_wrap(h.ip, frame, flen, aux, sizeof aux, &alen) == RMHS_ERR_OK);
+    CHECK(alen == RMHS_AUX_HEAD + flen);
+    CHECK(aux[0] == RMHS_AUX_MAGIC && aux[1] == RMHS_AUX_VERSION && aux[2] == 0 && aux[3] == 0);
+
+    CHECK(rm_hs_aux_unwrap(aux, alen, &src_ip, &inner, &inner_len) == RMHS_ERR_OK);
+    CHECK(src_ip == h.ip);
+    CHECK(inner == aux + RMHS_AUX_HEAD);
+    CHECK(inner_len == flen);
+    CHECK(rm_hs_decode_hello(inner, inner_len, &decoded) == RMHS_ERR_OK);
+    CHECK(decoded.instance == h.instance && decoded.ip == h.ip && decoded.mapping_version == 4);
+
+    /* Reject bad args / overflow / malformed envelopes. */
+    CHECK(rm_hs_aux_wrap(0, frame, flen, aux, sizeof aux, &alen) == RMHS_ERR_ARG);
+    CHECK(rm_hs_aux_wrap(h.ip, frame, RMHS_HEADER_SIZE - 1, aux, sizeof aux, &alen) == RMHS_ERR_ARG);
+    CHECK(rm_hs_aux_wrap(h.ip, frame, RMHS_MAX_FRAME + 1, aux, sizeof aux, &alen) == RMHS_ERR_ARG);
+    CHECK(rm_hs_aux_wrap(h.ip, frame, flen, aux, RMHS_AUX_HEAD + flen - 1, &alen) == RMHS_ERR_BOUNDS);
+
+    CHECK(rm_hs_aux_unwrap(NULL, alen, &src_ip, &inner, &inner_len) == RMHS_ERR_ARG);
+    CHECK(rm_hs_aux_unwrap(aux, RMHS_AUX_HEAD + RMHS_HEADER_SIZE - 1, &src_ip, &inner, &inner_len) == RMHS_ERR_MALFORMED);
+    CHECK(rm_hs_aux_unwrap(aux, RMHS_AUX_MAX_FRAME + 1, &src_ip, &inner, &inner_len) == RMHS_ERR_MALFORMED);
+
+    aux[0] = 0xEE; /* voice magic */
+    CHECK(rm_hs_aux_unwrap(aux, alen, &src_ip, &inner, &inner_len) == RMHS_ERR_MALFORMED);
+    aux[0] = RMHS_AUX_MAGIC;
+    aux[1] = 2; /* unknown version */
+    CHECK(rm_hs_aux_unwrap(aux, alen, &src_ip, &inner, &inner_len) == RMHS_ERR_MALFORMED);
+    aux[1] = RMHS_AUX_VERSION;
+    aux[2] = 1; /* non-zero reserved */
+    CHECK(rm_hs_aux_unwrap(aux, alen, &src_ip, &inner, &inner_len) == RMHS_ERR_MALFORMED);
+    aux[2] = 0;
+    aux[4] = aux[5] = aux[6] = aux[7] = 0; /* zero src_ip */
+    CHECK(rm_hs_aux_unwrap(aux, alen, &src_ip, &inner, &inner_len) == RMHS_ERR_MALFORMED);
+}
+
 int main(void) {
     test_switch_and_helpers();
+    test_aux_envelope();
     test_golden_hello();
     test_hello_unknown_tlv_and_reject();
     test_query_roundtrip_and_golden();
