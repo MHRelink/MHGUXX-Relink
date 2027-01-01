@@ -86,7 +86,7 @@ endif
 RT_HDRS += $(RM_LUA_HDRS)
 
 # Phase 2 WASM backend: WAMR 2.3.0 (vendored third_party/wamr; asmjit vendored for offline build).
-# Linux desktop: fast-jit + interp; Android: interp-only (fast-jit is x86-64 only); OHOS/Windows: stub.
+# Linux desktop: fast-jit + interp; Android: interp-only (fast-jit is x86-64 only); Windows: interp + AOT.
 RM_WASM ?= $(if $(filter linux android windows,$(PLATFORM)),1,0)
 ifeq ($(RM_WASM),1)
   WAMR_ROOT    := third_party/wamr
@@ -553,6 +553,14 @@ test-runtime-pcm:
 # a 1024-row buffer on the stack, exceeding MinGW's default 2 MiB reserve.
 ifeq ($(PLATFORM),windows)
 test-runtime-mod: private RTFLAGS += -Wl,--stack,8388608
+ifeq ($(RM_WASM),1)
+.PHONY: test-wamr-windows
+test-wamr-windows: $(WAMR_LIB)
+	@mkdir -p $(O)/runtime-mod-test
+	$(CC) -std=gnu11 -O2 $(WAMR_INC) tests/test_wamr_windows.c $(WAMR_LIB) -lstdc++ -lws2_32 -lbcrypt -lm -pthread -o $(O)/runtime-mod-test/test-wamr-windows.exe
+	$(O)/runtime-mod-test/test-wamr-windows.exe
+test-runtime-mod: test-wamr-windows
+endif
 endif
 .PHONY: test-runtime-mod
 test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o
@@ -812,7 +820,7 @@ $(WAMR_LIB): $(WAMR_ROOT)/product-mini/platforms/android/CMakeLists.txt $(WAMR_R
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
 else ifeq ($(PLATFORM),windows)
 # Windows: minimal CMake project over WAMR's windows platform (interp + AOT; no Fast-JIT/WASI/libc).
-$(WAMR_LIB): $(WAMR_ROOT)/core/shared/platform/windows/shared_platform.cmake scripts/wamr-windows/CMakeLists.txt
+$(WAMR_LIB): $(WAMR_ROOT)/core/shared/platform/windows/shared_platform.cmake $(WAMR_ROOT)/core/shared/platform/windows/platform_internal.h scripts/wamr-windows/CMakeLists.txt
 	@mkdir -p $(WAMR_BUILD)
 	cmake -S scripts/wamr-windows -B $(WAMR_BUILD) -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=$(CC) -DCMAKE_CXX_COMPILER=$(CXX) -DWAMR_ROOT_DIR=$(abspath $(WAMR_ROOT)) > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
