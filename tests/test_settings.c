@@ -149,8 +149,8 @@ int main(int argc, char **argv) {
     assert(!strcmp(settings_text(8, "Language"), "語言"));  // Traditional Chinese (language 8)
     assert(!strcmp(settings_text(8, "SETTINGS"), "設定"));
     assert(!strcmp(settings_text(8, "Misc"), "雜項"));
-    assert(!strcmp(settings_text(9, "SETTINGS"), "设置（迫真）"));  // Meme Chinese (language 9)
-    assert(!strcmp(settings_text(9, "Language"), "语言（迫真）"));
+    assert(!strcmp(settings_text(9, "SETTINGS"), "猎人调参台"));  // Meme Chinese (language 9)
+    assert(!strcmp(settings_text(9, "Language"), "菜单语言"));
     assert(!strcmp(settings_text(10, "Language"), "ภาษา"));  // Thai (language 10, complete table)
     assert(!strcmp(settings_text(10, "SETTINGS"), "การตั้งค่า"));
     assert(!strcmp(settings_text(10, "Save"), "บันทึก"));
