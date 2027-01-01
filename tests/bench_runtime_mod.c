@@ -10,8 +10,14 @@
 #include <unistd.h>
 
 #include "rt.h"
+#include "camera_jitter.h"
 #include "runtime_mod.h"
 #include "runtime_mod_internal.h"
+
+volatile uint64_t g_present_count;
+void camjit_watch_scene(void) {}
+bool camjit_latest(CamRecord *out) { (void)out; return false; }
+uint64_t camjit_seq(void) { return 0; }
 
 Module g_modules[MAX_MODULES];
 int g_nmodules, g_nexefs;

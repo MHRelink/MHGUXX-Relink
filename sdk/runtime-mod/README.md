@@ -1,5 +1,7 @@
 # Relink Runtime Mods SDK（Lua / Native / WASM）
 
+[三端场景主相机指南](../../docs/SCENE-CAMERA.md) 提供 Lua、[Native](rmod_camera.h) 和 [WASM](wasm/rmod_wasm_camera.h) 的可选读取方式、坐标约定和回退示例。
+
 Windows x64 Native 可选特效接口见 [rmod_effects.h](rmod_effects.h)、[能力检测示例](examples/effects-probe/main.c) 和 [构建说明](../../docs/EFFEKSEER.md)。使用 `-Iruntime -Isdk/runtime-mod` 编译。普通版和旧宿主可以跳过视觉效果，保留其他功能。
 
 **V18（Native ABI 18，2026-12-31，B1.1）**：v18 在冻结的 v17 前缀（992 B）后追加 `capability_query`/`lifecycle_register`/`environment_get`（共 1016 B），并新增能力查询、生命周期阶段/就绪、环境查询与 manifest 能力协商；**未声明 `native_abi_min/max` 的旧模组继续按 v17（必要时 v13）加载、零重编**。用法见 §2.4、§4 与 [V18 RFC](../../docs/RUNTIME-MODS-ABI-V18-RFC.md) / [API §11](../../docs/RUNTIME-MODS-API.md#11-v18-能力生命周期就绪与环境b11)。B1.1 仅 Linux 无头验证；真实游戏/Windows/Android 未实机。

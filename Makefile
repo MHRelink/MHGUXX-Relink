@@ -607,6 +607,8 @@ test-runtime-mod: test-runtime-pcm test-runtime-exit $(LIB_STAMPS) $(RM_LUA_OBJS
 	$(CC) -O2 -g -fPIC -shared -Iruntime -DV18_FAIL_INIT=1 tests/native_v18_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/v18/v18-fail.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -DV18_CONTENT=1 tests/native_v18_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/v18/v18-content.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_p4_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-p4/native-p4-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
+	@mkdir -p $(O)/runtime-mod-test/mods/camera-native
+	$(CC) -O2 -fPIC -shared -Iruntime -Isdk/runtime-mod tests/camera_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/camera-native/probe.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -Isdk/runtime-mod/lib tests/native_weapon_mod.c -o $(O)/runtime-mod-test/mods/native-weapon/native-weapon-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_hit_mod.c -o $(O)/runtime-mod-test/mods/native-hit/native-hit-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	@mkdir -p $(O)/runtime-mod-test/mods/forge-content-c $(O)/runtime-mod-test/mods/rm-native $(O)/runtime-mod-test/mods/rm-wasm
@@ -619,6 +621,11 @@ ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/style_module_mod.c -o $(O)/runtime-mod-test/mods/forge-content-c/style.wasm
 	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/controller_mod.c -o $(O)/runtime-mod-test/mods/rm-wasm/controller.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-ldn
+	@mkdir -p $(O)/runtime-mod-test/mods/camera-wasm
+	@for variant in NORMAL BAD_SIGNATURE BAD_BUFFER TRAP; do \
+		$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -DTEST_$$variant \
+		    tests/camera_mod.c -o $(O)/runtime-mod-test/mods/camera-wasm/$$variant.wasm || exit 1; \
+	done
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_ldn_mod.c -o $(O)/runtime-mod-test/mods/wasm-ldn/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-monster
 	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_monster_mod.c -o $(O)/runtime-mod-test/mods/wasm-monster/mod.wasm

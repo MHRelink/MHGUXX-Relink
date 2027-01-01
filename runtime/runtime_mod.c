@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 
 #include "cpu.h"
+#include "camera_jitter.h"
 #include "overlay.h"
 #include "rt.h"
 #include "runtime_mod.h"
@@ -31,6 +32,7 @@
 #include "runtime_mod_ui.h"
 #include "mod_handshake_host.h"
 #include "mod_native.h"
+#include "mod_native_camera.h"
 #include "mod_native_content.h"
 #include "mod_native_render.h"
 #include "mod_native_net.h"
@@ -7480,6 +7482,8 @@ static int g_nstage_hooks, g_cap_stage_hooks;
 static int g_next_stage_handle = 1;
 static int g_stage = RM_STAGE_PRE_REGISTER;
 
+#include "runtime_mod_camera.inc"
+
 static const char *stage_name(int stage) {
     switch (stage) {
         case RM_STAGE_PRE_REGISTER: return "pre_register";
@@ -8666,6 +8670,7 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
             return 0;
         }
         last = ef ? ef() : NULL;
+        m->camera_watch = false; // a failed ABI attempt cannot subscribe its successor
         rm_pcm_drop_owner(m);
         guest_slots_close(m);
         rm_effects_owner_revoke_tag(m);
@@ -8709,11 +8714,28 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
 static void close_native(RmMod *m) { (void)m; }
 #endif
 
+static int native_camera_watch(const RmHostApi *api) {
+    RmMod *m = g_native_running;
+    return api && m && m->native_api == api ? rm_host_camera_watch(m) : -1;
+}
+
+static int native_camera_read(const RmHostApi *api, RmCameraV1 *out) {
+    RmMod *m = g_native_running;
+    return api && m && m->native_api == api ? rm_host_camera_read(m, out) : -1;
+}
+
 RM_NATIVE_EXPORT const RmInterfaceHeader *rm_native_query_interface(const RmInterfaceQuery *query) {
     static __thread int querying;
     if (!H->initialized || H->shutting_down || querying || !query || query->size < sizeof *query ||
         query->version != 1 || !query->mod_id || !*query->mod_id || !query->name || !*query->name ||
         !query->abi || query->min_size < sizeof(RmInterfaceHeader)) return NULL;
+
+    // '@' is not legal in a mod id. Keep provider lookup and the host ABI untouched.
+    if (!strcmp(query->mod_id, "@host")) {
+        static const RmCameraApiV1 camera = {{sizeof camera, 1}, native_camera_watch, native_camera_read};
+        return !strcmp(query->name, RM_CAMERA_INTERFACE_V1) && query->abi == camera.header.abi &&
+               query->min_size <= camera.header.size ? &camera.header : NULL;
+    }
 
     for (int i = 0; i < H->nmods; i++) {
         RmMod *mod = H->mods[i];
@@ -9822,6 +9844,7 @@ void runtime_mods_init(const char *port_version) {
             if (k) atomic_store(&k->batch, BATCH_PENDING);
         }
     }
+    camera_start();
     // All mods registered: enter SETUP (setup hooks fire once). Without pending content batches the
     // runtime is immediately READY; otherwise READY is entered when content_drain finishes.
     set_stage(RM_STAGE_SETUP);
@@ -9921,6 +9944,7 @@ void runtime_mods_shutdown(void) {
         m->ui_font = 0;
         if (m->is_wasm) rm_wasm_effects_disable(m);
     }
+    camera_reset();
     memset(g_ui_font_owner, 0, sizeof g_ui_font_owner);
     free(H->plans);
     H->plans = NULL;
@@ -10115,6 +10139,7 @@ void runtime_mods_frame(float dt) {
     }
     input_snapshot();
     if (!H->initialized || !H->active) return;
+    if (camera_watched) camera_frame();
     for (int i = 0; i < H->nmods && !H->shutting_down; ++i) {
         RmMod *m = H->mods[i];
         if (mod_skip(m) || !m->controller_ready || !m->controller.update || m->controller_busy) continue;

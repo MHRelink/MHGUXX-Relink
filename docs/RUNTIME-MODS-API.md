@@ -141,6 +141,8 @@ after = dep-lib
 
 ### 2. Lua API 速查
 
+- **场景主相机** 在注册期调用 `rm.camera_watch()`，之后 `rm.camera()` 返回只读快照的副本或 `nil`。WASM 可选导出 `rmod_camera_v1`，Native 查询 `@host` 的 `render.camera`。字段、失效条件和示例见[三端相机指南](SCENE-CAMERA.md)。
+
 - **F1 行**：`rm.setting_bool/int/choice/text/float/action{ id, page='mods', key, label, help, label_key, help_key, default, choices, min, max, step, fn }`；`rm.config_get_bool/int/choice/text/float(key)`。 `rm.reset_settings()` 把**调用模组自己**的全部设置恢复为注册时的默认值（跨 F1 页，不影响其它模组，仍遵循普通 Save/Discard 语义；Lua action 里可直接调用）。
 - **F1 浮点控件** 给 `rm.setting_float` 设置有效的 `min`、`max` 和正数 `step` 后，桌面端在空间足够时显示滑块。拖动从下限按步长取值，也能到达上限。点击数值或按确认可输入范围内的精确值，输入不受拖动步长限制。右侧回转箭头恢复这一项的注册默认值，悬停可查看默认值。方向键与手柄左右键仍按步长调节，触屏保留加减键。未指定边界时使用的下限 -1000000 或上限 1000000 保留原步进显示。沿用原有保存与放弃操作。
 - **F1 设置分类** Lua、WASM 和原生模组都可以在 `mod.ini` 旁放一个 UTF-8 的 `settings_groups.ini`。每行定义一个分类，格式为 `分类ID = 显示名称 | 设置ID, 设置ID前缀*`。匹配的是注册设置时使用的 `id`，保留大小写。分类按文件顺序显示，重复命中的设置归第一个分类。空分类省略，未分组设置按注册顺序显示在顶部。可在 `locales/<语言>.ini` 用 `settings.group.<分类ID>` 翻译标题。文件最多 16 KiB、32 个分类，每类最多 48 个匹配项。旧宿主直接显示平铺设置，分类配置无效时也会回退到平铺设置。
@@ -1888,7 +1890,9 @@ Added in PR #22 (authored by Daozaa; merged after local review; Linux tests/valg
 [`runtime/mod_native_resources.h`](../runtime/mod_native_resources.h). Both exports are optional: resolve by name and check for
 `NULL` before calling.
 
-**`rm_native_query_interface(const RmInterfaceQuery *query)`** — native Mods can export
+**`rm_native_query_interface(const RmInterfaceQuery *query)`** — the reserved provider `@host` accepts
+`render.camera` ABI 1 during initialization and runtime. See the [camera guide](SCENE-CAMERA.md).
+For a manifest ID, native Mods can export
 `rmod_query_interface(const char *name, uint32_t abi)` to publish their own APIs. For example Hunter Wardrobe publishes
 `wardrobe.selection`, Anime Toon publishes `anime-toon.register`, Better Camera publishes its settings/extension tables.
 - `RmInterfaceQuery { size, version=1, mod_id, name, abi, min_size }`; the consumer fills `size`, `version=1`, provider manifest

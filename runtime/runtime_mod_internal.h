@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "mod_api.h"
+#include "mod_camera.h"
 #include "mod_native_resources.h"
 #include "mod_ldn_status.h"
 #include "net/ldn_mod.h"
@@ -66,6 +67,7 @@ struct RmMod {
     char *locales[8];  // locales/<code>.ini contents, or NULL
     RmSettingGroups *setting_groups;
     int active, failed;
+    bool camera_watch;
     int error_count;
     int hooks_disabled;
     int rollback_done;
@@ -280,6 +282,8 @@ int rm_host_net_ldn_close(RmMod *mod, int handle);
 int rm_host_net_ldn_status(RmMod *mod, RmNetLdnStatusV1 *out);
 bool rm_ldn_quest_state(unsigned *pending);
 int rm_host_quest_party(RmMod *mod, RmQuestPartyV1 *out);
+__attribute__((visibility("hidden"))) int rm_host_camera_watch(RmMod *mod);
+__attribute__((visibility("hidden"))) int rm_host_camera_read(RmMod *mod, RmCameraV1 *out);
 void rm_net_ldn_drop_owner(RmMod *mod);
 int rm_host_save_exists(const char *rel);
 int rm_host_save_tx_begin(void);

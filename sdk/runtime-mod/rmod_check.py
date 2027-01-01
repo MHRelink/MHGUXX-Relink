@@ -18,6 +18,7 @@ from pathlib import Path
 
 LANGS = ("en", "es", "zh", "ko", "ja", "fr", "de", "ru")
 KNOWN_API = {
+    "camera_watch", "camera",
     "api_version", "log", "notify", "setting_bool", "setting_int", "setting_choice", "setting_text",
     "scene_nr_status",  # Optional Win64 SCENE_NR=033 build
     "setting_float", "setting_action", "reset_settings", "config_get_bool", "config_get_int", "config_get_choice",

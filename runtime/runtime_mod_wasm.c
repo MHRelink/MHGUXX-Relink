@@ -25,6 +25,7 @@ typedef struct {
     wasm_exec_env_t env;
     uint8_t *raw;  // WASM loader keeps pointers into the input buffer (export names): keep until unload
     RmMod *owner;
+    uint32_t camera_offset;
     struct RmWasmFx *fx;
     pthread_t init_thread;
     uint64_t gen;
@@ -2445,6 +2446,37 @@ static int wasm_enter(RmWasm *w, wasm_exec_env_t env, wasm_function_inst_t fn,
     return ok;
 }
 
+// Optional () -> i32 export. Keep only the offset across guest calls and
+// memory.grow. Old hosts need no matching import to load the same module.
+static void wasm_camera_init(RmWasm *w) {
+    wasm_function_inst_t fn = wasm_runtime_lookup_function(w->inst, "rmod_camera_v1");
+    if (!fn || wasm_func_get_param_count(fn, w->inst) ||
+        wasm_func_get_result_count(fn, w->inst) != 1) return;
+    wasm_valkind_t type;
+    wasm_func_get_result_types(fn, w->inst, &type);
+    if (type != WASM_I32) return;
+    uint32_t argv[4] = {0};
+    if (!wasm_enter(w, w->env, fn, 0, argv, NULL)) {
+        wasm_runtime_clear_exception(w->inst);
+        return;
+    }
+    if (argv[0] & 7) return;
+    const RmCameraV1 *p = wasm_buffer(w, argv[0], sizeof *p);
+    if (p && p->size == sizeof *p && p->version == 1 && !rm_host_camera_watch(w->owner))
+        w->camera_offset = argv[0];
+}
+
+static void wasm_camera_frame(RmWasm *w) {
+    RmCameraV1 *p = wasm_buffer(w, w->camera_offset, sizeof *p);
+    if (!p || p->size != sizeof *p || p->version != 1) {
+        w->camera_offset = 0;
+        return;
+    }
+    RmCameraV1 copy = {.size = sizeof copy, .version = 1};
+    rm_host_camera_read(w->owner, &copy);
+    memcpy(p, &copy, sizeof copy);
+}
+
 int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
     if (wamr_ensure(err, errsz) != 0) return -1;
     FILE *f = fopen(mod->wasm_path, "rb");
@@ -2482,6 +2514,7 @@ int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
     }
     if (argv[0] != 0) { snprintf(err, errsz, "rmod_init returned %u", argv[0]); rm_wasm_close(mod); return -1; }
     fx_init(w);
+    wasm_camera_init(w);
     return 0;
 }
 
@@ -2619,6 +2652,7 @@ int rm_wasm_call_hud(RmMod *mod, void *fn, const RmHudFrame *frame, char *err, s
 int rm_wasm_call_event(RmMod *mod, void *fn, int kind, char *err, size_t errsz) {
     RmWasm *w = (RmWasm *)mod->wasm_priv;
     if (!w || !fn) { snprintf(err, errsz, "wasm function missing"); return -1; }
+    if (kind == 1 && w->camera_offset) wasm_camera_frame(w);
     int rc = wasm_call(w, fn, (uint32_t)kind, NULL, err, errsz);
     if (kind != 1 || !w->fx) return rc;
     if (rc) { fx_trap(w); return rc; }

@@ -2044,6 +2044,25 @@ static double number_field(lua_State *L, int t, const char *k, int integer) {
     lua_setfield(L, -2, #a); \
 } while (0)
 #define FIELD(x, k) do { lua_pushnumber(L, (x)->k); lua_setfield(L, -2, #k); } while (0)
+static int l_camera_watch(lua_State *L) {
+    if (rm_host_camera_watch(lua_mod(L))) return api_err(L, "camera_watch: registration only");
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int l_camera(lua_State *L) {
+    RmCameraV1 s = {.size = sizeof s, .version = 1};
+    int rc = rm_host_camera_read(lua_mod(L), &s);
+    if (rc < 0) return api_err(L, "camera: register with camera_watch first");
+    if (rc > 0) { lua_pushnil(L); return 1; }
+    const RmCameraV1 *v = &s;
+    lua_createtable(L, 0, 12);
+    FIELD(v, size); FIELD(v, version); FIELD(v, sequence); FIELD(v, present);
+    VECTOR(view); VECTOR(proj); VECTOR(eye); VECTOR(forward); VECTOR(up);
+    FIELD(v, near_z); FIELD(v, far_z); FIELD(v, fovy);
+    return 1;
+}
+
 static int l_guest_arena_stats(lua_State *L) {
     RmGuestArenaStats s = {.size = sizeof s, .version = 1};
     if (rm_host_guest_arena_stats(&s)) return api_err(L, "guest_arena_stats unavailable");
@@ -3195,6 +3214,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"net_close", l_net_close},
         {"net_resolve", l_net_resolve},
         {"quest_party", l_quest_party},
+        {"camera_watch", l_camera_watch}, {"camera", l_camera},
         {"net_ldn_status", l_net_ldn_status},
         {"net_ldn_open", l_net_ldn_open},
         {"net_ldn_send", l_net_ldn_send},

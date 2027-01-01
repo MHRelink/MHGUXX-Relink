@@ -2,6 +2,8 @@
 // MC-style dependencies with semver ranges + load order, F1 rows, events, managed Lua + native hooks.
 // Host-only: dispatch/overlay/game symbols are small stubs below; no game files or generated code needed.
 #define _GNU_SOURCE
+#include "camera_jitter.h"
+#include "mod_native_camera.h"
 #include <stdint.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -53,6 +55,12 @@ extern int rm_native_guest_arena_stats(RmGuestArenaStats *);
 extern const RmInterfaceHeader *rm_native_query_interface(const RmInterfaceQuery *);
 
 static int checks, fails;
+CamRecord test_camera;
+int camera_watch_count, camera_reads;
+volatile uint64_t g_present_count;
+void camjit_watch_scene(void) { ++camera_watch_count; }
+bool camjit_latest(CamRecord *out) { ++camera_reads; *out = test_camera; return out->seq != 0; }
+uint64_t camjit_seq(void) { return test_camera.seq; }
 #define CHECK(c) do { checks++; if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
 // Exercise the snapshot without allocating a socket. The address provider deliberately
@@ -8055,6 +8063,96 @@ static void test_hit_impact(void) {
     }
 }
 
+#ifdef _WIN32
+#undef near
+#undef far
+#endif
+static void test_scene_camera(void) {
+    puts("\n== Shared camera: one capture, Native/Lua/WASM copies and optional fallback ==");
+    int watches = camera_watch_count, reads = camera_reads;
+    const char *ids[] = {"camera-lua", "camera-native", "camera-wasm"};
+    const int n = wasm_tests_enabled() ? 3 : 2;
+    mod(ids[0], "", "assert(rm.camera_watch()); error('camera rollback')");
+    start(ids, 1);
+    runtime_mods_frame(1);
+    CHECK(runtime_mods_failed_count() == 1 && camera_watch_count == watches && camera_reads == reads);
+    stop();
+    if (n == 3) {
+        const char *bad[] = {"BAD_SIGNATURE", "BAD_BUFFER", "TRAP"};
+        for (int i = 0; i < 3; i++) {
+            char manifest[128];
+            snprintf(manifest, sizeof manifest, "kind = wasm\nwasm = %s.wasm\n", bad[i]);
+            mod(ids[2], manifest, "");
+            start(ids + 2, 1);
+            g_notify_count = 0;
+            runtime_mods_frame(1);
+            CHECK(runtime_mods_loaded_count() == 1 && !runtime_mods_error_count(ids[2]));
+            CHECK(g_notify_count == 1 && !strcmp(g_notice_text, "fallback"));
+            CHECK(camera_watch_count == watches && camera_reads == reads);
+            stop();
+        }
+        mod(ids[2], "kind = wasm\nwasm = NORMAL.wasm\n", "");
+    }
+    mod(ids[0], "",
+        "assert(not rm.camera() and rm.camera_watch() and rm.camera_watch() and not rm.camera())\n"
+        "local n = 0\n"
+        "assert(rm.event('host.frame', function()\n"
+        "  n = n+1; local c = rm.camera(); assert(not rm.camera_watch())\n"
+        "  if n == 2 or n == 6 then\n"
+        "    assert(c.size == 200 and c.version == 1 and c.sequence == (n == 2 and 41 or 44))\n"
+        "    assert(c.present == (n == 2 and 99 or 102) and c.eye[1]==11 and c.eye[2]==22 and c.eye[3]==33)\n"
+        "    assert(c.forward[1]==1 and c.up[2]==1 and c.near_z==1 and c.far_z==1000 and c.fovy==1)\n"
+        "    assert(#c.view==16 and #c.proj==16 and c.view[3]==-1 and c.proj[6]==2 and c.proj[9]==0)\n"
+        "    c.eye[1]=0; assert(rm.camera().eye[1]==11)\n"
+        "  else assert(c==nil) end\n"
+        "  rm.notify('camera','ok')\n"
+        "end))\n");
+    RmInterfaceQuery q = {sizeof q, 1, "@host", RM_CAMERA_INTERFACE_V1, 1, sizeof(RmCameraApiV1)};
+    CHECK(!rm_native_query_interface(&q));
+    for (int abi = 17; abi <= 18; ++abi) {
+        char manifest[128];
+#ifdef _WIN32
+        const char *lib = "probe.dll";
+#else
+        const char *lib = "probe.so";
+#endif
+        snprintf(manifest, sizeof manifest, "kind = native\nnative = %s\nnative_abi_min = %d\nnative_abi_max = %d\n", lib, abi, abi);
+        mod(ids[1], manifest, "");
+        CamRecord *v = &test_camera;
+        memset(v, 0, sizeof *v);
+        v->seq = 40; v->present = 99; g_present_count = 100;
+        v->view[2] = -1; v->view[5] = v->view[8] = v->view[15] = 1;
+        v->view[12] = -33; v->view[13] = -22; v->view[14] = 11;
+        v->proj[0] = 1; v->proj[5] = 2; v->proj[11] = v->proj[14] = -1;
+        v->near = 1; v->far = 1000; v->fovy = 1; v->gpu8 = .01f;
+        start(ids, n);
+        ++watches;
+        CHECK(runtime_mods_loaded_count() == n && camera_watch_count == watches);
+        CHECK(rm_native_query_interface(&q) != NULL);
+        RmInterfaceQuery bad = q;
+        bad.abi++; CHECK(!rm_native_query_interface(&bad));
+        bad = q; bad.min_size++; CHECK(!rm_native_query_interface(&bad));
+        bad = q; bad.name = "missing"; CHECK(!rm_native_query_interface(&bad));
+        for (int step = 1; step <= 6; ++step) {
+            if (step == 2) v->seq = 41;                       // first new capture
+            if (step == 3) g_present_count = 102;             // stale
+            if (step == 4) { v->seq = 42; v->present = 102; v->view[5] = 0; }
+            if (step == 5) { v->seq = 43; v->view[5] = 1; v->proj[9] = NAN; }
+            if (step == 6) { v->seq = 44; v->proj[9] = 0; }  // resume
+            g_notify_count = 0;
+            runtime_mods_frame(1);
+            ++reads;
+            CHECK(camera_reads == reads);
+            CHECK(g_notify_count == n && !strcmp(g_notice_text, "ok"));
+            for (int i = 0; i < n; ++i) CHECK(!runtime_mods_error_count(ids[i]));
+        }
+        stop();
+        CHECK(!rm_native_query_interface(&q));
+    }
+    memset(&test_camera, 0, sizeof test_camera);
+    g_present_count = 0;
+}
+
 static void test_hit_context_backends(void) {
     printf("\n== P5 hit_context parity: native ABI v15 + WASM rm_hit_context ==\n");
 #ifdef _WIN32
@@ -10830,6 +10928,7 @@ int main(int argc, char **argv) {
     test_empty_rm_originals();
     test_hit_settle();
     test_hit_impact();
+    test_scene_camera();
     test_hit_context_backends();
     test_hit_attribution();
     test_hit_apply_edges();

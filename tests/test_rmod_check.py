@@ -143,6 +143,10 @@ class RmodCheckTest(unittest.TestCase):
         e, w = self.errors(self.make(lua=GOOD_LUA + "rm.magic_api(1, 2)\n"))
         self.assertTrue(any("rm.magic_api" in x for x in w), w)
 
+    def test_camera_api(self):
+        lua = GOOD_LUA + "if rm.camera_watch and rm.camera_watch() then local v = rm.camera() end\n"
+        self.assertEqual(self.errors(self.make(lua=lua)), ([], []))
+
     def test_quest_party_api(self):
         errors, warnings = self.errors(self.make(lua=GOOD_LUA + "local party, err = rm.quest_party()\n"))
         self.assertEqual((errors, warnings), ([], []))
