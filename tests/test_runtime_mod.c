@@ -7399,6 +7399,21 @@ static void controller_rect(float x, float y, float x2, float y2, uint32_t color
     screen_rect(x, y, x2, y2, color, rounding);
 }
 #endif
+extern void test_lua_effects(void);
+void start_lua_effects(const char *first, const char *second) {
+    const char *ids[] = {"lua-fx-a","lua-fx-b"};
+    static const unsigned char efk[32] = {'E','F','K','E',0,0,0,0,'B','I','N','_',16,0,0,0,'S','K','F','E',18,7};
+    static const unsigned char png[8] = {137,80,78,71,13,10,26,10};
+    mod(ids[0], "", first);
+    if (second) mod(ids[1], "", second);
+    put_bytes("lua-fx-a/effects/test.efkefc", efk, sizeof efk);
+    put_bytes("lua-fx-a/effects/sub/test.efkefc", efk, sizeof efk);
+    put_bytes("lua-fx-a/effects/sub/p.png", png, sizeof png);
+    put_bytes("lua-fx-a/effects/bad.png", efk, sizeof efk);
+    put_bytes("lua-fx-b/effects/test.efkefc", efk, sizeof efk);
+    start(ids, second ? 2 : 1);
+}
+
 static int wasm_tests_enabled(void) {
     const char *skip = getenv("RM_TEST_SKIP_WASM");
     return rm_wasm_available() && (!skip || *skip != '1');
@@ -10987,6 +11002,7 @@ int main(int argc, char **argv) {
 #if defined(__linux__) || defined(_WIN32)
     test_memory_patches();
     test_quest_party();
+    test_lua_effects();
     if (wasm_tests_enabled()) {
         test_wasm();
         test_wasm_aot();

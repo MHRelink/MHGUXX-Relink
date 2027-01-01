@@ -640,7 +640,6 @@ ifeq ($(RM_WASM),1)
 	    $(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -DFX_NEGATIVE=$$i \
 	        tests/wasm_effects_mod.c -o $(O)/runtime-mod-test/mods/wasm-effects/bad$$i.wasm || exit 1; \
 	done
-	$(CXX) -std=c++17 -O2 -Wall -Wextra -Iruntime -c tests/test_wasm_effects.cpp -o $(O)/runtime-mod-test/wasm-effects.o
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_frame tests/wasm_v18_mod.c -o $(O)/runtime-mod-test/mods/wasm-v18/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-p4 $(O)/runtime-mod-test/mods/wasm-weapon $(O)/runtime-mod-test/mods/wasm-hit
 	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_frame -Wl,--export=wasm_hud -Wl,--export=wasm_page tests/wasm_p4_mod.c -o $(O)/runtime-mod-test/mods/wasm-p4/mod.wasm
@@ -650,7 +649,8 @@ ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_settle -Iruntime tests/wasm_hit_mod.c -o $(O)/runtime-mod-test/mods/wasm-hit/mod.wasm
 	@if [ -n "$(WAMRC)" ] && [ -x "$(WAMRC)" ]; then mkdir -p $(O)/runtime-mod-test/mods/wasm-aot && cp $(O)/runtime-mod-test/mods/wasm-test/mod.wasm $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm && "$(WAMRC)" -o $(O)/runtime-mod-test/mods/wasm-aot/mod.aot $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm >/dev/null; echo "wasm-aot built with $(WAMRC)"; else echo "WAMRC not found: AOT test skipped"; fi
 endif
-	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/effects/owner_bridge.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/mod_handshake_host.c runtime/mod_handshake_deps.c runtime/mod_handshake.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o $(if $(filter 1,$(RM_WASM)),$(O)/runtime-mod-test/wasm-effects.o -lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread $(if $(filter windows,$(PLATFORM)),,-rdynamic) -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CXX) -std=c++17 -O2 -Wall -Wextra $(RM_WASM_DEF) -Iruntime -c tests/test_wasm_effects.cpp -o $(O)/runtime-mod-test/script-effects.o
+	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/effects/owner_bridge.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/mod_handshake_host.c runtime/mod_handshake_deps.c runtime/mod_handshake.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o $(O)/runtime-mod-test/script-effects.o -lstdc++ $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread $(if $(filter windows,$(PLATFORM)),,-rdynamic) -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/mods
 
 # Hook-chain latency benchmark (host-only stubs; Lua + native chains). Not a Forge hook benchmark.
@@ -693,7 +693,7 @@ test-rmod-sdk:
 	$(MAKE) test-rmod-compat
 	$(MAKE) test-rmod-identity
 	python3 tests/test_hit_settle_csv.py
-	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/ui-font sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel sdk/runtime-mod/examples/forge-bridge
+	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/ui-font sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/lua-hit-fx sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel sdk/runtime-mod/examples/forge-bridge
 
 # All Phase-1 Runtime Mods checks (backend is RM_LUA; run once normally and once with RM_LUA=lua54 for Lua 5.4).
 .PHONY: ci
@@ -864,14 +864,16 @@ $(WAMR_LIB): $(WAMR_ROOT)/product-mini/platforms/linux/CMakeLists.txt $(WAMR_ROO
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
 endif
 $(O)/rt/runtime_mod_wasm.o: $(WAMR_LIB)
-$(O)/rt/runtime_mod_wasm.o: runtime/runtime_mod_wasm_effects.inc sdk/runtime-mod/wasm/rmod_wasm_effects.h runtime/effects/api.h
+$(O)/rt/runtime_mod_wasm.o: runtime/runtime_mod_wasm_effects.inc
 $(O)/rt/runtime_mod_wasm.o: RTFLAGS += $(RM_WASM_DEF) $(WAMR_INC)
 endif
 
 # Runtime Mods Lua objects and backend switch stamp (switching RM_LUA rebuilds runtime_mod_lua.o)
 $(O)/rm_lua.id: FORCE
 	@mkdir -p $(O); if [ "$$(cat $@ 2>/dev/null)" != '$(RM_LUA)' ]; then echo '$(RM_LUA)' > $@; rm -f $(O)/rt/runtime_mod_lua.o; fi
-$(O)/rt/runtime_mod_lua.o: $(O)/rm_lua.id
+$(O)/rt/runtime_mod.o $(O)/rt/runtime_mod_lua.o $(O)/rt/runtime_mod_wasm.o: runtime/runtime_mod_effects.h sdk/runtime-mod/wasm/rmod_wasm_effects.h
+$(O)/rt/runtime_mod.o: runtime/runtime_mod_effects.inc runtime/effects/api.h runtime/camera_jitter.h
+$(O)/rt/runtime_mod_lua.o: $(O)/rm_lua.id runtime/runtime_mod_lua_effects.inc
 $(O)/rt/runtime_mod_lua.o: RTFLAGS += $(RM_LUA_DEF) $(RM_LUA_INC)
 ifeq ($(RM_LUA),luajit)
 $(O)/rt/runtime_mod_lua.o: $(O)/luajit/libluajit.a

@@ -147,6 +147,10 @@ class RmodCheckTest(unittest.TestCase):
         lua = GOOD_LUA + "if rm.camera_watch and rm.camera_watch() then local v = rm.camera() end\n"
         self.assertEqual(self.errors(self.make(lua=lua)), ([], []))
 
+    def test_lua_effects_api(self):
+        lua = GOOD_LUA + "local fx = rm.fx\nif fx and fx.available() then rm.fx.load('effects/demo.efkefc') end\n"
+        self.assertEqual(self.errors(self.make(lua=lua)), ([], []))
+
     def test_quest_party_api(self):
         errors, warnings = self.errors(self.make(lua=GOOD_LUA + "local party, err = rm.quest_party()\n"))
         self.assertEqual((errors, warnings), ([], []))

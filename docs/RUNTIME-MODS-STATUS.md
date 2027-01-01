@@ -6,6 +6,8 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+> **2027-01-01（Lua 世界空间特效）**　[Lua 接入指南](LUA-EFFECTS.md) 与[命中示例](../sdk/runtime-mod/examples/lua-hit-fx/main.lua)。Lua 和 WASM 共用播放服务，支持关闭 WASM 的构建。见[验证记录](evidence/2027-01-01-lua-effects.md)。
+
 > **2027-01-01（三端场景主相机）**　新增[只读相机快照](SCENE-CAMERA.md)。Windows 任务内核对三端一致、加载切换和 FSR 抖动隔离。见[验证记录](evidence/2027-01-01-scene-camera.md)。
 
 > **2027-01-01（命中位置）**　同一接触内的伤害累积会更新 `world_pos`。Windows 任务中已核对两次实际扣血、攻击包复用和纯结算订阅。见[验证记录](evidence/2027-01-01-hit-position.md)。

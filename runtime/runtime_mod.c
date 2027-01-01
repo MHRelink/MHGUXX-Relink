@@ -463,6 +463,7 @@ extern uint32_t (*g_interp_insn_after)(Cpu *c, uint32_t pc, uint32_t next);  // 
 extern int (*g_interp_insn_need_interp)(uint32_t entry);                     // in interp.c: per-function JIT bypass
 static int patch_addr_in_code(uint32_t addr);
 static int mod_skip(RmMod *m);
+#include "runtime_mod_effects.inc"
 static RmCall *active_call_by_id(long long call_id);
 // Game, audio and draw threads can enter unrelated hooks concurrently.
 static __thread RmCall *t_call_stack[RM_MAX_CALL_DEPTH];
@@ -1066,7 +1067,7 @@ static void callback_error(RmMod *m) {
     pthread_mutex_lock(&report_mu);
     m->hooks_disabled = 1;
     pthread_mutex_unlock(&report_mu);
-    if (m->is_wasm) rm_wasm_effects_disable(m);
+    rm_script_fx_disable(m);
     rm_pcm_drop_owner(m);
     LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
 }
@@ -8789,6 +8790,7 @@ static void free_content_batches(RmMod *m) {
 static void rollback_mod(RmMod *m) {
     if (m->rollback_done) return;
     m->rollback_done = 1;
+    rm_script_fx_disable(m);
     rm_pcm_drop_owner(m);
     for (int i = 0; i < H->nsettings; i++)
         if (H->settings[i]->mod == m) H->settings[i]->active = 0;
@@ -9839,6 +9841,7 @@ void runtime_mods_init(const char *port_version) {
     for (int i = 0; i < H->nmods; ++i) {
         RmMod *m = H->mods[i];
         if (m->active && !m->batch_count) activate_content_callbacks(m);
+        if (!mod_skip(m) && m->effects && m->effects->auto_camera) fx_auto_camera = true;
         if (m->active && m->batch_count) {
             RmKnown *k = known_find(m->id);
             if (k) atomic_store(&k->batch, BATCH_PENDING);
@@ -9937,12 +9940,12 @@ void runtime_mods_shutdown(void) {
     if (H->trace_hooks) report_hooks(NULL, NULL);
     if (g_stage != RM_STAGE_SHUTDOWN) set_stage(RM_STAGE_SHUTDOWN);
     stage_hooks_clear_all();
-    // Close WASM clients before a native provider tries to release its bank.
+    // Close script clients before a native provider tries to release its bank.
     for (int i = 0; i < H->nmods; i++) {
         RmMod *m = H->mods[i];
         if (!m) continue;
         m->ui_font = 0;
-        if (m->is_wasm) rm_wasm_effects_disable(m);
+        rm_script_fx_disable(m);
     }
     camera_reset();
     memset(g_ui_font_owner, 0, sizeof g_ui_font_owner);
@@ -9960,7 +9963,7 @@ void runtime_mods_shutdown(void) {
             free_locales(m);
         }
     }
-    rm_wasm_effects_shutdown();
+    fx_shutdown();
     // Free every dynamic vector (P3.4 leak hygiene / valgrind attribution). Handles are invalid after shutdown.
     for (int i = 0; i < H->nmods; i++) {
         RmMod *m = H->mods[i];
@@ -10161,6 +10164,7 @@ void runtime_mods_frame(float dt) {
         }
     if (have_frame) runtime_mods_events_emit("host.frame", (double)dt);
     if (H->q_count > 0) runtime_mods_events_drain();
+    fx_frame(dt);
     if (filter_owner) publish_scene_options();
 }
 

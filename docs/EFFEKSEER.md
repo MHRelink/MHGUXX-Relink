@@ -237,8 +237,11 @@ The helper resolves `rm_native_effects_v1` in the supplying module and checks
 Availability is independent of bank readiness. The host owns the read-only
 [table](../runtime/mod_native_effects.h). Do not free it or use it after unload.
 The existing 17 `fxlab*` exports remain available on the enabled build.
-The native host layouts, Lua API and existing WASM imports are unchanged.
-[WASM playback](WASM-EFFECTS.md) is opt-in through guest exports. The host
+The native host layouts and existing WASM imports are unchanged.
+[WASM playback](WASM-EFFECTS.md) is opt-in through guest exports.
+[Lua playback](LUA-EFFECTS.md) uses the optional `rm.fx` table. A Lua mod
+can play from a hit callback without registering a frame callback or
+providing a camera. Both paths share the same bank and clock. The host
 opens a tagged client for each participating module and handles its teardown.
 
 U32 host binding: an owner token returned by `clients().open()` while a native

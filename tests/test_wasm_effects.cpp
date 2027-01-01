@@ -1,15 +1,16 @@
-// WAMR -> production playback mailbox. Simulate only the render owner's
+// Lua and WAMR -> production playback mailbox. Simulate only the render owner's
 // loading/priming, staged commit and retirement. No SDK, device or game data.
 #define rm_native_effects_v1 test_playback_table
 #include "effects/mailbox.inc"
 #include <cassert>
 extern "C" {
 #include "runtime_mod_wasm.h"
+#include "runtime_mod_effects.h"
 }
 
 namespace relink_efk {
 static bool materialPairs(const Pack &p) {
-    return p.files.size() == 1 && p.files.count("g0/test.efkefc");
+    return p.files.count("g0/test.efkefc") != 0;
 }
 } // namespace relink_efk
 
@@ -21,6 +22,9 @@ static const RmEffectsPlayback *playback = [] {
     return saved;
 }();
 
+#include "test_lua_effects.inc"
+
+#ifdef RM_USE_WAMR
 static void load(RmMod *mod) {
     char err[300]{};
     assert(rm_wasm_init(mod, err, sizeof err) == 0);
@@ -109,7 +113,7 @@ extern "C" void test_wasm_effects(RmMod *a, RmMod *b, RmMod *missing) {
     assert(!x.oriented && x.pose.x == 21 && x.tail && !x.pause && !y.tail);
     frame(a, "cancel");
     assert(x.stop && !y.stop);
-    rm_wasm_effects_disable(a);
+    rm_script_fx_disable(a);
     assert(rm_effects_owner_count() == 1 && m.status == F8_READY && !y.stop);
     rm_wasm_close(a);
     float age = m.camera.age;
@@ -156,3 +160,4 @@ extern "C" void test_wasm_effects(RmMod *a, RmMod *b, RmMod *missing) {
     rm_effects_owner_install(nullptr);
     std::puts("PASS WASM effects: real mailbox, receipts, ownership, staging and fallback");
 }
+#endif

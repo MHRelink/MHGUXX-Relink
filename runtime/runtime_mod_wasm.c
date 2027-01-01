@@ -10,6 +10,7 @@
 #include "runtime_mod_internal.h"
 #include "touch_track.h"
 #include "runtime_mod_wasm.h"
+#include "runtime_mod_effects.h"
 
 #ifdef RM_USE_WAMR
 #include "wasm_export.h"
@@ -26,7 +27,8 @@ typedef struct {
     uint8_t *raw;  // WASM loader keeps pointers into the input buffer (export names): keep until unload
     RmMod *owner;
     uint32_t camera_offset;
-    struct RmWasmFx *fx;
+    uint32_t fx_offset;
+    wasm_function_inst_t fx_complete;
     pthread_t init_thread;
     uint64_t gen;
 } RmWasm;
@@ -2521,8 +2523,7 @@ int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
 void rm_wasm_close(RmMod *mod) {
     RmWasm *w = (RmWasm *)mod->wasm_priv;
     if (!w) return;
-    rm_wasm_effects_disable(mod);
-    free(w->fx);
+    rm_script_fx_close(mod);
     if (g_wasm == w) g_wasm = NULL;
     if (w->env) wasm_runtime_destroy_exec_env(w->env);
     if (w->inst) wasm_runtime_deinstantiate(w->inst);
@@ -2654,15 +2655,13 @@ int rm_wasm_call_event(RmMod *mod, void *fn, int kind, char *err, size_t errsz) 
     if (!w || !fn) { snprintf(err, errsz, "wasm function missing"); return -1; }
     if (kind == 1 && w->camera_offset) wasm_camera_frame(w);
     int rc = wasm_call(w, fn, (uint32_t)kind, NULL, err, errsz);
-    if (kind != 1 || !w->fx) return rc;
+    if (kind != 1 || !w->fx_offset) return rc;
     if (rc) { fx_trap(w); return rc; }
     return fx_flush(w, err, errsz);
 }
 
 #else  // !RM_USE_WAMR
 
-__attribute__((visibility("hidden"))) void rm_wasm_effects_disable(RmMod *mod) { (void)mod; }
-__attribute__((visibility("hidden"))) void rm_wasm_effects_shutdown(void) {}
 int rm_wasm_available(void) { return 0; }
 int rm_wasm_init(RmMod *mod, char *err, size_t errsz) { (void)mod; snprintf(err, errsz, "WASM backend not built on this platform (Linux desktop only for now)"); return -1; }
 void rm_wasm_close(RmMod *mod) { (void)mod; }

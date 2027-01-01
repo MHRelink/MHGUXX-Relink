@@ -52,6 +52,7 @@ struct RmMod {
     int timeout_ms;
     uint32_t perms;
     void *lua_priv;
+    struct RmScriptFx *effects;  // private playback client (Lua or WASM only)
     // B layer (kind=native): shared library, optional rmod_shutdown, per-mod RmHostApi copy
     int is_native;
     int is_wasm;

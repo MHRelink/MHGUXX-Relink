@@ -2,6 +2,7 @@
 
 | 目录/文件 | 对应功能 | 关键结论 |
 | --- | --- | --- |
+| [2027-01-01-lua-effects.md](2027-01-01-lua-effects.md) | Lua 可选特效播放 | Windows 任务内验证转动镜头、实际扣血和纯结算回调，Vulkan 离屏覆盖九种混用及卸载配置。 |
 | [2027-01-01-scene-camera.md](2027-01-01-scene-camera.md) | 三端场景主相机 | Windows 任务内 Lua、WASM 和 Native 共 882 组快照一致，含 FSR 投影和旧宿主回退。 |
 | [2027-01-01-hit-position.md](2027-01-01-hit-position.md) | 命中坐标采样 | Windows 任务内核对大剑两次扣血及仅订阅结算的路径，离线覆盖延迟与无效坐标。 |
 | [2027-01-01-wasm-effects.md](2027-01-01-wasm-effects.md) | WASM 可选 Effekseer 播放 | Windows 无游戏测试与 Vulkan 离屏读回，未做游戏内验收。 |

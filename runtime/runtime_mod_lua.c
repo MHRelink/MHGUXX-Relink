@@ -53,6 +53,7 @@ typedef struct {
     RmBudget budgets[8];
     int bdepth;
     int jit_on;
+    int fx_register;
     int monster_ref, update_ref, hud_ref, hook_ref;
     const RmHudFrame *hud;
     RmMonsterHookV1 *hook;
@@ -3081,6 +3082,8 @@ static int l_stage_hook_remove(lua_State *L) {
 
 // ----------------------------------------------------------------------------- sandbox setup
 
+#include "runtime_mod_lua_effects.inc"
+
 static void open_libs(lua_State *L, const char *mod_dir) {
     (void)mod_dir;
     static const luaL_Reg rm_funcs[] = {
@@ -3291,6 +3294,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         lua_pushcfunction(L, r->func);
         lua_setfield(L, -2, r->name);
     }
+    fx_lib(L);
     lua_pushinteger(L, RM_HOOK_BEFORE);
     lua_setfield(L, -2, "BEFORE");
     lua_pushinteger(L, RM_HOOK_AROUND);
@@ -3490,7 +3494,9 @@ int rm_lua_init(RmMod *mod, char *err, size_t err_size) {
         return -1;
     }
     budget_push(mod);
+    p->fx_register = 1;
     st = lua_pcall(L, 0, 0, 0);
+    p->fx_register = 0;
     budget_pop(mod);
     if (st != LUA_OK) {
         const char *msg = lua_tostring(L, -1);
@@ -3505,6 +3511,7 @@ int rm_lua_init(RmMod *mod, char *err, size_t err_size) {
 void rm_lua_close(RmMod *mod) {
     RmModLua *p = (RmModLua *)mod->lua_priv;
     if (!p) return;
+    rm_script_fx_close(mod);
     if (p->L) lua_close(p->L);
     free(p);
     mod->lua_priv = NULL;

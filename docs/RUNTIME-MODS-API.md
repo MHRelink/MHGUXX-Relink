@@ -161,6 +161,10 @@ after = dep-lib
 - **其它**：`rm.notify(title, text)`、`rm.log(level, msg)`、`rm.mod_loaded(id)`、`rm.mod_version(id)`、`rm.api_version()`；完整列表见 [`sdk/runtime-mod/README.md`](../sdk/runtime-mod/README.md)。
 - **V18 能力/生命周期/就绪（B1.1，2026-12-31）**：`rm.capability(id)` → 能力版本整数（0=不支持/未知/非法）；`rm.capability_flags(id)` → flags（bit0=experimental）；`rm.stage()` → `"pre_register"|"register"|"setup"|"ready"|"shutdown"`；`rm.mod_ready(id)` → bool；`rm.mod_state(id)` → `"absent"|"registering"|"setup"|"ready"|"failed"|"disabled"`；`rm.on_stage("setup"|"ready"|"shutdown", fn)` → handle（仅 mod 初始化/加载期间；回调 `fn(stage)` 收到阶段名字符串，无参函数可忽略；每阶段只触发一次、错误 pcall 记日志）；`rm.stage_hook_remove(handle)` → bool。能力 ID/错误文本/状态映射见 §11。
 
+#### 可选的 Lua 特效播放（实验 V1）
+
+用 `rm.fx and rm.fx.version == 1 and rm.fx.available()` 检查宿主。在 `main.lua` 注册期调用 `rm.fx.load`，在事件回调里用 `ready` 与 `play` 请求世界空间特效。`alive`、`move`、`inputs`、`trigger`、`pause`、`resume`、`tail` 和 `stop` 只操作本模组的实例。启动器负责相机、时钟与卸载回收。见 [Lua 接入指南](LUA-EFFECTS.md) 和 [命中示例](../sdk/runtime-mod/examples/lua-hit-fx/main.lua)。
+
 ### 3. WASM（`kind=wasm`，Linux/Windows 桌面与 Android 默认启用；OHOS 默认关闭）
 
 ```ini
