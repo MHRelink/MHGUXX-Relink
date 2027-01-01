@@ -742,15 +742,20 @@ static int parse_size(const char *s, uint64_t *out) {
     return 0;
 }
 
+static int locale_slot(int language) {
+    if (language == 8 || language == 9 || language == 11) return 2;  // zh-Hant / Meme / Classical -> zh mod locales
+    if (language < 0 || language > 7) return 0;
+    return language;
+}
+
 static const char *lang_code(int language) {
     static const char *const codes[8] = {"en", "es", "zh", "ko", "ja", "fr", "de", "ru"};
-    if (language < 0 || language > 7) language = 0;
-    return codes[language];
+    return codes[locale_slot(language)];
 }
 
 static const char *locale_text(RmMod *mod, int language, const char *key, const char *fallback) {
     if (!key || !*key || !mod) return fallback;
-    if (language < 0 || language > 7) language = 0;
+    language = locale_slot(language);
     const char *buf = mod->locales[language];
     if (!buf) return fallback;
     size_t klen = strlen(key);
