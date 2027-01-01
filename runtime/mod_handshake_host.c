@@ -658,7 +658,11 @@ int rm_hs_host_gate_begin(RmHsHost *h, uint8_t mode, const RmHsTaskInfo *task, u
         return RMHS_ERR_OK;
     }
 
-    /* Local self-check: if F requires format v2 while our own HELLO cannot do v2, block immediately. */
+    /* Local self-check:
+     * 1. If F requires format v2 while our own HELLO cannot do v2, block immediately.
+     * 2. If the quest explicitly declares online.requires and a required dependency with explicit identity
+     *    (logical key or content_version) is already missing/mismatched/conflicting locally, block immediately
+     *    instead of letting the initiator depart asymmetrically (issue #85, Akumi-xu). */
     {
         RmHsHostSent cur;
         RmHsHello local_hello;
@@ -666,13 +670,29 @@ int rm_hs_host_gate_begin(RmHsHost *h, uint8_t mode, const RmHsTaskInfo *task, u
         hs_read_current(h, &cur, NULL);
         hs_build_hello_from(h, &cur, &local_hello);
         if (rm_hs_eval_self(g->deps, g->dep_count, &g->fmt, &local_hello, &pset, &self_ev) == RMHS_ERR_OK &&
-            self_ev.verdict == RMHS_BLOCK && rm_hs_format_needs_v2(&g->fmt)) {
-            g->self_blocked = true;
-            g->target_count = 1;
-            g->agg.peers[0] = self_ev;
-            g->answered[0] = true;
-            hs_gate_finalize(h, "gate self-block");
-            return RMHS_ERR_OK;
+            self_ev.verdict == RMHS_BLOCK) {
+            bool block_local = rm_hs_format_needs_v2(&g->fmt);
+            if (!block_local && have_online && online.present) {
+                for (size_t i = 0; i < self_ev.result_count && i < g->dep_count; i++) {
+                    const RmHsResult *dr = &self_ev.results[i];
+                    const RmHsDep *dep = &g->deps[i];
+                    if (!(dep->flags & RMHS_DEP_REQUIRED)) continue;
+                    if (dep->key[0] == '\0' && dep->version_or_hash == 0) continue;
+                    if (dr->reason == RMHS_REASON_MISSING || dr->reason == RMHS_REASON_SAME_ID_DIFF_CONTENT ||
+                        dr->reason == RMHS_REASON_MAPPING_CONFLICT) {
+                        block_local = true;
+                        break;
+                    }
+                }
+            }
+            if (block_local) {
+                g->self_blocked = true;
+                g->target_count = 1;
+                g->agg.peers[0] = self_ev;
+                g->answered[0] = true;
+                hs_gate_finalize(h, "gate self-block");
+                return RMHS_ERR_OK;
+            }
         }
     }
 

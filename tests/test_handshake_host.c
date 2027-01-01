@@ -1614,6 +1614,60 @@ static void test_gate_and_query_answer(void) {
     CHECK(rm_hs_host_format_report_json(&ha, rep, sizeof rep) < sizeof rep);
     CHECK(strstr(rep, "\"last_gate\":{\"quest\":10000101,\"mode\":\"depart\",\"verdict\":\"OK\"") != NULL);
 
+    /* Bidirectional self-check symmetry (issue #85, Akumi-xu):
+     * case 0: both match -> OK
+     * case 1: initiator A missing required keyed map, B matches -> BLOCK (self-blocked, missing)
+     * case 2: A matches, peer B missing -> BLOCK (missing)
+     * case 3: initiator A has same_id_diff_content map, B matches -> BLOCK (self-blocked, same_id_diff_content)
+     * case 4: A matches, peer B has same_id_diff_content -> BLOCK (same_id_diff_content)
+     * case 5: both missing -> BLOCK (self-blocked, missing) */
+    {
+        static NodeEnv sa, sb;
+        static RmHsHost sx, sy;
+        uint64_t st = 0;
+        for (int i = 0; i < 6; i++) {
+            RmHsGateResult sgr;
+            st = 0;
+            init_node(&sa, &sx, &st, LOCAL_IP, 0xA001, NULL);
+            init_node(&sb, &sy, &st, PEER_IP, 0xB002, NULL);
+            memcpy(sb.mapping_digest, sa.mapping_digest, 16);
+            sa.peers[0] = &sy; sa.peer_ips[0] = sa.part_ips[0] = PEER_IP;
+            sb.peers[0] = &sx; sb.peer_ips[0] = sb.part_ips[0] = LOCAL_IP;
+            sa.peer_links = sb.peer_links = sa.part_count = sb.part_count = 1;
+            sa.quest_online = sb.quest_online = ea.quest_online;
+            sa.has_quest_online = sb.has_quest_online = true;
+            sa.quest_online_id = sb.quest_online_id = task.quest_id;
+            sa.provs[0] = sb.provs[0] = ea.provs[0];
+            sa.provs[1] = sb.provs[1] = ea.provs[1];
+            sa.prov_count = (i == 1 || i == 5) ? 1 : 2;
+            sb.prov_count = (i == 2 || i == 5) ? 1 : 2;
+            RmHsProvider mismatch = mk_prov(RMHS_CAT_MAP, RMHS_KIND_MAP, 0x200, 78, 2, "other/map/desert", "other");
+            if (i == 3) sa.provs[1] = mismatch;
+            if (i == 4) sb.provs[1] = mismatch;
+            st = 100; rm_hs_host_tick(&sx); rm_hs_host_tick(&sy);
+            CHECK_EQ(rm_hs_host_peer_count(&sx), 1);
+            CHECK_EQ(rm_hs_host_peer_count(&sy), 1);
+            CHECK_EQ(rm_hs_host_gate_begin(&sx, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+            CHECK_EQ(rm_hs_host_gate_poll(&sx, &sgr), RMHS_GATE_DONE);
+            CHECK(!sgr.timed_out);
+            if (i == 0) {
+                CHECK_EQ(sgr.verdict, RMHS_OK);
+                CHECK(!sgr.self_blocked);
+            } else {
+                CHECK_EQ(sgr.verdict, RMHS_BLOCK);
+                if (i == 1 || i == 3 || i == 5) {
+                    CHECK(sgr.self_blocked);
+                    CHECK(sgr.issue_count >= 1);
+                    CHECK(sgr.issues[0].peer_ip == 0);
+                } else {
+                    CHECK(!sgr.self_blocked);
+                }
+            }
+            rm_hs_host_shutdown(&sx);
+            rm_hs_host_shutdown(&sy);
+        }
+    }
+
     /* T7: peer missing required map -> BLOCK(MISSING) */
     eb.prov_count = 1; /* drop map provider */
     CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
