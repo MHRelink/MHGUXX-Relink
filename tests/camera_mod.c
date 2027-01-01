@@ -19,7 +19,19 @@ static int check_view(const RmCameraV1 *v) {
 #include "rmod_wasm_camera.h"
 
 static RmCameraV1 view;
-#if defined(TEST_BAD_SIGNATURE)
+#if defined(TEST_CONFIG)
+// The port may decline an engine or pick an asset list from config.ini.
+// Probe both optional exports, including their order, through the real loader.
+static int phase;
+RM_EXPORT("rmod_fx_port_v1") unsigned assets(void) {
+    if (!phase && rm_config_get_int(RM_STR("quality")) == 1) phase = 1;
+    return 0;
+}
+RM_EXPORT("rmod_camera_v1") unsigned camera(void) {
+    if (phase == 1 && rm_config_get_int(RM_STR("quality")) == 1) phase = 2;
+    return 0;
+}
+#elif defined(TEST_BAD_SIGNATURE)
 RM_EXPORT("rmod_camera_v1") int wrong(int x) { (void)x; __builtin_trap(); }
 #elif defined(TEST_BAD_BUFFER)
 RM_EXPORT("rmod_camera_v1") unsigned wrong(void) { return 0xfffffff8u; }
@@ -31,6 +43,10 @@ RM_CAMERA_EXPORT_V1(view)
 
 RM_EXPORT("on_frame") void on_frame(int kind) {
     if (kind != 1) return;
+#if defined(TEST_CONFIG)
+    if (phase == 2) rm_notify(RM_STR("config"), RM_STR("configured"));
+    return;
+#endif
     if (view.version == 0) { rm_notify(RM_STR("camera"), RM_STR("fallback")); return; }
     if (check_view(&view)) rm_notify(RM_STR("camera"), RM_STR("ok"));
     if (view.sequence == 41) {
@@ -40,6 +56,11 @@ RM_EXPORT("on_frame") void on_frame(int kind) {
 }
 
 RM_EXPORT("rmod_init") int rmod_init(void) {
+#if defined(TEST_CONFIG)
+    if (rm_setting_int(RM_STR("quality"), RM_STR("mods"), RM_STR("quality"),
+                       RM_STR("Quality"), RM_STR("Asset selection"), 2) < 1 ||
+        rm_config_get_int(RM_STR("quality")) != 2) return 1;
+#endif
     return rm_event_add(RM_STR("host.frame"), 0, RM_STR("on_frame")) < 0;
 }
 #else

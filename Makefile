@@ -622,7 +622,7 @@ ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/controller_mod.c -o $(O)/runtime-mod-test/mods/rm-wasm/controller.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-ldn
 	@mkdir -p $(O)/runtime-mod-test/mods/camera-wasm
-	@for variant in NORMAL BAD_SIGNATURE BAD_BUFFER TRAP; do \
+	@for variant in NORMAL BAD_SIGNATURE BAD_BUFFER TRAP CONFIG; do \
 		$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -DTEST_$$variant \
 		    tests/camera_mod.c -o $(O)/runtime-mod-test/mods/camera-wasm/$$variant.wasm || exit 1; \
 	done

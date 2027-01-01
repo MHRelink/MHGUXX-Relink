@@ -6,6 +6,8 @@
 
 被测基线：`master` `6502a6989271159de399131b03c61229e6bd9232`（Merge PR #114，包含 PR #109）。
 
+补充复测（2027-01-01）：在同一隔离构建上补测确认键打开精确输入编辑器（§3.11），窗口 1920×1080；其余结果保留。
+
 ## 1. 构建与运行条件
 
 - 构建：Windows x64，MSYS2 UCRT64，`RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu`，`VERSION=1.1-preview`，`EFFEKSEER=1`，复用未变更对象缓存；构建退出码 0。
@@ -96,13 +98,22 @@ Windows 桌面无真实触摸屏硬件。临时在隔离配置设置 `[Touch] En
 - `free`（无边界）+：2.25→2.50（+0.25，`v8_55_touch_unbounded_plus.png`）；说明未声明边界的浮点在触屏模式也有步进按钮。
 - 本轮触屏修改未执行保存，测试后恢复 `[Touch] Enable=Off` 并结束进程，已保存配置仍为 3.7 的 `config.ini`。
 
+### 3.11 确认键打开精确输入键盘（补充复测，1920×1080）
+
+在同一个隔离构建（SHA-256 `A54269861CD07B59C09BF4C0B2057610ADD8D8DEAC936E17D036AD6B38440591`）与隔离运行目录上补充复测；本次窗口/截图尺寸为 1920×1080，配置沿用已保存的 `wide=1234.5`、`rate=3.125`、`free=2.25`、`neighbor=false`、`mode=Beta`。进入探针设置页后 `Wide range` 行默认聚焦：
+
+- **键盘确认**：按 `Return`，打开精确输入键盘，标题 `Wide range [50 ... 10000]`，预填当前值 `1234.5`，光标位于末尾。原始截图 `v8c_08_confirm_kb_editor.png`，缩略附件 [confirm-key-keyboard-editor.png](v8-windows-f1/confirm-key-keyboard-editor.png)。
+- **手柄确认**：附加虚拟手柄（日志 `[input] gamepad in use: Virtual pad 1 (1234:0001)`）。宿主按 `runtime/menu_confirm.h`/`overlay.cpp` 沿用游戏菜单确认策略，把物理确认按钮映射为 ImGui 语义 `GamepadFaceDown`；本次运行的菜单提示为 `B 确认`、`A 返回`（Runtime-Mod 列表页底部提示见 [confirm-key-gamepad-prompt-b.png](v8-windows-f1/confirm-key-gamepad-prompt-b.png)）。按提示的确认键（物理 East/B，虚拟手柄 SDL button 1）后同样打开精确输入键盘，标题与预填值一致。原始截图 `v8c_14_pad_confirm_b_editor.png`，缩略附件 [confirm-key-gamepad-confirm-b-editor.png](v8-windows-f1/confirm-key-gamepad-confirm-b-editor.png)。按提示的返回键（物理 South/A）取消编辑器并回到探针设置页，`Wide range` 仍为 `1234.5`，其余四项不变（`v8c_15_after_pad_cancel.png`）。
+- 确认键验证过程中未输入或保存任何值；结束后 `config.ini` 仍为 `wide=1234.5` / `rate=3.125` / `free=2.25` / `neighbor=false` / `mode=Beta`，SHA-256 `64F2F49646FF55252E92BF49BB6CB21F6966793DD07E40065C6A4711A9DA996E` 与测试前一致。
+- 本轮为 1920×1080 窗口，F1 探针设置页定位、聚焦与上述确认键路径正常；不等同于 2560×1600 覆盖，更大分辨率仍保留待验。
+
 ## 4. 结论
 
-- **Windows x64 实机（1008×567）**：PR #109 的完整交互通过——有界浮点滑块拖动可跨越 50..10000、按步长对齐并到达两端点；点击数值可精确输入且拒绝越界；单项复位只改目标行；键盘与虚拟手柄步进正常；Save/Discard/重启持久化以及重载后的 Reset/Discard 语义一致；触屏模式 −/+ 仅用鼠标点击验证。
+- **Windows x64 实机（1008×567）**：PR #109 的完整交互通过——有界浮点滑块拖动可跨越 50..10000、按步长对齐并到达两端点；点击数值可精确输入且拒绝越界；单项复位只改目标行；键盘与虚拟手柄步进正常；Save/Discard/重启持久化以及重载后的 Reset/Discard 语义一致；触屏模式 −/+ 仅用鼠标点击验证。补充复测（1920×1080）：键盘 `Return` 与手柄提示的确认键（本次为 B）均可打开精确输入键盘，取消后配置不变。
 - **640×360**：仅验证布局、已保存值回显、点击数值打开编辑器 3 项；其他交互未运行。
 - **340×360 窄布局**：滑块与单项复位入口隐藏；仅精确输入与键盘步进通过，单项复位未计入通过项。
 - 本次未观察到宿主崩溃、错误回退、配置格式异常或影响其他设置行的副作用；未修改 ABI、导出、存档或配置格式。
-- 未覆盖/限制：确认键打开编辑器（本轮仅验证鼠标点击数值区打开）；真实触摸屏硬件/移动端真机触摸（仅鼠标点击触屏模式按钮）；2560×1600 等更大桌面分辨率（本机桌面 1024×768 限制，本轮覆盖 1008×567、640×360、340×360）；320×180 因整体最小高度不足未纳入；340×360 窄布局下单项复位入口隐藏。
+- 未覆盖/限制：真实触摸屏硬件/移动端真机触摸（仅鼠标点击触屏模式按钮）；2560×1600 等更大桌面分辨率（首轮本机桌面 1024×768 限制，覆盖 1008×567、640×360、340×360；补充复测覆盖 1920×1080 的布局与确认键路径，仍未覆盖 2560×1600）；320×180 因整体最小高度不足未纳入；340×360 窄布局下单项复位入口隐藏。
 
 ## 5. 附件截图（脱敏）
 
@@ -112,3 +123,6 @@ Windows 桌面无真实触摸屏硬件。临时在隔离配置设置 `[Touch] En
 - 单项复位前：`wide=50`，`rate=3.125`、`free=2.25`、`neighbor=关`、`mode=Beta`，悬停显示“重置 80”：[reset-before.png](v8-windows-f1/reset-before.png)。
 - 单项复位后：仅 `wide` 恢复注册默认 80，其余四项保持不变：[reset-after.png](v8-windows-f1/reset-after.png)。
 - 340×360 窄布局：隐藏滑块与单项复位入口，值完整显示：[narrow-340x360.png](v8-windows-f1/narrow-340x360.png)。
+- 键盘 `Return` 打开精确输入键盘（标题 `Wide range [50 ... 10000]`，预填 `1234.5`）：[confirm-key-keyboard-editor.png](v8-windows-f1/confirm-key-keyboard-editor.png)。
+- 手柄确认键（本次菜单提示为 B）打开精确输入键盘（标题与预填值同上）：[confirm-key-gamepad-confirm-b-editor.png](v8-windows-f1/confirm-key-gamepad-confirm-b-editor.png)。
+- 本次运行手柄菜单提示 `B 确认 / A 返回` 的放大裁切：[confirm-key-gamepad-prompt-b.png](v8-windows-f1/confirm-key-gamepad-prompt-b.png)。
