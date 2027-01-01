@@ -718,6 +718,14 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
                 continue
             self_provides.append(tok)
 
+    # v18 U30 Stage 1: optional `[mod] environment = client|server|both` (default client).
+    if "environment" in mf:
+        env_val = mf.get("environment", "")
+        if env_val not in ("client", "server", "both"):
+            errors.append(f"mod.ini: [mod] environment has bad value '{env_val}' (expected client, server, or both)")
+        elif env_val == "server":
+            warnings.append("mod.ini: [mod] environment = server targets server hosts; current client hosts will reject it until U30 headless server exists")
+
     # v18 capability requirements: `[mod] requires_capabilities` / `optional_capabilities`, comma/space/tab
     # separated `ID[@MIN_VERSION]` tokens (hex 0x.... or decimal), max 16 each. The runtime checks these before
     # instantiation; here we only validate syntax/structure (errors) and warn about IDs this host cannot satisfy.

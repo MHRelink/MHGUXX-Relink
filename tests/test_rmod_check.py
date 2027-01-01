@@ -606,6 +606,20 @@ end
         e, _ = self.errors(d_bad)
         self.assertTrue(any("up to 48 UTF-8 bytes" in x for x in e), e)
 
+    def test_manifest_environment_u30_stage1(self):
+        for val in ("client", "both"):
+            d = self.make(mod=f"env-{val}", fields={"id": f"env-{val}", "environment": val})
+            e, w = self.errors(d)
+            self.assertEqual(e, [])
+            self.assertEqual(w, [])
+        d_srv = self.make(mod="env-srv", fields={"id": "env-srv", "environment": "server"})
+        e, w = self.errors(d_srv)
+        self.assertEqual(e, [])
+        self.assertTrue(any("environment = server" in x for x in w), w)
+        d_bad = self.make(mod="env-bad", fields={"id": "env-bad", "environment": "headless"})
+        e, _ = self.errors(d_bad)
+        self.assertTrue(any("environment has bad value" in x for x in e), e)
+
 
 if __name__ == "__main__":
     unittest.main()

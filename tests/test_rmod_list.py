@@ -375,6 +375,7 @@ class RmodListTest(unittest.TestCase):
         d_v18.mkdir()
         (d_v18 / "mod.ini").write_text(
             "[mod]\nid = v18-mod\nname = V18 Mod\nversion = 1.0.0\nkind = lua\napi = 1\ngame = 1.4.0\nlua = main.lua\n"
+            "environment = both\n"
             "native_abi_min = 18\nnative_abi_max = 18\n"
             "requires_capabilities = 0x0001@1, 0x0002@1\n"
             "optional_capabilities = 0x0004@1\n",
@@ -395,6 +396,8 @@ class RmodListTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         data = json.loads(r.stdout)
         by = {m["id"]: m for m in data["mods"]}
+        self.assertEqual(by["v18-mod"]["environment"], "both")
+        self.assertEqual(by["cn-logical"]["environment"], "client")
         self.assertEqual(by["v18-mod"]["native_abi"], {"min": "18", "max": "18"})
         self.assertEqual(by["v18-mod"]["capabilities"], {"required": ["0x0001@1", "0x0002@1"], "optional": ["0x0004@1"]})
         self.assertFalse(by["cn-logical"]["enabled"])
@@ -402,6 +405,7 @@ class RmodListTest(unittest.TestCase):
 
         human = run(self.root)
         self.assertEqual(human.returncode, 0, human.stderr)
+        self.assertIn("environment: both", human.stdout)
         self.assertIn("native_abi: 18..18", human.stdout)
         self.assertIn("requires_capabilities: 0x0001@1, 0x0002@1", human.stdout)
         self.assertIn("optional_capabilities: 0x0004@1", human.stdout)

@@ -8863,6 +8863,30 @@ static void test_manifest_and_optin(void) {
     CHECK(runtime_mods_failed_count() == 0);  // stale line for a deleted/uninstalled mod is ignored, not an error
     CHECK(runtime_mods_last_init_error()[0] == 0);
     stop();
+
+    // W6 / U30 Stage 1: [mod] environment = client | server | both (default client).
+    printf("\n== manifest environment (W6/U30 Stage 1) ==\n");
+    mod("env-client", "environment = client\n", "rm.log('info', 'env-client ok')");
+    mod("env-both", "environment = both\n", "rm.log('info', 'env-both ok')");
+    mod("env-server", "environment = server\n", "error('server mod must not instantiate on client host')");
+    mod("env-bad", "environment = headless\n", "rm.log('info', 'never')");
+    const char *envs_ok[] = {"env-client", "env-both"};
+    start(envs_ok, 2);
+    CHECK(runtime_mods_loaded_count() == 2);
+    CHECK(runtime_mods_failed_count() == 0);
+    stop();
+    const char *env_srv[] = {"env-server"};
+    start(env_srv, 1);
+    CHECK(runtime_mods_loaded_count() == 0);
+    CHECK(runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "requires server environment") != NULL);
+    stop();
+    const char *env_bad[] = {"env-bad"};
+    start(env_bad, 1);
+    CHECK(runtime_mods_loaded_count() == 0);
+    CHECK(runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "bad environment") != NULL);
+    stop();
 }
 
 // Drop-in default + opt-out + stale enabled.txt entries (the old opt-in list is gone): no enabled.txt -> every mod

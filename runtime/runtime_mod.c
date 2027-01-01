@@ -7894,6 +7894,7 @@ typedef struct RmManifest {
     uint32_t api;
     uint32_t native_abi_min, native_abi_max;
     int manifest_ok;  // parse_manifest succeeded: declared_abi/capabilities may be trusted for the report
+    int environment;  // 0=client (default), 1=server, 2=both (W6/U30 Stage 1)
     RmCapabilityReq requires_caps[RM_MAX_CAPABILITY_REQS]; int nrequires_caps;
     RmCapabilityReq optional_caps[RM_MAX_CAPABILITY_REQS]; int noptional_caps;
     uint64_t memory_max, instruction_limit;
@@ -8359,6 +8360,12 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
                 free(buf);
                 return -1;
             }
+        }
+        else if (!strcmp(k, "environment")) {
+            if (!strcmp(v, "client")) mf->environment = 0;
+            else if (!strcmp(v, "server")) mf->environment = 1;
+            else if (!strcmp(v, "both")) mf->environment = 2;
+            else { snprintf(err, errsz, "bad environment '%s' (client/server/both)", v); free(buf); return -1; }
         }
         else if (!strcmp(k, "requires_capabilities")) {
             if (parse_capability_list(v, mf->requires_caps, &mf->nrequires_caps, err, errsz) != 0) { free(buf); return -1; }
@@ -8831,6 +8838,13 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
     m->timeout_ms = mf->timeout_ms;
     load_locales(m);
     load_setting_groups(m);
+    if (mf->environment == 1) {
+        snprintf(err, errsz, "mod requires server environment (host is client)");
+        m->failed = 1;
+        rollback_mod(m);
+        free_locales(m);
+        return -1;
+    }
     {
         char cerr[320] = "";
         if (check_mod_capabilities(id, mf, cerr, sizeof cerr) != 0) {

@@ -89,6 +89,7 @@ def manifest_mod(mod_dir: Path, root: Path, enabled: dict[str, bool] | None) -> 
         "id": dir_name, "directory": str(mod_dir), "name": dir_name, "version": "", "author": "",
         "description": "", "homepage": "", "license": "", "kind": "lua", "api": "1", "game": "",
         "enabled": None if enabled is None else bool(enabled.get(dir_name, True)),  # unlisted => auto-enabled
+        "environment": "client",
         "native_abi": None,
         "capabilities": {"required": [], "optional": []},
         "provides": [],
@@ -115,6 +116,8 @@ def manifest_mod(mod_dir: Path, root: Path, enabled: dict[str, bool] | None) -> 
             entry["enabled"] = bool(enabled[entry["id"]])
         else:
             entry["enabled"] = bool(enabled.get(dir_name, True))
+    if "environment" in mf and mf["environment"]:
+        entry["environment"] = mf["environment"]
     if "native_abi_min" in mf or "native_abi_max" in mf:
         entry["native_abi"] = {
             "min": mf.get("native_abi_min", ""),
@@ -501,6 +504,8 @@ def print_human(result: dict) -> None:
             print(f"             {m['homepage']}")
         if m["provides"]:
             print(f"             provides: {', '.join(m['provides'])}")
+        if m.get("environment") and m["environment"] != "client":
+            print(f"             environment: {m['environment']}")
         if m.get("native_abi"):
             abi = m["native_abi"]
             print(f"             native_abi: {abi.get('min') or '?'}..{abi.get('max') or '?'}")
