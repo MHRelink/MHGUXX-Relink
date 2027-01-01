@@ -1469,23 +1469,27 @@ static bool android_touch_event(const SDL_Event *e) {
     const float aspect = (float)ww / (float)wh;
     const int finger = (int)e->tfinger.fingerID;
     g_last_dev = 0;  // (a finger on the controls is the gamepad: the game's prompts show controller glyphs)
-    // Runtime Mod virtual buttons: active on touch screens even when the built-in touch controls are off; a finger that
-    // lands on one is captured by it (held; released anywhere) before menus/gestures/camera get it.
+    const bool controls =
+        touch_controls_active() && !overlay_menu_open() && !textinput_active() && !chat_active();
+    // Runtime Mod virtual buttons: active on touch screens even when the built-in touch controls are off.
+    // When built-in touch controls are also active and a press overlaps both, the control whose centre is closer
+    // to the finger wins so adjacent buttons do not steal taps along their outer edges.
     if (!overlay_menu_open() && !textinput_active() && !chat_active() && !touch_edit_active()) {
         const int tp = e->type == SDL_EVENT_FINGER_DOWN ? TOUCH_PHASE_DOWN
                      : e->type == SDL_EVENT_FINGER_MOTION ? TOUCH_PHASE_MOVE
                      : e->type == SDL_EVENT_FINGER_UP ? TOUCH_PHASE_UP : TOUCH_PHASE_CANCEL;
         touch_track_event(TOUCH_SRC_TOUCH, finger, tp, fx, fy, aspect);  // raw stream (all fingers, before capture)
         if (e->type == SDL_EVENT_FINGER_DOWN) {
-            if (touch_buttons_finger_down(finger, fx, fy, aspect)) return true;
+            float rm_d2 = 0.0f, ctl_d2 = 0.0f;
+            const int rm_h = touch_buttons_hit_dist2(fx, fy, aspect, &rm_d2);
+            const int ctl_h = (rm_h && controls) ? touch_control_at_dist2(fx, fy, aspect, &ctl_d2) : -1;
+            if (rm_h && (ctl_h < 0 || rm_d2 <= ctl_d2) && touch_buttons_finger_down(finger, fx, fy, aspect)) return true;
         } else if (e->type == SDL_EVENT_FINGER_MOTION) {
             if (touch_buttons_finger_motion(finger, fx, fy, aspect)) return true;
         } else if (e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED) {
             if (touch_buttons_finger_up(finger, fx, fy, aspect, e->type == SDL_EVENT_FINGER_CANCELED)) return true;
         }
     }
-    const bool controls =
-        touch_controls_active() && !overlay_menu_open() && !textinput_active() && !chat_active();
     if (controls != touch_was_controls) {
         touch_was_controls = controls;
         touch_route_reset();

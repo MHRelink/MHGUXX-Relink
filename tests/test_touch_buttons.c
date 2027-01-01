@@ -58,9 +58,23 @@ int main(void) {
     int hd = touch_buttons_add((void *)1, &disp);
     CHECK(hd > hw);
     CHECK(touch_buttons_count() == 4);
-    CHECK(touch_buttons_hit(0.25f, 0.5f, 16.f / 9.f) == h2);  // newest hit-enabled wins
+    CHECK(touch_buttons_hit(0.25f, 0.5f, 16.f / 9.f) == h2);  // exact-centre tie: newest hit-enabled wins
     CHECK(touch_buttons_hit(0.5f, 0.5f, 16.f / 9.f) == hw);   // invisible hit area is hittable
     CHECK(touch_buttons_hit(0.9f, 0.9f, 16.f / 9.f) == 0);    // hit=0: display only
+    {
+        // Nearest-centre arbitration when two buttons partially overlap (aspect 1.0: r = 0.06 each, centres 0.06 apart).
+        RmTouchButtonSpec na = s, nb = s;
+        na.x = 0.70f, na.y = 0.20f, na.size = 0.12f;
+        nb.x = 0.76f, nb.y = 0.20f, nb.size = 0.12f;
+        int ha = touch_buttons_add((void *)3, &na);
+        int hb = touch_buttons_add((void *)3, &nb);
+        CHECK(ha > 0 && hb > ha);
+        float d2 = -1.0f;
+        CHECK(touch_buttons_hit_dist2(0.71f, 0.20f, 1.0f, &d2) == ha && NEAR(d2, 0.0001f));  // closer to older ha
+        CHECK(touch_buttons_hit_dist2(0.75f, 0.20f, 1.0f, &d2) == hb && NEAR(d2, 0.0001f));  // closer to newer hb
+        CHECK(touch_buttons_hit_dist2(0.73f, 0.20f, 1.0f, &d2) == hb);                       // midpoint tie -> newest hb
+        touch_buttons_drop_owner((void *)3);
+    }
 
     // Wheel-like trajectory: press on invisible hit area, move, release; edges + coordinates + inside.
     CHECK(touch_buttons_finger_down(7, 0.5f, 0.5f, 16.f / 9.f));

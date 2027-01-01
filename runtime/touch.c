@@ -705,7 +705,7 @@ int touch_controls_effective(int enabled, int hide_with_controller, int controll
     return enabled && !(hide_with_controller && controller_connected);
 }
 
-int touch_control_at(float x, float y, float aspect) {
+int touch_control_at_dist2(float x, float y, float aspect, float *out_d2) {
     float a = effective_aspect(aspect);
     int best = -1;
     float best_d2 = 0.0f;
@@ -723,7 +723,12 @@ int touch_control_at(float x, float y, float aspect) {
             best_d2 = d2;
         }
     }
+    if (best >= 0 && out_d2) *out_d2 = best_d2;
     return best;
+}
+
+int touch_control_at(float x, float y, float aspect) {
+    return touch_control_at_dist2(x, y, aspect, NULL);
 }
 
 void touch_set_menu(bool open, uint64_t now_ns) {
