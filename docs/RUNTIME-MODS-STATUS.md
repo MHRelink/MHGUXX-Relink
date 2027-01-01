@@ -6,6 +6,36 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+> **2027-01-01（Lua 世界空间特效）**　[Lua 接入指南](LUA-EFFECTS.md) 与[命中示例](../sdk/runtime-mod/examples/lua-hit-fx/main.lua)。Lua 和 WASM 共用播放服务，支持关闭 WASM 的构建。见[验证记录](evidence/2027-01-01-lua-effects.md)。
+
+> **2027-01-01（三端场景主相机）**　新增[只读相机快照](SCENE-CAMERA.md)。Windows 任务内核对三端一致、加载切换和 FSR 抖动隔离。见[验证记录](evidence/2027-01-01-scene-camera.md)。
+
+> **2027-01-01（命中位置）**　同一接触内的伤害累积会更新 `world_pos`。Windows 任务中已核对两次实际扣血、攻击包复用和纯结算订阅。见[验证记录](evidence/2027-01-01-hit-position.md)。
+
+> **2027-01-01（V18 W6 / U30 阶段 1：`[mod] environment = client|server|both` 清单守卫与 SDK 校验；仅离线）**：`runtime/runtime_mod.c` 支持可选 `[mod] environment`（`client`/`server`/`both`，默认 `client`），非法值拒绝解析，`server` 模组在当前 `RM_ENV_CLIENT` 宿主实例化前安全拒绝（`mod requires server environment (host is client)`，零副作用）；`rmod_check.py` 与 `rmod_list.py` 同步校验与展示；`test_runtime_mod` 双后端、`test_rmod_check`（44 OK）、`test_rmod_list`（19 OK）与 `make ci` 全通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）**，`environment_get()` 仍如实报告 `RM_ENV_CLIENT`/`flags=0`（阶段 2 headless 服务端留待独立运行时）。详见 [证据](evidence/2027-01-01-abi-v18-w6-env-manifest.md)。
+
+> **2027-01-01（V18 B4-min W3 剩余：可选 `F_AUX 0xF0` 加速传输；仅离线，非实机）**：`runtime/mod_handshake.{h,c}` 新增 `RMHS_AUX_MAGIC (0xF0)` 8 字节封装、`rm_hs_aux_from_env()`（`MHGU_RM_HANDSHAKE_AUX=1`，默认关闭）与 `rm_hs_aux_wrap/unwrap()`；`runtime/net/handshake.c` 保持 UDP 为主路径，启用且非 crossplay 时经 `ldn_send_aux()` 镜像发送并通过 `handshake_aux_received()` 解包回灌；`runtime/net/ldn.c` 在 `aux_from()` 校验 `0xF0` 帧长/版本/保留位/`src_ip == l->ip` 防伪造并施加 8/s + 16 突发限速；`test-handshake` **1433/0**（+29）、`make ci` 与 Linux 主程序链接通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）/wire format**；未实机（归入 W4 / W13 V6）。详见 [证据](evidence/2027-01-01-abi-v18-w3-faux.md)。
+
+> **2027-01-01（WASM 可选特效播放 V1）**　[接入指南](WASM-EFFECTS.md) 与 [验证记录](evidence/2027-01-01-wasm-effects.md)。用 WAMR 测试了批量命令、回执、隔离和回退，用 Windows 离屏 Vulkan 验证了单模组、双模组、混用 Native 客户端和中途卸载。未进行游戏内或移动设备验收。
+
+> **2027-01-01（V18 W11 SDK 工具链：`rmod_new.py` `--v18`/UTF-8 与 `rmod_list.py` V18 元数据/目录解耦；仅离线）**：`sdk/runtime-mod/rmod_new.py` 新增 `--abi 5|18` / `--v18` 原生 V18 脚手架（`native_abi_min/max = 18`、`requires_capabilities = 0x0001@1, 0x0002@1`、`capability_query`/`environment_get`/`lifecycle_register`）并对齐 `valid_mod_id()` 支持中文/UTF-8 ID；`sdk/runtime-mod/rmod_list.py` 暴露 `native_abi` 与 `capabilities`（JSON + 人读）并按逻辑 `id` 优先匹配 `enabled.txt`（支持中文目录名与逻辑 ID 不同）；`test_rmod_new.py` 6 OK、`test_rmod_list.py` 19 OK、`make ci` 与 `test-docs-links` 全通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）**。详见 [证据](evidence/2027-01-01-abi-v18-w11-sdk-tools-v18-utf8.md)。
+
+> **2027-01-01（V18 B1.2b W8 离线工具：`rmod_identity.py` 校验/迁移/跨端合并；仅离线）**：新增 `sdk/runtime-mod/rmod_identity.py`（`validate`/`show`/`diff`/`migrate-id`/`prune-orphans`/`merge`，与 `runtime_mod_identity.inc` 规范 JSON、SHA-256 `digest`、13 类范围、预留 ID 唯一性及 UTF-8 `owner` 字节级对齐）与 `tests/test_rmod_identity.py`（7 用例，接入 `Makefile` `test-rmod-identity` / `test-rmod-sdk` / `make ci`）；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）/存档/网络**；`unresolved` 跨模组引用解析仍待后续。详见 [证据](evidence/2027-01-01-abi-v18-w8-identity-cli.md)。
+
+> **2027-01-01（V18 W11 SDK：`native-v18` 原生示例 + `rmod_check.py` 中文/UTF-8 ID 对齐；仅离线）**：新增 `sdk/runtime-mod/examples/native-v18/`（演示 V18 ABI 范围声明、`capability_query`、`environment_get`、`lifecycle_register` 与 `rm_native_lookup`，附假宿主 C11 测试接入 `make test-sdk-helpers` / `make ci`）；`sdk/runtime-mod/rmod_check.py` 对齐 PR #122 运行时规则支持 ≤48 UTF-8 字节中文/非 ASCII ID（`test_rmod_check.py` 43 OK）；`make ci` 与 `test-docs-links` 全通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）**。详见 [证据](evidence/2027-01-01-abi-v18-w11-sdk-native-v18-utf8.md)。
+
+> **2027-01-01（V18 B4-min W3 端口配置与冲突策略；仅离线，非实机）**：`runtime/mod_handshake.{h,c}` 新增 `rm_hs_port_from_env()`（`MHGU_RM_HANDSHAKE_PORT`，仅接受 `1024..65535` 且拒绝与 47318/47319/47321/47322/47350 冲突，默认 `47360`）；`handshake_udp_port()` 统一接入 `handshake.c`/`vsock.c`/`ldn.c`（含 B-entry 隔离放行）；`rm_host_net_ldn_open()` 经 `RmNetLdnOps.reserved_port` 拒绝模组绑定握手保留端口并返回明确错误；`test-handshake` **1404/0**（+16）、`test-runtime-mod` **3384/0 ×2**、`make ci` 与 `make -j` 全量通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）/wire format**；F_AUX 可选路径与双实例实机仍待后续。详见 [证据](evidence/2027-01-01-abi-v18-w3-port-policy.md)。
+
+> **2027-01-01（V18 B1.2b W8 后续：F1 身份映射展示、显式备份/恢复与显式孤儿清理；仅离线，非实机）**：`runtime/runtime_mod_identity.inc` 与 `runtime/runtime_mod.c` 新增 F1 `Content identity` 区（`rm.manage.identity.status` 显示 `mapping_version`、`active/disabled/orphan` 计数与 `digest`，不可用时显示原因）及三项显式操作：`rm.manage:identity-backup`（原子写入 `.identity/mapping.json.bak`）、`rm.manage:identity-prune-orphans`（绝不自动清理；先自动备份再仅移除有效 `orphan` 条目、保留 `active`/`disabled`、递增版本并原子落盘，失败回滚）、`rm.manage:identity-restore-backup`（经共用 `identity_parse_file()` 严格校验后原子替换 `mapping.json`）；`test-runtime-mod` 双后端 **3382/0**（+11）、`make ci` 与 `make -j` 全量通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）/存档/网络**；`legacy_ids` 自动迁移、`unresolved` 跨模组引用解析与跨端合并仍待后续。详见 [证据](evidence/2027-01-01-abi-v18-w8-identity-f1-ops.md)。
+
+> **2027-01-01（V18 B4-min W2 剩余：逐项失败 UX 与 F1 握手状态面板；仅离线，非实机）**：`runtime/mod_handshake_host.{h,c}` 为 `RmHsGateResult` 新增 `issues[8]` 与 `detail[512]` 逐项明细及可操作引导文案（`BLOCK`/`DEGRADE`/`self_blocked`/`NO_HANDSHAKE`），出发/加入/中途加入门禁弹窗（`handshake_gate.c`、`quest_party_gate.h`）优先展示 `detail`；新增 `rm_hs_host_ui_snapshot()` 并在 `runtime/runtime_mod.c` 的 F1 Runtime Mods 管理页输出 `rm.manage.handshake.{status,peer.*,last_gate,issue.*}`（未绑定时不输出）；`test-handshake-host` **655/0**（+42，valgrind 0/0）、`test-handshake-gate` **357/0**（+2）、`test-runtime-mod` **3371/0 ×2**、`make ci` 与 `make -j` 全量通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）/存档/网络**；未实机（归入 W13/V6），B4-min 门禁仍未达成、B2 格式 v2 保持关闭。详见 [证据](evidence/2027-01-01-abi-v18-w2-handshake-ux-f1.md)。
+
+> **2027-01-01（V18 B4-min W1：`RMHS_MODE_JOIN` 加入他人任务门禁接线；仅离线，非实机）**：`runtime/hle/handshake_gate.c` 新增 `FN_BOARD_JOIN (0x980808)` 外层钩子 `board_join_gate`，在 `req->state == 0`（`f_5bf558` 发送加入请求前）读取 `FN_BOARD_ENTRY (0x5bd8c0)` 的任务号与发布者槽位并经内部辅助 `ldn_slot_ip(slot)`（`runtime/net/ldn.c` + `net.h`）精准定位发布者 IP（未知/跨端回退 `0`），以游戏原生每帧轮询实现非阻塞 `RMHS_MODE_JOIN` 门禁（`PENDING` 返回 `0`、`BLOCK` 弹 `Quest Join Blocked (Mod Handshake)` 并返回 `3` 干净退回看板、`OK`/`DEGRADE` 透传原函数）；`tests/test_handshake_gate.c` 扩至 **355 checks/0**（+29）、valgrind 0/0、`make ci` 与 `make -j` 全量通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）/存档/网络**；未实机（归入 W13/V6），逐项 UX/F1（W2 剩余）、F_AUX（W3）与 T14 双实例（W4/W5）仍待完成，B4-min 门禁未达成、B2 格式 v2 仍禁用。详见 [证据](evidence/2027-01-01-abi-v18-b4min-join-gate.md)。
+
+> **2027-01-01（F1 设置分组，Linux 无头）** 修复含点号的模组 ID 和分组 ID 组合共用展开状态的问题。跨页展开、收起与焦点回归通过，实机待验。[验证记录](evidence/2027-01-01-f1-group-keys.md)
+
+> **2027-01-01（F1 Runtime Mod 设置分类）**：可选 `settings_groups.ini` 将单个模组设置页按类别折叠。Windows 用 Anime Toon 与猎人衣橱验证展开、滑块、预设和快捷换装，旧宿主继续平铺显示。[验收记录](evidence/2027-01-01-runtime-mod-f1-groups.md)
+
 > **2027-01-01（泰文补全：1147/1147 键）**：`runtime/settings_locale_th.h` 补齐剩余 349 条长帮助段落，泰文改为与其它语言一致的全量表（键序同英文基准、格式符逐条一致、除泰文区块外无其它非 ASCII 字符）；`tests/test_settings_locale.py` 按完整表校验、`tests/test_settings.c` 改断言泰文长帮助已译；[LOCALIZATION](LOCALIZATION.md) 与证据同步；不改 ABI/导出/存档/网络；仍需母语审校与实机渲染/换行验证（W12 / V9）。详见[证据](evidence/2027-01-01-thai-localization-complete.md)。
 
 > **2027-01-01（Vulkan 场景后处理）**：运行时模组可选用 `scene.post.glsl` 读取光照合成后的场景和相机对焦距离。后处理在 HUD 前运行，失败时保留既有光照。见[接口文档](RUNTIME-MOD-SHADERS.md)与 [Windows 实机证据](evidence/2027-01-01-runtime-mod-scene-post.md)。
@@ -13,7 +43,9 @@
 
 
 
-> **2027-01-01（W13/V1 Windows x64 部分实机验证；其余平台未实机）**：Windows x64 正版 1.4.0 隔离运行验证 V18 B1.1 的 v17/992 B 与 v18/1016 B 视图、`capability_query`（`0x0001` lifecycle / `0x0002` environment / `0x0006` content32.catalog = `1/1`，`0x0003` 与非法 `0xffff` = `0/0`）、`environment_get=client`、lifecycle setup→ready 回调与 `rm_mod_ready_v1`/`rm_mod_state_v1` 一致性；声明 `native_abi_min=17` / `native_abi_max=18` 且 DLL 导出范围一致的失败探针，在 v18 注册 setup 后返回 42，日志记录 `not retrying older ABI`，仅一次 init、无 setup 回调、无 v17 重试；测试以 `Stop-Process` 结束，**正常退出的 lifecycle `shutdown`（stage=4）回调未采集**，V2 `compatibility.json` 导出未采集，被测二进制为 `0395e53` 近似构建；详见[证据](evidence/2027-01-01-windows-v18-v1.md)。
+> **2027-01-01（W13/V1 Windows x64 实机验证；其余平台未实机）**：Windows x64 正版 1.4.0 隔离运行验证 V18 B1.1 的 v17/992 B 与 v18/1016 B 视图、`capability_query`（`0x0001` lifecycle / `0x0002` environment / `0x0006` content32.catalog = `1/1`，`0x0003` 与非法 `0xffff` = `0/0`）、`environment_get=client`、lifecycle setup→ready 回调与 `rm_mod_ready_v1`/`rm_mod_state_v1` 一致性；声明 `native_abi_min=17` / `native_abi_max=18` 且 DLL 导出范围一致的失败探针，在 v18 注册 setup 后返回 42，日志记录 `not retrying older ABI`，仅一次 init、无 setup 回调、无 v17 重试；补充（issue #85 评论，master `6502a698` 隔离构建）：正常退出 `shutdown`（stage=4）已采（`sdlquit` 路径；回调内 `state` 枚举仍为 2/SETUP，`stage_field=4`），V2 `compatibility.json` 已导出（1,783 B，schema 2，v17/v18 模块、`handshake.enabled=true`/`peers=[]`）；被测二进制为 `0395e53` 近似构建（补充为 `6502a698`）；详见[证据](evidence/2027-01-01-windows-v18-v1.md) §6。Android/OHOS 未实机。
+
+> **2027-01-01（W13/V2 与 U32 怪猎任务合集混装，部分实测）** Linux 经 Wine 运行 Windows x64，GU 1.4.0。七份 F1 报告通过严格校验，映射重启复用、冲突与预留、禁用握手符合预期。两种顺序均可接取蛮颚龙任务，反序完成受控结算。批次被拒时苍火龙仍可接取。握手初始化前及关闭后的 `null` 仅离线覆盖，原生平台和联机待验。见[截图、报告与日志](evidence/2027-01-01-wine-v2-u32.md)。
 
 > **2027-01-01（W11 子项跟进：`rmod_compat.py` 加固 + 真实宿主报告 fixture；仅离线，非实机）**：PR #110 合入后补齐真实宿主回放与遗漏校验：`rmod_compat.py` 支持 stdin（`-`）与非 UTF-8 退出码 2、摘要/人读输出含 `registrations`/`claims` 计数、补 `scope`/`stats.last`/冲突 location/`hook_order`↔`registrations` 交叉核对/`handshake.protocol` warning；新增 `tests/fixtures/rmod_compat_host_schema2.json` 与 `rmod_compat_host_handshake.json`（来自 `test-runtime-mod` 真实导出，仅删 `disabled` 模块行）；45 份真实导出 `--strict` 全部 0 error/0 warning；`tests/test_rmod_compat.py` 35 用例（Python 3.12/3.10 OK）；本地 clang 18.1.8 下 `make ci` 全量 rc=0、`make test-rmod-sdk`（`rmod_check` 15 例 0 error/0 warning）与 `make test-runtime-mod`（3319 checks, 0 failures）跑通；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（仍 2）/存档/网络**；详见[证据](evidence/2027-01-01-rmod-compat-consumer-hardening.md)。
 >
@@ -76,10 +108,10 @@
 
 **诚实边界（未验证/未包含，不宣称完成）**：
 
-- **未实机（除 Windows 部分项外）**：Android/Android ARM64、OHOS、联机双实例、旧外部插件（Anime Toon 10.x 等）实机加载、真实任务中的柜台/出发/换区、`EFFEKSEER=1` Windows 普通版 vs 启用版对照均未验证；Windows x64 仅完成 W13/V1 的 v17/v18 ABI 视图、能力查询、环境、setup→ready 与 `17..18` 失败防回退，**正常退出 `shutdown`（stage=4）回调与 V2 `compatibility.json` 导出仍待验** — 本机 Linux 无头/CI 通过不等于实机通过。
+- **未实机（除 Windows 部分项外）**：Android/Android ARM64、OHOS、联机双实例、旧外部插件（Anime Toon 10.x 等）实机加载、真实任务中的柜台/出发/换区、`EFFEKSEER=1` Windows 普通版 vs 启用版对照均未验证；Windows x64 已完成 W13/V1 的 v17/v18 ABI 视图、能力查询、环境、setup→ready、`shutdown`(stage=4)、`17..18` 失败防回退与 V2 `compatibility.json` 导出（[证据](evidence/2027-01-01-windows-v18-v1.md) §6）；V2 其余场景、V3–V12 与 Android/OHOS 仍待实机 — 本机 Linux 无头/CI 通过不等于实机通过。
 - **特效 owner**：B1.1 时 `native_registration_count()` 已含 stage hooks/内容批次/控制器，但**不含 effects owner**；CDD 的“A 取得特效 owner 后失败→按 owner 撤回、B 继续播放、最后客户端退出资源库排空、未完整回滚不换 ABI”**随后由 U32 follow-up 实现（2027-01-01，仅离线；见下文 U32 节）**，Windows `EFFEKSEER=1` 实机仍待验。
 - **未包含在 PR #88**：U28a（独立 PR；host-only u32）、U28b（延后；content32 占位 0/0）、U29（icon16 占位 0/0；WPN9/旧 register_icon 保留）、U30（仅环境查询 client；server/headless 未实现）、U31（仅 B4-min 设计；握手未实现）、U33；B1.2 身份/诊断仅设计未实现；B4-min/完整握手、格式 v2 未实现；热重载未实现。
-- **验收口径**：Windows x64 仅 W13/V1 部分实机验证（见上），其余仍以离线/CI 结果为准；v18 表/B1.1 不宣称全面“已实机/稳定”，正常退出 `shutdown` 回调与其它平台/场景待验；ABI 与格式分别冻结、≥2 preview、v17 稳定后至少再保留一个完整发布周期。
+- **验收口径**：Windows x64 已完成 W13/V1 实机验证（见上及证据 §6），W13/V2（Wine 部分）、V8（Windows 部分）、V12（Windows 作者实测）已有实机记录；其余仍以离线/CI 结果为准且不宣称全面“已实机/稳定”，Android/OHOS 与其它场景待验；ABI 与格式分别冻结、≥2 preview、v17 稳定后至少再保留一个完整发布周期。
 
 ## Native ABI V18 B1.2 报告部分：`compatibility.json` schema 2（2026-12-31，PR #89 已合入）
 
