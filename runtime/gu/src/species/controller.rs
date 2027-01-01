@@ -75,6 +75,8 @@ pub(crate) struct Controller {
     grip_frames: Option<u16>,
     #[serde(default)]
     grip_pose: bool,
+    #[serde(default)]
+    grip_tracks: relink_gu::grip_track::Bank,
     gather: Option<field::Gather>,
     platform: Option<field::Zone>,
     #[serde(default)]

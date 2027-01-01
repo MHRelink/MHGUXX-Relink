@@ -108,7 +108,8 @@ union Data {
     part_value: u32,
     pose: PosePair,
     air: [f32; 2],
-    grip: grip_pose::Joint,
+    grip: relink_gu::grip_track::Joint,
+    grip_track: relink_gu::grip_track::Request,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]

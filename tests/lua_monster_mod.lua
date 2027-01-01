@@ -80,6 +80,16 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
         assert(send{kind=rm.ACTION_CAMERA,slot=0,weight=0.5,height=32,fov=60,radius=150})
         assert(not send{kind=rm.ACTION_POSE_PAIR,slot=0,move=4096,weight=.5})
         assert(send{kind=rm.ACTION_POSE_PAIR,slot=0,move=4095,weight=.5})
+        local track = {kind=rm.ACTION_GRIP_TRACK,slot=0,track=42,sample=7.5,yaw=-90,weight=.5}
+        for _,bad in ipairs{{"slot",1},{"track",65536},{"sample",-1},{"sample",65536},
+                             {"yaw",-361},{"yaw",361},{"weight",0},{"weight",1.1}} do
+            local key, old = bad[1], track[bad[1]]
+            track[key] = bad[2]
+            assert(not send(track))
+            track[key] = old
+        end
+        assert(send(track) and not send(track))
+        assert(not send{kind=rm.ACTION_GRIP_JOINT,slot=5,rotation={0,0,0,1},weight=1})
         return 127
     end
     if f.hp == 0 then
@@ -149,6 +159,7 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
         assert(rm.monster_action_v1{kind=rm.ACTION_REACTION_GUARD,slot=0,value=rm.GUARD_FLINCH+rm.GUARD_SECONDARY})
         local q = {kind=rm.ACTION_GRIP_JOINT,slot=0,rotation={0,0,0,1},offset={0,50,0},weight=.75}
         assert(rm.monster_action_v1(q))
+        assert(not rm.monster_action_v1{kind=rm.ACTION_GRIP_TRACK,slot=0,track=42,weight=1})
         q.slot = 1
         assert(not rm.monster_action_v1(q))
         q.offset = nil

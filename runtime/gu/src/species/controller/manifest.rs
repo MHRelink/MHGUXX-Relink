@@ -179,6 +179,9 @@ impl Controller {
         if self.grip_pose && (!self.actions || self.grip_frames.is_none()) {
             return Err("grip poses require actions and a continuous grip".into());
         }
+        if !self.grip_pose && !self.grip_tracks.is_empty() {
+            return Err("grip tracks require grip_pose".into());
+        }
         if self.directions.len() > usize::from(self.attack_rows) {
             return Err("more directions than declared HDE rows".into());
         }

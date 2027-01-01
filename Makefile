@@ -686,6 +686,7 @@ test-rmod-identity:
 test-rmod-sdk:
 	@cmp -s runtime/mod_api.h sdk/runtime-mod/mod_api.h || { echo "sdk/runtime-mod/mod_api.h differs from runtime/mod_api.h"; exit 1; }
 	python3 tests/test_rmod_check.py
+	python3 tests/test_rmod_grip.py
 	python3 tests/test_rmod_pack.py
 	python3 tests/test_rmod_new.py
 	python3 tests/test_rmod_audit.py
@@ -933,6 +934,7 @@ $(O)/test-interp.o: runtime/interp.c $(RT_HDRS)
 
 .PHONY: test-gu-content
 test-gu-content: tests/test_gu_content.c $(O)/rt/gu_content.o $(O)/test-interp.o runtime/jit_mem.c runtime/log.c runtime/neon.c runtime/simd_int.c
+	$(GU_CARGO) test $(GU_CARGO_FLAGS) --manifest-path runtime/gu/Cargo.toml --locked --lib --target-dir $(O)/gu
 	$(CC) $(RTFLAGS) $^ -lm -pthread -o $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
 	MHGU_JIT=0 $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
 	MHGU_JIT=1 $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)

@@ -6,6 +6,8 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+> **2027-01-01（猎人姿势轨道）**　[怪物控制器](RUNTIME-MODS-MONSTERS.md#猎人姿势轨道)支持从 Lua、Native 和 WASM 逐帧采样多关节姿势，沿用本地单人引导与落地检查。SDK 可合并分层数据。见[离线验证记录](evidence/2027-01-01-grip-tracks.md)。
+
 > **2027-01-01（Lua 世界空间特效）**　[Lua 接入指南](LUA-EFFECTS.md) 与[命中示例](../sdk/runtime-mod/examples/lua-hit-fx/main.lua)。Lua 和 WASM 共用播放服务，支持关闭 WASM 的构建。见[验证记录](evidence/2027-01-01-lua-effects.md)。
 
 > **2027-01-01（三端场景主相机）**　新增[只读相机快照](SCENE-CAMERA.md)。Windows 任务内核对三端一致、加载切换和 FSR 抖动隔离。见[验证记录](evidence/2027-01-01-scene-camera.md)。

@@ -6974,8 +6974,11 @@ static void test_monster_world(uint32_t owner, RmMonsterViewV2 view) {
         .flags = RM_WORLD_FLYING | RM_WORLD_EXTENDED_MOVES, .hunters = 4, .palicos = 2, .threshold = {1, 2, 130}, .count = 1,
         .roster = {{.species = 57, .revision = 9, .set_id = 8, .slot = 3, .local = 1}},
         .event_count = 1, .events = {{.kind = RM_EVENT_DAMAGE, .amount = 75}}};
-    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 127 && batch.count == 4);
+    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 127 && batch.count == 5);
     CHECK(batch.commands[3].kind == RM_ACTION_POSE_PAIR && batch.commands[3].data.pose.move == 4095);
+    CHECK(batch.commands[4].kind == RM_ACTION_GRIP_TRACK && batch.commands[4].slot == 0 &&
+          batch.commands[4].data.grip_track.track == 42 && batch.commands[4].data.grip_track.sample == 7.5f &&
+          batch.commands[4].data.grip_track.yaw == -90 && batch.commands[4].data.grip_track.weight == .5f);
     CHECK(batch.commands[0].data.flight.relative == 1 && batch.commands[0].data.flight.radius == 7);
     CHECK(batch.commands[2].kind == RM_ACTION_CAMERA && batch.commands[2].data.camera.weight == .5f &&
           batch.commands[2].data.camera.height == 32 && batch.commands[2].data.camera.fov == 60 &&

@@ -39,6 +39,7 @@ enum {
     RM_ACTION_AIR_STEP = 28, // slot 0, renew each tick of a terrain-aware jump
     RM_ACTION_REACTION_GUARD = 29, // slot 0, one tick of part reaction protection
     RM_ACTION_GRIP_JOINT = 30, // logical hunter body joint 0..19, confirmed solo hold only
+    RM_ACTION_GRIP_TRACK = 31, // slot 0, sample one controller grip track instead of individual joints
     RM_ACTION_SLOTS = 32,
     RM_ACTION_LIMIT = 64
 };
@@ -144,6 +145,12 @@ typedef struct RmMonsterActionV1 {
             // offset from the hunter. Other joints use local rotations only.
             float rotation[4], offset[3], weight;
         } grip;
+        struct {
+            uint32_t track; // controller.grip_tracks ID, 0..65535
+            float sample;   // fractional frame in the track, 0..65535
+            float yaw;      // root heading in world degrees, -360..360
+            float weight;   // contribution to the current GU pose, (0,1]
+        } grip_track;
     } data;
 } RmMonsterActionV1;
 

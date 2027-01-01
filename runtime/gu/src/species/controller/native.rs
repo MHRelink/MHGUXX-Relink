@@ -353,6 +353,7 @@ impl Controller {
         {
             active.grip_pose(
                 ctx,
+                &self.grip_tracks,
                 s.grip.guided() || s.grip.landed(ctx, v),
                 v.hunter_action,
             );

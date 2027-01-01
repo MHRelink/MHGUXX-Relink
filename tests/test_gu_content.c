@@ -1528,6 +1528,18 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         BAD(CONTROL "\"native\":true,\"callback\":true," MOVES FINISH),
         BAD(CONTROL "\"callback\":true,\"grip_frames\":180," MOVES FINISH),
         BAD(CONTROL "\"callback\":true,\"watch_joints\":[1],\"grip_frames\":601," MOVES FINISH),
+#define LIMB "{\"joint\":19,\"rotations\":[[0,0,0,1]]}"
+#define TRACK "{\"id\":7,\"frames\":2,\"joints\":[" LIMB "]}"
+#define GRIP CONTROL "\"callback\":true,\"watch_joints\":[1],\"grip_frames\":180,\"actions\":true,"
+#define TRACKS(x) BAD(GRIP "\"grip_pose\":true,\"grip_tracks\":[" x "]," MOVES FINISH)
+        BAD(GRIP "\"grip_tracks\":[" TRACK "]," MOVES FINISH),
+        TRACKS(TRACK "," TRACK),
+        TRACKS("{\"id\":1,\"frames\":2,\"loop_from\":2,\"joints\":[" LIMB "]}"),
+        TRACKS("{\"id\":1,\"frames\":2,\"joints\":[" LIMB "," LIMB "]}"),
+        TRACKS("{\"id\":1,\"frames\":2,\"joints\":[{\"joint\":0,\"rotations\":[[0,0,0,1]]}]}"),
+        TRACKS("{\"id\":1,\"frames\":2,\"joints\":[{\"joint\":4,\"rotations\":[[0,0,0,0]]}]}"),
+#undef TRACKS
+#undef GRIP
 #define HELD CONTROL "\"callback\":true,\"watch_joints\":[1],\"grip_frames\":180," MOVES
         BAD(HELD ",\"grip_hits\":[[10,3],[10,1]]" FINISH),
         BAD(HELD ",\"grip_hits\":[[10,0]]" FINISH),
@@ -1556,6 +1568,8 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
     const char good[] = CONTENT(COMMON "\"hooks\":[1,2,3,4,5,6,9,10,11,23,24],\"hook_slots\":[1,3],\"resources\":[{\"slot\":35,\"path\":\"enemy\\\\demo\"}],"
                 "\"ailments\":{\"buildup_percent\":[50,0,100,100,200],\"allow_capture\":false},"
                 CONTROL "\"callback\":true,\"wide_moves\":true,\"extended_moves\":true,\"grip_frames\":180,\"grip_pose\":true,\"attack_rows\":2,\"preserve_area\":true,\"actions\":true,\"combat\":true,\"pose_joints\":[0,254],"
+                "\"grip_tracks\":[" TRACK ",{\"id\":1,\"frames\":2,\"loop_from\":0,\"offsets\":[[0,50,0],[1,51,3]],"
+                "\"joints\":[{\"joint\":0,\"rotations\":[[0,0,0,1],[0,1,0,0]]}," LIMB "]}],"
                 "\"jump_slain\":{\"move\":253,\"impact\":4,\"gravity\":0.3,\"speed\":30},"
                 "\"elemental_damage\":[[1,75,50]],"
                 "\"platforms\":[{\"watch\":2,\"radius\":28}],\"collisions\":[{\"path\":\"enemy\\\\wall\",\"joint\":3,\"wall\":true}],"
@@ -1580,6 +1594,8 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
                 "{\"id\":253,\"clip\":8,\"next\":253,\"impact_from\":2,\"pose_track\":true},"
                 "{\"id\":254,\"clip\":4,\"next\":0" FINISH);
     const char declarative[] = CONTENT(COMMON GRAPH);
+#undef TRACK
+#undef LIMB
     assert(send(c,declarative,sizeof declarative-1)==2 && hooks==before);
     static const char invalid_extra[] = BAD(CONTROL "\"native\":true,\"observations\":{\"joints\":[255]}," MOVES FINISH);
     assert(send(c, invalid_extra, sizeof invalid_extra-1) == 2 && hooks == before);

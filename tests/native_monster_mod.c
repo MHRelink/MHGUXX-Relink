@@ -113,7 +113,21 @@ static uint32_t think_v2(const RmMonsterViewV2 *view, RmMonsterControlV2 *out) {
                                  .data.pose = {.move = 4096, .weight = .5f}};
         if (!send(host, view, &a)) return 0;
         a.data.pose.move = 4095;
-        return send(host, view, &a) ? 0 : 127;
+        if (send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_GRIP_TRACK,
+                                 .data.grip_track = {42, NAN, -90, .5f}};
+        if (!send(host, view, &a)) return 0;
+        a.data.grip_track.sample = 7.5f;
+        a.data.grip_track.yaw = INFINITY;
+        if (!send(host, view, &a)) return 0;
+        a.data.grip_track.yaw = -90;
+        a.data.grip_track.weight = NAN;
+        if (!send(host, view, &a)) return 0;
+        a.data.grip_track.weight = .5f;
+        if (send(host, view, &a) || !send(host, view, &a)) return 0;
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_GRIP_JOINT,
+                                 .slot = 4, .data.grip = {.rotation={0,0,0,1}, .weight=1}};
+        return send(host, view, &a) == -1 ? 127 : 0;
     }
     if (view->base.move == 223) {
         RmNativeMonsterActionV1 send = (RmNativeMonsterActionV1)SYM("rm_native_monster_action_v1");
