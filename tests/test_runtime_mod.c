@@ -7421,6 +7421,17 @@ static int wasm_tests_enabled(void) {
 #ifdef RM_USE_WAMR
 extern void test_wasm_effects(RmMod *a, RmMod *b, RmMod *missing);
 extern void test_wasm_effects_invalid(RmMod *mod, int bad_files);
+void test_wasm_service_config(void) {
+    const char *ids[] = {"camera-wasm"};
+    mod(ids[0], "kind = wasm\nwasm = CONFIG.wasm\n", "");
+    put("camera-wasm/config.ini", "quality=1\n");
+    start(ids, 1);
+    g_notify_count = 0;
+    runtime_mods_frame(1);
+    CHECK(runtime_mods_loaded_count() == 1 && !runtime_mods_error_count(ids[0]));
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_text, "configured"));
+    stop();
+}
 static void test_wasm_playback(void) {
     // Same synthetic EFKE envelope as test_effects.cpp; never passed to the SDK.
     static const unsigned char efk[32] = {'E','F','K','E',0,0,0,0,'B','I','N','_',16,0,0,0,'S','K','F','E',18,7};

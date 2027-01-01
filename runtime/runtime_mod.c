@@ -8891,6 +8891,7 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
         return -1;
     }
     apply_config(m);
+    if (m->is_wasm) rm_wasm_start_services(m);
     m->active = 1;
     if (m->is_native)
         LOG("[rm] loaded %s (%s %s) kind=native\n", m->id, m->name, m->version);

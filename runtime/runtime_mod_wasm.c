@@ -2515,9 +2515,16 @@ int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
         return -1;
     }
     if (argv[0] != 0) { snprintf(err, errsz, "rmod_init returned %u", argv[0]); rm_wasm_close(mod); return -1; }
+    return 0;
+}
+
+// Optional manifests can select assets (or opt out) based on persisted
+// settings. Probe once after apply_config, before the first event.
+void rm_wasm_start_services(RmMod *mod) {
+    RmWasm *w = mod->wasm_priv;
+    if (!w) return;
     fx_init(w);
     wasm_camera_init(w);
-    return 0;
 }
 
 void rm_wasm_close(RmMod *mod) {
@@ -2664,6 +2671,7 @@ int rm_wasm_call_event(RmMod *mod, void *fn, int kind, char *err, size_t errsz) 
 
 int rm_wasm_available(void) { return 0; }
 int rm_wasm_init(RmMod *mod, char *err, size_t errsz) { (void)mod; snprintf(err, errsz, "WASM backend not built on this platform (Linux desktop only for now)"); return -1; }
+void rm_wasm_start_services(RmMod *mod) { (void)mod; }
 void rm_wasm_close(RmMod *mod) { (void)mod; }
 void *rm_wasm_lookup(RmMod *mod, const char *n) { (void)mod; (void)n; return NULL; }
 int rm_wasm_call_hook(RmMod *mod, void *fn, uint32_t c, int p, char *err, size_t n) { (void)mod; (void)fn; (void)c; (void)p; snprintf(err, n, "WASM backend not built"); return -1; }

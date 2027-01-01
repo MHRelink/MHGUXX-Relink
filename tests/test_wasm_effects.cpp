@@ -25,9 +25,11 @@ static const RmEffectsPlayback *playback = [] {
 #include "test_lua_effects.inc"
 
 #ifdef RM_USE_WAMR
+extern "C" void test_wasm_service_config(void);
 static void load(RmMod *mod) {
     char err[300]{};
     assert(rm_wasm_init(mod, err, sizeof err) == 0);
+    rm_wasm_start_services(mod);
 }
 static void frame(RmMod *mod, const char *name, bool trap = false) {
     char err[300]{};
@@ -58,6 +60,7 @@ extern "C" void test_wasm_effects(RmMod *a, RmMod *b, RmMod *missing) {
     rm_wasm_close(a);
     rm_effects_owner_install(&effectsOwnerOps);
     rm_effects_playback_install(playback);
+    test_wasm_service_config();
     load(missing);
     frame(missing, "missing");
     rm_wasm_close(missing);
