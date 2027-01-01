@@ -9,6 +9,7 @@
 #include "settings_locale_ru.h"
 #include "settings_locale_zh_hant.h"
 #include "settings_locale_zh_meme.h"
+#include "settings_locale_zh_classical.h"
 #include "settings_locale_th.h"
 
 // Simplified Chinese (language 2): the host menu's own text (runtime/settings_locale.h). Keys are the English
@@ -2364,6 +2365,12 @@ static inline const char *settings_text(int language, const char *english) {
     if (language == 10) {
         const char *t = settings_text_th(english);
         return t ? t : english;
+    }
+    if (language == 11) {
+        const char *t = settings_text_zh_classical(english);
+        if (t) return t;
+        const char *zh = settings_text_zh(english);
+        return zh ? zh : english;
     }
     if (language != 1) return english;
     static const struct { const char *en, *es; } messages[] = {

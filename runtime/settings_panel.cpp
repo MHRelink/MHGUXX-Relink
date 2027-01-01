@@ -3999,7 +3999,8 @@ std::vector<Row> main_rows() {
                     language_name("Русский", "Russian", 0x420),
                     language_name("繁體中文", "Traditional Chinese", 0x9AD4),
                     language_name("梗体中文", "Meme Chinese", 0x6897),
-                    language_name("ไทย", "Thai", 0x0E44)},
+                    language_name("ไทย", "Thai", 0x0E44),
+                    language_name("文言文", "Classical Chinese", 0x6587)},
                    [](int v) { c.language = v; }, ini("Language"));
         add_choice(r, "theme", "Menu theme", c.menu_theme, {tr("Gold"), tr("Blue"), tr("Hunter")},
                    [](int v) { c.menu_theme = v; }, ini("Theme"));

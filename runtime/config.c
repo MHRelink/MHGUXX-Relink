@@ -1544,7 +1544,7 @@ const ConfigSetting g_settings[] = {
     {"Voice", "VoiceVolume", SET_INT, F(voice_volume), 0, 0, 100, NULL, NULL, false, ERR_MISC},
     ON_OFF("Application", "ConfirmExit", confirm_exit, false),
     {"Application", "Language", SET_CHOICE, F(language), 0, 0, 0,
-     "English|en,Spanish|es,中文|zh|chinese,한국어|ko|korean,日本語|ja|japanese,Français|fr|french,Deutsch|de|german,Русский|ru|russian,繁體中文|zh-TW|hant|traditionalchinese,梗体中文|meme|zh-meme|memechinese,ไทย|th|thai",
+     "English|en,Spanish|es,中文|zh|chinese,한국어|ko|korean,日本語|ja|japanese,Français|fr|french,Deutsch|de|german,Русский|ru|russian,繁體中文|zh-TW|hant|traditionalchinese,梗体中文|meme|zh-meme|memechinese,ไทย|th|thai,文言文|lzh|wenyan|classical|zh-classical|classicalchinese|极古雅言",
      NULL, false, ERR_LANGUAGE},
     {"Application", "ButtonIcons", SET_CHOICE, F(button_icons), 0, 0, 0, "Xbox,Switch,PlayStation", NULL, false, ERR_ICONS},
     {"Application", "Theme", SET_CHOICE, F(menu_theme), 0, 0, 0, "Gold,Blue,Hunter", NULL, false, ERR_MISC},
@@ -2073,7 +2073,7 @@ void config_load(void) {
     if (!f) {
         // (DEFAULT_INI, with the system's language in place of English when the menu has it)
         static const char *const names[] = {"English", "Spanish", "中文", "한국어", "日本語", "Français", "Deutsch",
-                                            "Русский", "繁體中文", "梗体中文", "ไทย"},
+                                            "Русский", "繁體中文", "梗体中文", "ไทย", "文言文"},
                                line[] = "\nLanguage = English\n";
         g_config.language = system_language();
         const char *at = strstr(DEFAULT_INI, line);

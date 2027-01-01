@@ -17,6 +17,7 @@ LOCALE_FILES = (
     ("ru", "settings_text_ru", "runtime/settings_locale_ru.h", "Русский"),
     ("zh_hant", "settings_text_zh_hant", "runtime/settings_locale_zh_hant.h", "繁體中文"),
     ("zh_meme", "settings_text_zh_meme", "runtime/settings_locale_zh_meme.h", "梗体中文"),
+    ("zh_classical", "settings_text_zh_classical", "runtime/settings_locale_zh_classical.h", "文言文"),
 )
 SAMPLE = {"zh": ("Misc", "杂项"), "ko": ("Misc", "기타")}
 # Thai is a complete table: every English key (including the long help paragraphs) has a Thai entry.
@@ -88,7 +89,7 @@ class SettingsLocaleTest(unittest.TestCase):
                        if ord(c) not in (thai_font if 0x0E00 <= ord(c) <= 0x0E7F else font)}
             self.assertFalse(missing, f"Not in the bundled fonts (extras/mhguxx-relink-cjk.otf / "
                                       f"extras/fonts/NotoSansThai-Regular.ttf): {''.join(sorted(missing))}")
-        for name in ("中文", "한국어", "日本語", "Français", "Deutsch", "Русский", "繁體中文", "梗体中文"):
+        for name in ("中文", "한국어", "日本語", "Français", "Deutsch", "Русский", "繁體中文", "梗体中文", "文言文"):
             self.assertFalse([c for c in name if ord(c) > 0xFF and ord(c) not in font], name)
         self.assertFalse([c for c in "ไทย" if ord(c) not in thai_font])
         # the desktop cloud panel's labels/help are hard-coded Chinese, not in the locale tables
@@ -161,7 +162,7 @@ class SettingsLocaleTest(unittest.TestCase):
         self.assertEqual(th_values.get("Save"), "บันทึก")
         # Fallbacks in settings_text(): Traditional/Meme Chinese fall back to Simplified Chinese; every table to English.
         dispatch = self.catalog[self.catalog.index("static inline const char *settings_text(int language"):]
-        for needle in ("settings_text_zh_hant(english)", "settings_text_zh_meme(english)", "settings_text_th(english)"):
+        for needle in ("settings_text_zh_hant(english)", "settings_text_zh_meme(english)", "settings_text_zh_classical(english)", "settings_text_th(english)"):
             self.assertIn(needle, dispatch)
 
         source = (ROOT / "runtime/settings_panel.cpp").read_text(encoding="utf-8")
@@ -172,7 +173,7 @@ class SettingsLocaleTest(unittest.TestCase):
         source = re.sub(r'\bextern\s+"C"', '', source)
         unchanged = {"English", "Español", "中文", "한국어", "日本語", "Français", "Deutsch", "Русский",
                      "Chinese", "Korean", "Japanese", "French", "German", "Russian",
-                     "Traditional Chinese", "Meme Chinese", "Thai",
+                     "Traditional Chinese", "Meme Chinese", "Classical Chinese", "Thai",
                      "Forge-Mod", "Runtime-Mod",
                      "Xbox", "Switch", "PlayStation", "HMOS", "FSR", "MSAA", "FXAA", "Discord",
                      "Settings##main", "Settings##dropdown", "Settings##bind",

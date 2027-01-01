@@ -157,6 +157,8 @@ int main(int argc, char **argv) {
     // Thai: long help paragraphs are translated too (complete table).
     assert(!strcmp(settings_text(10, "Language of the settings menu (F1, or Minus + Plus on a controller)"),
                    "ภาษาของเมนูการตั้งค่า (F1 หรือ Minus + Plus บนคอนโทรลเลอร์)"));
+    assert(!strcmp(settings_text(11, "SETTINGS"), "设定"));  // Classical Chinese (language 11, complete table)
+    assert(!strcmp(settings_text(11, "Language"), "所用之语"));
     // Traditional/Meme Chinese missing a key fall back to Simplified Chinese, then English.
     assert(!strcmp(settings_text(8, "Not a translated key at all."), "Not a translated key at all."));
     assert(!strcmp(settings_text(1, "Gameplay"), "Jugabilidad"));  // (the formerly missing 131 Spanish strings)
@@ -182,7 +184,7 @@ int main(int argc, char **argv) {
     bad.forge_scale=301;assert(!config_save(&bad,error,sizeof error));
     bad = c; bad.button_icons = 3;
     assert(!config_save(&bad, error, sizeof error));
-    bad = c; bad.language = 11;  // (0-10: English, Spanish, Chinese, Korean, Japanese, French, German, Russian, Hant, Meme, Thai)
+    bad = c; bad.language = 12;  // (0-11: English, Spanish, Chinese, Korean, Japanese, French, German, Russian, Hant, Meme, Thai, Classical)
     assert(!config_save(&bad, error, sizeof error));
     bad = c; bad.fov = NAN;
     assert(!config_save(&bad, error, sizeof error));
@@ -415,7 +417,8 @@ int main(int argc, char **argv) {
     }
     const struct { const char *alias; int index; } aliases[] = {
         {"Language = zh-TW", 8}, {"Language = hant", 8}, {"Language = traditionalchinese", 8},
-        {"Language = meme", 9}, {"Language = zh_meme", 9}, {"Language = thai", 10}, {"Language = th", 10}};
+        {"Language = meme", 9}, {"Language = zh_meme", 9}, {"Language = thai", 10}, {"Language = th", 10},
+        {"Language = wenyan", 11}, {"Language = lzh", 11}};
     for (int i = 0; i < (int)(sizeof aliases / sizeof aliases[0]); i++) {
         FILE *f = fopen(path, "w");
         assert(f && fprintf(f, "[Application]\n%s\n", aliases[i].alias) > 0 && fclose(f) == 0);
