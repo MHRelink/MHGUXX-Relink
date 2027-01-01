@@ -98,6 +98,8 @@ int runtime_mods_content_pending(void);
 // A launcher can require an accepted monster batch before auto-departure.
 int runtime_mods_monster_ready(const char *id);
 void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, const char *, uint32_t));
+// Vulkan process-exit handler only, before parking GPU submissions.
+void runtime_mods_prepare_exit(void);
 void runtime_mods_shutdown(void);
 
 // ---- v18 capability / lifecycle / readiness helpers (shared by native, Lua and WASM bindings) ----

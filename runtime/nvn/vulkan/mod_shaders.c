@@ -77,8 +77,11 @@ static void load_scene_filter(const char *id, const char *dir) {
     free((void *)filter.mix);
     free((void *)filter.normal);
     free((void *)filter.post);
+    static const char marker[] = "#define RELINK_FILTER_OPAQUE 1";
+    const size_t len = sizeof marker - 1;
+    bool early = !strncmp(half, marker, len) && (half[len] == '\r' || half[len] == '\n');
     filter = (RmSceneFilter){owner, half, mix, read_source(dir, "scene.normal.glsl"),
-                            read_source(dir, "scene.post.glsl")};
+                            read_source(dir, "scene.post.glsl"), early};
     rt_log("[shader-mod] %s registered scene filter\n", id);
 }
 

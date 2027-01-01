@@ -1849,15 +1849,21 @@ static void test_scene_filter_settings(void) {
         "rm.setting_float{id='scene_27',default=600,min=50,max=10000,step=10}\n"
         "rm.setting_float{id='scene_28',default=1,min=0,max=2,step=0.05}\n"
         "rm.setting_float{id='scene_29',default=0.25,min=0.05,max=0.8,step=0.025}\n"
+        "rm.setting_choice{id='scene_30',choices={'off','on','split'},default='off'}\n"
+        "rm.setting_float{id='scene_34',default=0.5,min=0,max=1,step=0.05}\n"
         "rm.setting_action{id='restore',fn=function() rm.reset_settings() end}\n");
     start(ids, 2);
     float p[RM_SCENE_PARAMS];
     rm_render_watch_scene("absent");
-    CHECK(!rm_render_scene_options(p));
+    CHECK(!rm_render_scene_options(p) && !rm_render_scene_enabled());
     rm_render_watch_scene(ids[0]);
+    CHECK(rm_render_scene_enabled());
     CHECK(rm_render_scene_options(p) && p[0] == 1.25f && p[1] == 0 && p[7] == 1);
     CHECK(p[20] == 0.75f && p[21] == -45.f);
     CHECK(p[26] == 0 && p[27] == 600 && p[28] == 1 && p[29] == 0.25f);
+    CHECK(p[30] == 0 && p[31] == 0 && p[34] == 0.5f);
+    rm_ui_set_choice("rm.filter-controls.scene_30", 2);
+    rm_ui_set_float("rm.filter-controls.scene_34", 0.75);
     rm_ui_set_float("rm.filter-controls.scene_23", 0.5);
     rm_ui_set_float("rm.filter-controls.scene_24", 1.5);
     rm_ui_adjust("rm.filter-controls.scene_25", 1);
@@ -1874,10 +1880,20 @@ static void test_scene_filter_settings(void) {
     runtime_mods_frame(.016f);
     CHECK(rm_render_scene_options(p) && p[0] == 2.5f && p[7] == 0 && p[15] == 0 && p[21] == 35.f && p[22] == 1);
     CHECK(p[23] == 0.5f && p[24] == 1.5f && p[25] == 1);
+    CHECK(p[30] == 2 && p[34] == 0.75f);
+    rm_scene_nr_report(-1);
+    CHECK(rm_scene_nr_status() == -1);
+    rm_scene_nr_report(0);
     CHECK(p[26] == 2 && p[27] == 2000 && p[28] == 0.5f && p[29] == 0.125f);
     rm_ui_adjust("rm.filter-controls.scene_enabled", -1);
     runtime_mods_frame(.016f);
-    CHECK(!rm_render_scene_options(p));
+    CHECK(!rm_render_scene_options(p) && !rm_render_scene_enabled());
+    rm_ui_adjust("rm.filter-controls.scene_enabled", 1);
+    runtime_mods_frame(.016f);
+    CHECK(rm_render_scene_options(p) && rm_render_scene_enabled());
+    rm_ui_adjust("rm.filter-controls.scene_enabled", -1);
+    runtime_mods_frame(.016f);
+    CHECK(!rm_render_scene_enabled());
     CHECK(rm_ui_save() == 0 && !rm_ui_dirty());
     rm_ui_activate("rm.filter-controls.restore");
     CHECK(rm_ui_dirty());
@@ -4387,13 +4403,23 @@ static void test_native_scene(void) {
     CHECK(!scene_filter_ready(world, false, false));  // mask target using the same depth
     CHECK(!scene_filter_ready(world, true, true));    // attachment feedback
     CHECK(scene_filter_ready(world, false, true));    // Hub without translucent draws
+    CHECK(scene_filter_boundary(world, 7, false, true));
+    CHECK(!scene_filter_boundary(world, 4, false, true));
+    CHECK(!scene_filter_boundary(world, 7, true, true));
+    CHECK(!scene_filter_boundary(world, 7, false, false));
+    CHECK(!scene_filter_boundary(other, 7, false, true));
+    world->closed = true;
+    CHECK(!scene_filter_boundary(scene_filter_begin(&history, 1, 10, 20), 7, false, true));
+    world->closed = false;
     CHECK(!scene_pass_ready(world));                  // geometry queue uses its existing rule
     scene_pass_draw(world, 7, false, true);
     CHECK(scene_filter_ready(world, false, false));
     CHECK(scene_pass_ready(world) && !scene_pass_ready(other));
     scene_filter_clear(&history, 11, 0);
     CHECK(scene_pass_ready(world) && !other->writes);
+    world->closed = true;
     scene_filter_clear(&history, 0, 20);
+    CHECK(!world->closed);
     CHECK(!scene_pass_ready(world) && !world->writes);
     CHECK(!scene_filter_ready(world, false, true));
     scene_pass_draw(world, 7, true, false);
@@ -4792,9 +4818,9 @@ static void test_setting_groups(void) {
     start(ids, 1);
     CHECK(runtime_mods_setting_count() == 3);
     Rows *list = mod_list(0);
-    const RmUiRow *mod = row_find(list, "rm.manage:priority:types");
-    CHECK(mod && mod->settings_page >= RM_UI_PAGE_SETTINGS);
-    int page = mod ? mod->settings_page : RM_UI_PAGE_SETTINGS;
+    const RmUiRow *types_mod = row_find(list, "rm.manage:priority:types");
+    CHECK(types_mod && types_mod->settings_page >= RM_UI_PAGE_SETTINGS);
+    int page = types_mod ? types_mod->settings_page : RM_UI_PAGE_SETTINGS;
     static Rows rows;
     rows.n = 0;
     rm_ui_rows(page, 0, collect, &rows);
@@ -4804,10 +4830,10 @@ static void test_setting_groups(void) {
     CHECK(!strcmp(rows.rows[2].id, "rm.types.rate"));
     CHECK(rows.rows[3].kind == RM_UI_SETTING_GROUP && !strcmp(rows.rows[3].title, "Actions"));
     CHECK(!strcmp(rows.rows[4].id, "rm.types.ping"));
-    CHECK(!row_find(&rows, "rm-group.types.empty"));
+    CHECK(!row_find(&rows, "rm-group.types:empty"));
     rows.n = 0;
     rm_ui_rows(6, 0, collect, &rows);
-    CHECK(!row_find(&rows, "rm-group.types.timing") && row_find(&rows, "rm.types.rate"));
+    CHECK(!row_find(&rows, "rm-group.types:timing") && row_find(&rows, "rm.types.rate"));
     CHECK(!rm_ui_dirty());
     rm_ui_set_float("rm.types.rate", 4.5);
     CHECK(rm_ui_dirty() && rm_ui_get_float("rm.types.rate") == 4.5);
@@ -4819,11 +4845,32 @@ static void test_setting_groups(void) {
     start(ids, 1);
     rows.n = 0;
     rm_ui_rows(page, 0, collect, &rows);
-    CHECK(rows.n == 3 && row_find(&rows, "rm.types.rate") && !row_find(&rows, "rm-group.types.duplicate"));
+    CHECK(rows.n == 3 && row_find(&rows, "rm.types.rate") && !row_find(&rows, "rm-group.types:duplicate"));
     stop();
     char path[1400];
     snprintf(path, sizeof path, "%s/types/settings_groups.ini", g_mods);
     remove(path);
+
+    // Dots are legal in both IDs. These groups used to share one panel expansion key.
+    const char *dotted[] = {"a.b", "a"};
+    for (int i = 0; i < 2; i++)
+        mod(dotted[i], "", "rm.setting_bool{id='flag',label='Flag',default=true}\n");
+    put("a.b/settings_groups.ini", "c = First | flag\n");
+    put("a/settings_groups.ini", "b.c = Second | flag\n");
+    start(dotted, 2);
+    list = mod_list(0);
+    const RmUiRow *first = row_find(list, "rm.manage:priority:a.b");
+    const RmUiRow *second = row_find(list, "rm.manage:priority:a");
+    CHECK(first && second && first->settings_page != second->settings_page);
+    if (first && second) {
+        rows.n = 0;
+        rm_ui_rows(first->settings_page, 0, collect, &rows);
+        rm_ui_rows(second->settings_page, 0, collect, &rows);
+        CHECK(rows.n == 4 && rows.rows[0].kind == RM_UI_SETTING_GROUP && rows.rows[2].kind == RM_UI_SETTING_GROUP);
+        CHECK(!strcmp(rows.rows[0].id, "rm-group.a.b:c"));
+        CHECK(!strcmp(rows.rows[2].id, "rm-group.a:b.c"));
+    }
+    stop();
 }
 
 static void test_addr_hooks(void) {

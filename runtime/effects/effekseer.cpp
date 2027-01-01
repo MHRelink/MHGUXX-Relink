@@ -1,4 +1,15 @@
 // Render thread only. The camera and the resource bundle are host-owned copies.
+#ifdef __ANDROID__
+#include "android/dispatch.h"
+extern "C" {
+#include "../nvn/vulkan/vk_driver.h"
+}
+// SDK symbols stay local. Only publish the same playback entry points as on Windows.
+#pragma GCC visibility push(default)
+#include "../mod_native_effects.h"
+#pragma GCC visibility pop
+VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
+#endif
 #include <Effekseer.h>
 #include <Effekseer/Material/Effekseer.CompiledMaterial.h>
 #include <Effekseer/Material/Effekseer.MaterialFile.h>
@@ -238,6 +249,12 @@ struct Stage {
                     t.color == VK_FORMAT_R16G16B16A16_SFLOAT);
         EFK_REQUIRE(t.depth == VK_FORMAT_D32_SFLOAT_S8_UINT || t.depth == VK_FORMAT_D24_UNORM_S8_UINT ||
                     t.depth == VK_FORMAT_D32_SFLOAT);
+#ifdef __ANDROID__
+        // The selected mobile driver owns these handles. Never dlopen a second loader.
+        EFK_REQUIRE(vk_driver_instance() && vk_driver_gipa() && t.dev && vkGetDeviceProcAddr);
+        VULKAN_HPP_DEFAULT_DISPATCHER.init(vk_driver_instance(), vk_driver_gipa(), t.dev, vkGetDeviceProcAddr);
+        EFK_REQUIRE(LLGI::vkFreeCommandBuffers && vkDestroyCommandPool && vkDestroyRenderPass && vkDestroyQueryPool);
+#endif
         device = t.dev;
         color = t.color;
         depth = t.depth;

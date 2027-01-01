@@ -49,6 +49,7 @@ typedef struct {
     // importing one stops the game from starting)
     PFN_vkGetSemaphoreCounterValue get_semaphore_counter;
     PFN_vkWaitSemaphores wait_semaphores;
+    bool scene_nr;            // optional Win64 neural rendering backend
     bool ray_query;           // optional scene filter path on Vulkan 1.2+
     bool api11;                // a device below Vulkan 1.2 (or MHGU_VK11=1): no 1.2 structures, SPIR-V 1.3, no FSR
     bool fences;               // no timeline semaphores (always with api11): exec.c numbers submissions with fences
@@ -109,6 +110,7 @@ void vk_queue_lock(void);
 void vk_queue_unlock(void);
 bool vk_present_is_fifo(void);  // (device.c) the swapchain shows every picture presented
 void vk_full_barrier(VkCommandBuffer cb);
+void vk_scene_nr_idle(void);
 void vk_end_pass(void);
 
 // ---- step markers: which step the GPU was in when the device was lost (gpusteps.c; on in compatibility mode)

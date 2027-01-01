@@ -19,6 +19,7 @@ int main(int argc, char **argv) {
     assert(rm_scene_filter() && !strcmp(rm_scene_filter()->owner, "first"));
     assert(strstr(rm_scene_filter()->half, "inputImage"));
     assert(rm_scene_filter()->normal && strstr(rm_scene_filter()->normal, "sceneDepth"));
+    assert(rm_scene_filter()->opaque);
     assert(rm_scene_filter()->post && strstr(rm_scene_filter()->post, "scene.p"));
     assert(rm_shader_enabled());
     const RmShader *edit = rm_shader_find(STAGE_FRAGMENT, id);

@@ -1,6 +1,6 @@
 # Optional Effekseer Vulkan backend
 
-This is an experimental build of the Windows x64 and Linux hosts for trusted local Native Runtime Mods.
+This experimental backend is opt-in on Windows x64, Linux, and Android for trusted local Native Runtime Mods.
 The normal build has no Effekseer dependency. The playback API is resolved by name and
 leaves the existing `RmHostApi` layout unchanged. No effect pack, gameplay hook or
 automatic effect replacement is installed.
@@ -59,6 +59,47 @@ same platform macro in LLGI without modifying the pinned SDK tree. On Linux ELF,
 effects units compile with `-fvisibility=hidden` while `api.h` / `mod_native_effects.h` mark
 only `rm_native_effects_v1` and the 17 `fxlab*` entry points with default visibility, and
 `-Wl,--exclude-libs,ALL` keeps symbols from the five static archives private.
+
+## Android cross-build
+
+Start with the [Android toolchain](research/android.md) and the same verified
+EffekseerForCpp source tree as above. Use a standalone [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers/tree/v1.4.370)
+checkout (tested with v1.4.370). Point to its `include` folder containing both
+`vulkan/` and `vk_video/`. Keep host toolchain headers out of the NDK search path.
+No desktop Vulkan library or prebuilt `EFK_BUILD` is needed.
+
+```sh
+abi=arm64-v8a             # or x86_64 for the emulator
+export EFK_SDK="$sdk"
+export EFK_VULKAN_HEADERS=/path/to/Vulkan-Headers/include
+make -j4 PLATFORM=android ABI="$abi" EFFEKSEER=1 effects-objects
+make -j4 PLATFORM=android ABI="$abi" EFFEKSEER=1 build-android-efk/lib/"$abi"/libmain.so
+# With the normal Android game inputs, use the same options with the apk target.
+```
+
+The SDK is cross-compiled with CMake and Ninja under `obj-android-efk/<abi>/effects/`
+after source validation. `EFK_JOBS` sets the inner build's parallelism (default 4).
+Use fresh object directories when switching NDKs, SDKs or Vulkan headers. Keep
+`NDEBUG` consistent across the renderer and SDK. Vulkan-Hpp's dynamic dispatcher
+has a different layout in debug builds. Both the C entry points and Vulkan-Hpp
+use the driver's existing instance and device, including when a custom driver
+is selected. The normal Android build still uses `obj-android` and `build-android`.
+The opt-in APK and its native libraries stay under `build-android-efk`.
+
+To check for ABI or packaging regressions, build both hosts with the same NDK
+and options. Set `LLVM` to the NDK toolchain's prebuilt `bin` directory.
+
+```sh
+make -j4 PLATFORM=android ABI="$abi" EFFEKSEER=0 build-android/lib/"$abi"/libmain.so
+python3 tools/check_android_effects.py --readelf "$LLVM/llvm-readelf" \
+  build-android/lib/"$abi"/libmain.so build-android-efk/lib/"$abi"/libmain.so
+```
+
+The check compares exported symbol names and types against the stock library and
+the Windows playback list, checks 16 KiB load-segment alignment, and rejects
+new shared dependencies or direct Vulkan imports. Also check the signed APK with
+`zipalign -c -P 16 4` and `apksigner verify`. The probe below can distinguish
+a missing backend from an empty bank on device. Neither check proves rendering.
 
 ## Review and test
 
@@ -130,7 +171,7 @@ runtime notices and LLGI attribution.
   sha256sum runtime/effects/sdk-tree.sha256
   ```
 
-- **Prebuilt libraries** — the five static archives under `EFK_BUILD` are built locally
+- **Windows prebuilt libraries** — the five static archives under `EFK_BUILD` are built locally
   from the pinned source with the flags above. They are not vendored, and no "official"
   lib hashes are shipped: archives vary with the compiler, flags and toolchain. Without a
   `libs` map they are trusted local build inputs. To pin one specific build, record its
@@ -140,10 +181,12 @@ runtime notices and LLGI attribution.
   python3 runtime/effects/prepare_sdk.py --print-pins "$sdk" --build-dir "$libs"
   ```
 
-  When `sdk.json` contains a `libs` map, the helper (and therefore `make EFFEKSEER=1`,
+  When `sdk.json` contains a `libs` map, the helper (and therefore the Windows build,
   which passes `--build-dir "$(EFK_BUILD)"`) requires `--build-dir` and verifies every
   listed archive, failing with the missing or mismatching paths. `--verify-libs` requests
-  the check explicitly and fails when no libs are pinned.
+  the check explicitly and fails when no libs are pinned. Do not add local Windows
+  binary pins to a cross-build. Android builds the libraries from source and the
+  source validation step will reject prebuilt pins without a build directory.
 - **Regenerating pins** — `--print-pins <sdk> [--archive ZIP] [--build-dir DIR]` prints
   JSON for `source_archive`, `source_tree` and `libs`; add
   `--tree-manifest runtime/effects/sdk-tree.sha256` to write the manifest. Update
@@ -172,7 +215,7 @@ runtime notices and LLGI attribution.
 
 ## Native Runtime Mods SDK
 
-On Windows x64, compile with `-Iruntime -Isdk/runtime-mod` and include
+On Windows x64 and Android, compile with `-Iruntime -Isdk/runtime-mod` and include
 [`rmod_effects.h`](../sdk/runtime-mod/rmod_effects.h). The
 [example](../sdk/runtime-mod/examples/effects-probe/main.c) only probes capabilities.
 It needs no effect assets, engine headers or import library.
@@ -232,6 +275,8 @@ GPU drain were not run here.
    A successful release request enters `F8_DRAIN`. Wait for `F8_EMPTY` before replacing
    the bank. `F8_FAIL` indicates a failed render-side operation.
 
-The tested rendering scope is Windows x64, single-player SDR, 1× and 4× MSAA.
-Other platforms, HDR output and multiplayer are outside this experiment. First load
-and shader preparation can still cause a visible stall.
+The Windows x64 rendering scope is single-player SDR, 1× and 4× MSAA.
+Android validation covers ARM64 and x86_64 builds, plus x86_64 emulator
+loading and offscreen rendering at 1× and 4×. Check physical devices, custom
+drivers, suspend/resume, HDR and multiplayer separately. First load and shader
+preparation can still cause a visible stall.

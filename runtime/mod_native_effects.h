@@ -1,4 +1,4 @@
-// Optional Windows x64 playback ABI. Resolve the getter on the host that supplied
+// Optional Windows x64 and Android playback ABI. Resolve the getter on the host that supplied
 // RmHostApi. No Vulkan or Effekseer SDK headers are required by plugins.
 #pragma once
 #include "effects/api.h"

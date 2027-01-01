@@ -1047,6 +1047,12 @@ and Vulkan texture upload code. The bundled LLGI backend is also modified for
 multisample coverage and descriptor reuse. These changes are local to this
 integration. They are not upstream Effekseer or LLGI releases.
 
+Khronos Vulkan-Headers / Vulkan-Hpp (optional Android renderer)
+Source: https://github.com/KhronosGroup/Vulkan-Headers
+Copyright 2015-2026 The Khronos Group Inc.
+SPDX-License-Identifier: Apache-2.0 OR MIT
+The Apache License, Version 2.0 is reproduced below.
+
 Effekseer and Vulkan runtime dependencies (LICENSE_RUNTIME_VULKAN.txt)
 ------------------------------------------------------------------------------
 The MIT License (MIT)

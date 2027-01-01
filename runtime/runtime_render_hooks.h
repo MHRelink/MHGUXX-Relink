@@ -1,6 +1,7 @@
 // Internal bridge between the renderer (runtime/nvn/vulkan/exec.c) and Runtime Mods' shader/render interface
 // (runtime/mod_native_render.h, implemented in runtime_mod.c). Not a public mod API.
 #pragma once
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -14,8 +15,11 @@ void rm_render_nvn_args_bridge(void *cpu, const char *sig, void *out);
 
 // Game thread selects the owner after load. Renderer reads a value snapshot.
 void rm_render_watch_scene(const char *id);
-#define RM_SCENE_PARAMS 30
+#define RM_SCENE_PARAMS 35
+int rm_scene_nr_status(void);
+void rm_scene_nr_report(int status);
 int rm_render_scene_options(float out[RM_SCENE_PARAMS]);
+bool rm_render_scene_enabled(void);  // cheap switch check before splitting a Vulkan pass
 
 // HLE route access bound from runtime/main.c (dispatch.c is not linked in headless runtime-mod tests, so no direct
 // references to hle_* live in runtime_mod.c). Wrappers use an opaque CPU pointer; HostFn's Cpu* ABI is identical.

@@ -89,6 +89,8 @@ def manifest_mod(mod_dir: Path, root: Path, enabled: dict[str, bool] | None) -> 
         "id": dir_name, "directory": str(mod_dir), "name": dir_name, "version": "", "author": "",
         "description": "", "homepage": "", "license": "", "kind": "lua", "api": "1", "game": "",
         "enabled": None if enabled is None else bool(enabled.get(dir_name, True)),  # unlisted => auto-enabled
+        "native_abi": None,
+        "capabilities": {"required": [], "optional": []},
         "provides": [],
         "requires": [], "optional": [], "conflicts": [],
         "recommends": [], "suggests": [], "soft_conflicts": [],
@@ -107,6 +109,21 @@ def manifest_mod(mod_dir: Path, root: Path, enabled: dict[str, bool] | None) -> 
             entry[key] = mf[key]
     if mf.get("id"):
         entry["id"] = mf["id"]
+    if enabled is not None:
+        # Match by logical id first (supports Chinese/UTF-8 folder != id), falling back to folder name.
+        if entry["id"] in enabled:
+            entry["enabled"] = bool(enabled[entry["id"]])
+        else:
+            entry["enabled"] = bool(enabled.get(dir_name, True))
+    if "native_abi_min" in mf or "native_abi_max" in mf:
+        entry["native_abi"] = {
+            "min": mf.get("native_abi_min", ""),
+            "max": mf.get("native_abi_max", ""),
+        }
+    if "requires_capabilities" in mf:
+        entry["capabilities"]["required"] = rc.parse_provides(mf.get("requires_capabilities", ""))
+    if "optional_capabilities" in mf:
+        entry["capabilities"]["optional"] = rc.parse_provides(mf.get("optional_capabilities", ""))
     # `[mod] provides` aliases use the same validation/filtering as the checker/runtime (valid, unique, not own id).
     entry["provides"] = rc._valid_provides(mf, entry["id"])
     for secname, field in (("dependencies", "requires"), ("optional_dependencies", "optional"),
@@ -484,6 +501,14 @@ def print_human(result: dict) -> None:
             print(f"             {m['homepage']}")
         if m["provides"]:
             print(f"             provides: {', '.join(m['provides'])}")
+        if m.get("native_abi"):
+            abi = m["native_abi"]
+            print(f"             native_abi: {abi.get('min') or '?'}..{abi.get('max') or '?'}")
+        caps = m.get("capabilities") or {}
+        if caps.get("required"):
+            print(f"             requires_capabilities: {', '.join(caps['required'])}")
+        if caps.get("optional"):
+            print(f"             optional_capabilities: {', '.join(caps['optional'])}")
         for kind, field in (("required", "requires"), ("optional", "optional"), ("conflict", "conflicts"),
                             ("recommends", "recommends"), ("suggests", "suggests"), ("soft_conflicts", "soft_conflicts")):
             for dep in m[field]:

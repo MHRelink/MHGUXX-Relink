@@ -319,7 +319,7 @@ static void create_device(void) {
     vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &ne, NULL);
     VkExtensionProperties *ep = calloc(ne, sizeof *ep);
     vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &ne, ep);
-    const char *ext[20];
+    const char *ext[24];
     uint32_t n_ext = 0;
     ext[n_ext++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
     bool no_astc = vk_compat("MHGU_VK_NO_ASTC"), no_border = vk_compat("MHGU_VK_NO_CUSTOM_BORDER");
@@ -365,6 +365,13 @@ static void create_device(void) {
         has_ext(ep, ne, VK_KHR_RAY_QUERY_EXTENSION_NAME) &&
         has_ext(ep, ne, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
         has_ext(ep, ne, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+#ifdef MHGU_SCENE_NR_033
+    const char *nr_ext[] = {"VK_NVX_binary_import", "VK_NVX_image_view_handle",
+                            "VK_KHR_push_descriptor", "VK_KHR_maintenance4"};
+    g_vk.scene_nr = !g_vk.api11 && g_vk.props.vendorID == 0x10de && !g_config.compat_mode;
+    for (unsigned i = 0; i < 4; i++)
+        g_vk.scene_nr &= has_ext(ep, ne, nr_ext[i]);
+#endif
     free(ep);
 
     // optional features: whatever the GPU has of what the backend can use
@@ -524,9 +531,28 @@ static void create_device(void) {
             .pNext = &rq, .accelerationStructure = VK_TRUE};
         f.pNext = &accel;
     }
+#ifdef MHGU_SCENE_NR_033
+    unsigned without_nr = n_ext;
+    g_vk.scene_nr &= f12_have.bufferDeviceAddress && h->shaderStorageImageExtendedFormats;
+    VkBool32 old_formats = b->shaderStorageImageExtendedFormats;
+    if (g_vk.scene_nr) {
+        for (unsigned i = 0; i < 4; i++) ext[n_ext++] = nr_ext[i];
+        f12.bufferDeviceAddress = VK_TRUE;
+        b->shaderStorageImageExtendedFormats = VK_TRUE;
+    }
+#endif
     VkDeviceCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &f, .queueCreateInfoCount = 1,
                              .pQueueCreateInfos = &qi, .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext};
     VkResult created = vkCreateDevice(g_vk.phys, &di, NULL, &g_vk.dev);
+#ifdef MHGU_SCENE_NR_033
+    if (created != VK_SUCCESS && g_vk.scene_nr) {
+        g_vk.scene_nr = false;
+        f12.bufferDeviceAddress = g_vk.ray_query;
+        b->shaderStorageImageExtendedFormats = old_formats;
+        di.enabledExtensionCount = without_nr;
+        created = vkCreateDevice(g_vk.phys, &di, NULL, &g_vk.dev);
+    }
+#endif
     if (created != VK_SUCCESS && g_vk.ray_query) {
         LOG("[vk] optional ray query device rejected (%d), retrying without it\n", (int)created);
         f.pNext = rq.pNext;
@@ -573,7 +599,7 @@ static void create_device(void) {
 
     VmaAllocatorCreateInfo ai = {.physicalDevice = g_vk.phys, .device = g_vk.dev, .instance = g_vk.inst,
                                  .vulkanApiVersion = g_vk.api11 ? VK_API_VERSION_1_1 : VK_API_VERSION_1_2};
-    if (g_vk.ray_query) ai.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
+    if (g_vk.ray_query || g_vk.scene_nr) ai.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
     VK_CHECK(vmaCreateAllocator(&ai, &g_vk.vma));
     vk_steps_init(vk_compat("MHGU_GPU_STEPS"));
 
@@ -1589,6 +1615,9 @@ static SDL_AtomicInt vk_up;  // backend_init has finished (the loading screen wa
 // SIGSEGV in libnvidia-glcore). So: park the guest threads (vk_lock), drain what is in flight, let the GPU
 // finish, keep the pipeline cache - and leave with _exit, running no further teardown.
 static void exit_handler(void) {
+    // The game may need a final submission to reach the next frame.
+    // Do this before vk_lock starts parking callers and never under its lock.
+    if (!vk_held) runtime_mods_prepare_exit();
     vk_exit_thread = pthread_self();
     exiting = true;
     if (g_vk.dev && !vk_held) {  // (inside a submission already: the holder is us, don't self-lock)
@@ -1598,11 +1627,14 @@ static void exit_handler(void) {
     if (g_vk.dev) {
         vk_fg_flush();
         if (vk_fg_idle()) {  // (else the pacer owns the queue)
+            if (vkDeviceWaitIdle(g_vk.dev) == VK_SUCCESS && !vk_held) {
 #ifdef MHGU_SCENE_EFFECTS
-            if (vkDeviceWaitIdle(g_vk.dev) == VK_SUCCESS && !vk_held) scene_effects_idle();
-#else
-            vkDeviceWaitIdle(g_vk.dev);
+                scene_effects_idle();
 #endif
+#ifdef MHGU_SCENE_NR_033
+                vk_scene_nr_idle();
+#endif
+            }
         }
         pipeline_cache_save();
     }

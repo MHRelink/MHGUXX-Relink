@@ -9,7 +9,7 @@ typedef struct {
     uint64_t frame;
     uintptr_t color, depth;
     unsigned writes;
-    bool translucent;
+    bool translucent, closed;
 } ScenePass;
 
 static inline void scene_pass_begin(ScenePass *s, uint64_t frame, uintptr_t color, uintptr_t depth, bool eligible) {
@@ -24,6 +24,7 @@ static inline void scene_pass_begin(ScenePass *s, uint64_t frame, uintptr_t colo
 
 static inline void scene_pass_clear(ScenePass *s) {
     s->writes = 0;
+    s->closed = false;
     s->translucent = false;
 }
 
@@ -35,6 +36,11 @@ static inline void scene_pass_draw(ScenePass *s, unsigned channels, bool write_d
 
 static inline bool scene_pass_ready(const ScenePass *s) {
     return s->color && s->translucent && s->writes >= 16;
+}
+
+// Decide before issuing a blend. The separate geometry queue keeps its late boundary.
+static inline bool scene_filter_boundary(const ScenePass *s, unsigned channels, bool write_depth, bool blend) {
+    return s && !s->closed && s->color && s->writes >= 16 && (channels & 7) == 7 && !write_depth && blend;
 }
 
 // In Bherna's Hub all translucent geometry can leave the frustum. The

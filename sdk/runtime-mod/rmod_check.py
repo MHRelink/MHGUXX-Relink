@@ -19,6 +19,7 @@ from pathlib import Path
 LANGS = ("en", "es", "zh", "ko", "ja", "fr", "de", "ru")
 KNOWN_API = {
     "api_version", "log", "notify", "setting_bool", "setting_int", "setting_choice", "setting_text",
+    "scene_nr_status",  # Optional Win64 SCENE_NR=033 build
     "setting_float", "setting_action", "reset_settings", "config_get_bool", "config_get_int", "config_get_choice",
     "config_get_text", "config_get_float", "hook", "style_query", "style_filter", "hook_remove", "hook_insn", "insn_remove", "insn_skip", "event", "event_remove", "call_arg",
     "ui_panel", "ui_page", "ui_remove", "ui_text", "ui_button", "ui_checkbox", "ui_slider", "ui_input", "ui_select",

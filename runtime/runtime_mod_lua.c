@@ -16,6 +16,7 @@
 #include "runtime_mod_internal.h"
 #include "touch_track.h"
 #include "runtime_mod_lua.h"
+#include "runtime_render_hooks.h"
 
 #ifdef RM_USE_LUAJIT
 #include <luajit.h>
@@ -304,6 +305,7 @@ static int l_setting(lua_State *L, int kind) {
     lua_pushinteger(L, slot + 1);
     return 1;
 }
+static int l_scene_nr_status(lua_State *L) { lua_pushinteger(L, rm_scene_nr_status()); return 1; }
 static int l_reset_settings(lua_State *L) { rm_host_reset_settings(lua_mod(L)); return 0; }
 static int l_setting_bool(lua_State *L) { return l_setting(L, RM_SET_BOOL); }
 static int l_setting_int(lua_State *L) { return l_setting(L, RM_SET_INT); }
@@ -3072,6 +3074,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"config_get_text", l_config_get_text},
         {"config_get_float", l_config_get_float},
         {"reset_settings", l_reset_settings},
+#ifdef MHGU_SCENE_NR_033
+        {"scene_nr_status", l_scene_nr_status},
+#endif
         {"setting_bool", l_setting_bool},
         {"setting_int", l_setting_int},
         {"setting_choice", l_setting_choice},
