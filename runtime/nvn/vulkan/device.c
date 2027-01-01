@@ -1589,6 +1589,9 @@ static SDL_AtomicInt vk_up;  // backend_init has finished (the loading screen wa
 // SIGSEGV in libnvidia-glcore). So: park the guest threads (vk_lock), drain what is in flight, let the GPU
 // finish, keep the pipeline cache - and leave with _exit, running no further teardown.
 static void exit_handler(void) {
+    // The game may need a final submission to reach the next frame.
+    // Do this before vk_lock starts parking callers and never under its lock.
+    if (!vk_held) runtime_mods_prepare_exit();
     vk_exit_thread = pthread_self();
     exiting = true;
     if (g_vk.dev && !vk_held) {  // (inside a submission already: the holder is us, don't self-lock)

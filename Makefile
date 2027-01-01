@@ -543,6 +543,12 @@ test-engine-modules: $(LIB_STAMPS)
 
 # Runtime Mods (Phase 1: Lua host core, F1 bridge, hooks, events, limits). Host-only: test stubs replace the
 # dispatch/overlay/game symbols; Lua backend is the current RM_LUA (desktop Linux: LuaJIT; RM_LUA=lua54 also runs).
+.PHONY: test-runtime-exit
+test-runtime-exit:
+	@mkdir -p $(O)/runtime-mod-test
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Iruntime tests/test_runtime_mod_exit.c -pthread -o $(O)/runtime-mod-test/test-runtime-exit$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/runtime-mod-test/test-runtime-exit$(if $(filter windows,$(PLATFORM)),.exe)
+
 .PHONY: test-runtime-pcm
 test-runtime-pcm:
 	@mkdir -p $(O)/runtime-mod-test
@@ -555,7 +561,7 @@ ifeq ($(PLATFORM),windows)
 test-runtime-mod: private RTFLAGS += -Wl,--stack,8388608
 endif
 .PHONY: test-runtime-mod
-test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o
+test-runtime-mod: test-runtime-pcm test-runtime-exit $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o
 	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit $(O)/runtime-mod-test/mods/native-content $(O)/runtime-mod-test/mods/v18
 	@for mode in 13 17 113 117 118 18 218 318 418 119; do \
 	    case $$mode in \

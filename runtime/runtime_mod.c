@@ -18,6 +18,7 @@
 #include "overlay.h"
 #include "rt.h"
 #include "runtime_mod.h"
+#include "runtime_mod_exit.h"
 #include "runtime_mod_internal.h"
 #include "runtime_mod_identity.h"
 #include "mod_handshake_deps.h"
@@ -9757,6 +9758,8 @@ void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, 
     if (H->initialized && g_stage == RM_STAGE_SETUP && !runtime_mods_content_pending()) set_stage(RM_STAGE_READY);
 }
 
+static RmFrameExit frame_exit;
+
 void runtime_mods_init(const char *port_version) {
     if (H->initialized) return;
     runtime_mods_scan(RM_AUTO_ENABLE);
@@ -9803,6 +9806,7 @@ void runtime_mods_init(const char *port_version) {
     // runtime is immediately READY; otherwise READY is entered when content_drain finishes.
     set_stage(RM_STAGE_SETUP);
     if (!runtime_mods_content_pending()) set_stage(RM_STAGE_READY);
+    atomic_store(&frame_exit.state, runtime_mods_loaded_count() ? RM_EXIT_ACTIVE : RM_EXIT_OFF);
     LOG("[rm] Runtime Mods: %d loaded, %d failed (Lua %s%s)\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
         rm_lua_backend_name(), RM_NATIVE_DESKTOP ? " + native" : "");
     log_startup_diagnostics();
@@ -9865,6 +9869,16 @@ void runtime_mods_visit_loaded(void (*visit)(const char *, const char *)) {
         const RmMod *m = H->mods[i];
         if (m->active && !m->failed && !m->rollback_done) visit(m->id, m->dir);
     }
+}
+
+void runtime_mods_prepare_exit(void) {
+    // A guest-initiated exit cannot wait on its own next update. The window
+    // thread may close during loading, a pause or a device failure, so bound
+    // the wait and retain the existing shutdown path if no frame arrives.
+    if (kernel_current_cpu()) return;
+    int status = rm_frame_exit_wait(&frame_exit, now_ns, 250000000);
+    if (status > 0) LOG("[rm] exit: gameplay thread parked at frame boundary\n");
+    if (status < 0) LOG("[rm] exit: no gameplay frame within 250 ms, continuing shutdown\n");
 }
 
 void runtime_mods_shutdown(void) {
@@ -10060,6 +10074,12 @@ static void input_snapshot(void) {
 }
 
 void runtime_mods_frame(float dt) {
+    // The original update and its synchronous guest calls have returned.
+    // Once acknowledged, never read the host or guest state again.
+    if (rm_frame_exit_arrive(&frame_exit)) {
+        const struct timespec delay = {1, 0};
+        for (;;) nanosleep(&delay, NULL);
+    }
     input_snapshot();
     if (!H->initialized || !H->active) return;
     for (int i = 0; i < H->nmods && !H->shutting_down; ++i) {
