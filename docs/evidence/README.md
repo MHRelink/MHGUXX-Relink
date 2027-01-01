@@ -2,6 +2,7 @@
 
 | 目录/文件 | 对应功能 | 关键结论 |
 | --- | --- | --- |
+| [2027-01-01-hit-position.md](2027-01-01-hit-position.md) | 命中坐标采样 | Windows 任务内核对大剑两次扣血及仅订阅结算的路径，离线覆盖延迟与无效坐标。 |
 | [2027-01-01-wasm-effects.md](2027-01-01-wasm-effects.md) | WASM 可选 Effekseer 播放 | Windows 无游戏测试与 Vulkan 离屏读回，未做游戏内验收。 |
 | [2027-01-01-abi-v18-w11-sdk-native-v18-utf8.md](2027-01-01-abi-v18-w11-sdk-native-v18-utf8.md) | V18 W11 SDK：`native-v18` 原生示例 + `rmod_check.py` UTF-8/中文 ID 对齐（2027-01-01） | 仅离线；新增 `sdk/runtime-mod/examples/native-v18/`（演示 ABI 18 协商、能力查询、环境查询、生命周期钩子、离线假宿主测试接入 `test-sdk-helpers`/`make ci`）；`rmod_check.py` 对齐 PR #122 支持 ≤48 字节 UTF-8/中文 mod ID；`test_rmod_check.py` 43 OK、`make ci` 全绿；不改 ABI/导出（73）/schema（2） |
 | [2027-01-01-linux-effekseer.md](2027-01-01-linux-effekseer.md) | Linux 可选 Effekseer 1.80.8 Vulkan 后端构建支持（2027-01-01） | 仅离线构建与符号核对；`Makefile` 与 `effekseer.mk` 支持 Linux `EFFEKSEER=1`（`-fvisibility=hidden` + `EFK_EXPORT` + `-Wl,--exclude-libs,ALL`），官方 1.80.8 静态库与 `build-efk/mhguxx-relink` 全量编译链接通过且通过 `GLIBC_CHECK`；精确导出 18 个播放接口符号（0 内部符号泄漏，0 新增共享库依赖）；未实机 GPU 渲染；默认构建仍 `EFFEKSEER=0` |

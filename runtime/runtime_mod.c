@@ -3983,6 +3983,8 @@ int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out, RmHitDeta
 
 void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     uint32_t rargs[4] = {c->r[0], c->r[1], c->r[2], c->r[3]};
+    uint32_t previous = 0;
+    int scoped = H->active && addr && rm_gameplay_hook_save(addr, &previous);
     if (H->active && addr) rm_gameplay_hook_enter(rargs, addr, c->r[13]);
     int is_apply = rm_gameplay_is_apply_addr(addr);
     int apply_pending = is_apply && rm_gameplay_apply_pending();
@@ -4018,6 +4020,7 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
             if (detour) { c->pc = detour; rt_dispatch(c); }
             else fnhook_call_original(c, addr);
         }
+        if (scoped) rm_gameplay_hook_restore(previous);
         return;
     }
     RmCall call;
@@ -4086,6 +4089,7 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     for (int i = 0; i < 3; i++) c->r[i + 1] = call.result_r[i];
     if (pushed) t_call_depth--;
     call.active = 0;
+    if (scoped) rm_gameplay_hook_restore(previous);
     if (ev_count >= 0) {
         for (int i = 0; i < ev_count; i++)
             if (ev_selected[i]) runtime_mods_events_emit(ev_names[i], 0);

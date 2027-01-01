@@ -6,6 +6,8 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+> **2027-01-01（命中位置）**　同一接触内的伤害累积会更新 `world_pos`。Windows 任务中已核对两次实际扣血、攻击包复用和纯结算订阅。见[验证记录](evidence/2027-01-01-hit-position.md)。
+
 > **2027-01-01（V18 W6 / U30 阶段 1：`[mod] environment = client|server|both` 清单守卫与 SDK 校验；仅离线）**：`runtime/runtime_mod.c` 支持可选 `[mod] environment`（`client`/`server`/`both`，默认 `client`），非法值拒绝解析，`server` 模组在当前 `RM_ENV_CLIENT` 宿主实例化前安全拒绝（`mod requires server environment (host is client)`，零副作用）；`rmod_check.py` 与 `rmod_list.py` 同步校验与展示；`test_runtime_mod` 双后端、`test_rmod_check`（44 OK）、`test_rmod_list`（19 OK）与 `make ci` 全通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）**，`environment_get()` 仍如实报告 `RM_ENV_CLIENT`/`flags=0`（阶段 2 headless 服务端留待独立运行时）。详见 [证据](evidence/2027-01-01-abi-v18-w6-env-manifest.md)。
 
 > **2027-01-01（V18 B4-min W3 剩余：可选 `F_AUX 0xF0` 加速传输；仅离线，非实机）**：`runtime/mod_handshake.{h,c}` 新增 `RMHS_AUX_MAGIC (0xF0)` 8 字节封装、`rm_hs_aux_from_env()`（`MHGU_RM_HANDSHAKE_AUX=1`，默认关闭）与 `rm_hs_aux_wrap/unwrap()`；`runtime/net/handshake.c` 保持 UDP 为主路径，启用且非 crossplay 时经 `ldn_send_aux()` 镜像发送并通过 `handshake_aux_received()` 解包回灌；`runtime/net/ldn.c` 在 `aux_from()` 校验 `0xF0` 帧长/版本/保留位/`src_ip == l->ip` 防伪造并施加 8/s + 16 突发限速；`test-handshake` **1433/0**（+29）、`make ci` 与 Linux 主程序链接通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）/wire format**；未实机（归入 W4 / W13 V6）。详见 [证据](evidence/2027-01-01-abi-v18-w3-faux.md)。

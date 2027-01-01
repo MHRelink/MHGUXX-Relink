@@ -71,6 +71,7 @@ static const RmNetLdnOps status_ops = {
 Module g_modules[MAX_MODULES];
 int g_nmodules, g_nexefs;
 static int g_original_calls;
+static int g_impact_case;
 static uint32_t g_force_detour_addr, g_force_detour;
 static int g_notify_count;
 static char g_notice_title[128], g_notice_text[256];
@@ -221,6 +222,16 @@ GuestFn dispatch_lookup(uint32_t addr) {
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
 void fnhook_call_original(Cpu *c, uint32_t addr) {
     g_original_calls++;
+    if (addr == 0x370968u && g_impact_case && c->r[1] == 0x12008000u) {
+        // GU writes the impact inside game.hit, before its nested damage call.
+        Cpu nested = *c;
+        nested.r[1] = 0;
+        runtime_mod_hook_enter(&nested, addr); // even an empty inner scope must restore the outer one
+        ST32(c->r[1] + 36, g_impact_case == 2 ? 0x7fc00000u : 0x41480000u); // NaN or 12.5
+        if (g_impact_case == 3) ST16(c->r[1] + 0x34, 99);
+        nested.r[0] = c->r[2]; nested.r[1] = 3; nested.r[2] = 30; nested.r[3] = 2;
+        runtime_mod_hook_enter(&nested, 0x29d6f8u);
+    }
     if (addr == 0x370968u && c->r[14] == 0x123401u) {
         Cpu nested = *c;
         nested.r[1] = nested.r[14] = 0x567804u;
@@ -8007,6 +8018,43 @@ static void hit_fake_settle(uint32_t attack, uint32_t *out_result) {
     hit_fake_settle_at(0x12006000, out_result);
 }
 
+static void test_hit_impact(void) {
+    puts("\n== P5 hit impact: live nested damage and delayed snapshots ==");
+    const char *ids[] = {"hit-impact"};
+    for (int subscribed = 0; subscribed <= 1; ++subscribed) {
+        char script[1024];
+        snprintf(script, sizeof script, "%s%s",
+            subscribed ? "assert(rm.hook('game.hit', rm.BEFORE, 0, function() end))\n" : "",
+            "local y\n"
+            "assert(rm.hook('game.hit.damage', rm.BEFORE, 0, function(c)\n"
+            "  local p = rm.hit_context(c).world_pos; y = p and p[2] or -1\n"
+            "end))\n"
+            "assert(rm.hook('game.hit.settle', rm.AFTER, 0, function(c)\n"
+            "  local h = rm.hit_context(c)\n"
+            "  assert(h.positive and h.hp_loss == 30 and h.motion_id == 123)\n"
+            "  assert(y == (h.world_pos and h.world_pos[2] or -1))\n"
+            "  rm.notify('impact', string.format('%.1f', y))\n"
+            "end))\n");
+        mod(ids[0], "", script);
+        for (int mode = 0; mode <= 3; ++mode) {
+            hit_fake_setup(0x12008000u, 77);
+            ST32(0x12008000u + 36, 0x40800000u); // stale 4.0, not a zero sentinel
+            start(ids, 1);
+            CHECK(runtime_mods_loaded_count() == 1);
+            g_notify_count = 0;
+            g_impact_case = mode;
+            hit_call(0, 0x12008000u, 0x12006000u);
+            g_impact_case = 0;
+            ST32(0x12008000u + 36, 0x42c80000u); // packet reused after contact
+            if (!mode) hit_fake_damage(0x12006000u, 30);
+            hit_fake_apply(0x12006000u, NULL);
+            CHECK(!runtime_mods_error_count(ids[0]) && g_notify_count == 1);
+            CHECK(!strcmp(g_notice_text, !mode ? "4.0" : mode == 1 ? "12.5" : "-1.0"));
+            stop();
+        }
+    }
+}
+
 static void test_hit_context_backends(void) {
     printf("\n== P5 hit_context parity: native ABI v15 + WASM rm_hit_context ==\n");
 #ifdef _WIN32
@@ -10781,6 +10829,7 @@ int main(int argc, char **argv) {
     test_fp_call();
     test_empty_rm_originals();
     test_hit_settle();
+    test_hit_impact();
     test_hit_context_backends();
     test_hit_attribution();
     test_hit_apply_edges();
