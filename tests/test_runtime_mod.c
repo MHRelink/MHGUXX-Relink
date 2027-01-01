@@ -4792,9 +4792,9 @@ static void test_setting_groups(void) {
     start(ids, 1);
     CHECK(runtime_mods_setting_count() == 3);
     Rows *list = mod_list(0);
-    const RmUiRow *mod = row_find(list, "rm.manage:priority:types");
-    CHECK(mod && mod->settings_page >= RM_UI_PAGE_SETTINGS);
-    int page = mod ? mod->settings_page : RM_UI_PAGE_SETTINGS;
+    const RmUiRow *types_mod = row_find(list, "rm.manage:priority:types");
+    CHECK(types_mod && types_mod->settings_page >= RM_UI_PAGE_SETTINGS);
+    int page = types_mod ? types_mod->settings_page : RM_UI_PAGE_SETTINGS;
     static Rows rows;
     rows.n = 0;
     rm_ui_rows(page, 0, collect, &rows);
@@ -4804,10 +4804,10 @@ static void test_setting_groups(void) {
     CHECK(!strcmp(rows.rows[2].id, "rm.types.rate"));
     CHECK(rows.rows[3].kind == RM_UI_SETTING_GROUP && !strcmp(rows.rows[3].title, "Actions"));
     CHECK(!strcmp(rows.rows[4].id, "rm.types.ping"));
-    CHECK(!row_find(&rows, "rm-group.types.empty"));
+    CHECK(!row_find(&rows, "rm-group.types:empty"));
     rows.n = 0;
     rm_ui_rows(6, 0, collect, &rows);
-    CHECK(!row_find(&rows, "rm-group.types.timing") && row_find(&rows, "rm.types.rate"));
+    CHECK(!row_find(&rows, "rm-group.types:timing") && row_find(&rows, "rm.types.rate"));
     CHECK(!rm_ui_dirty());
     rm_ui_set_float("rm.types.rate", 4.5);
     CHECK(rm_ui_dirty() && rm_ui_get_float("rm.types.rate") == 4.5);
@@ -4819,11 +4819,32 @@ static void test_setting_groups(void) {
     start(ids, 1);
     rows.n = 0;
     rm_ui_rows(page, 0, collect, &rows);
-    CHECK(rows.n == 3 && row_find(&rows, "rm.types.rate") && !row_find(&rows, "rm-group.types.duplicate"));
+    CHECK(rows.n == 3 && row_find(&rows, "rm.types.rate") && !row_find(&rows, "rm-group.types:duplicate"));
     stop();
     char path[1400];
     snprintf(path, sizeof path, "%s/types/settings_groups.ini", g_mods);
     remove(path);
+
+    // Dots are legal in both IDs. These groups used to share one panel expansion key.
+    const char *dotted[] = {"a.b", "a"};
+    for (int i = 0; i < 2; i++)
+        mod(dotted[i], "", "rm.setting_bool{id='flag',label='Flag',default=true}\n");
+    put("a.b/settings_groups.ini", "c = First | flag\n");
+    put("a/settings_groups.ini", "b.c = Second | flag\n");
+    start(dotted, 2);
+    list = mod_list(0);
+    const RmUiRow *first = row_find(list, "rm.manage:priority:a.b");
+    const RmUiRow *second = row_find(list, "rm.manage:priority:a");
+    CHECK(first && second && first->settings_page != second->settings_page);
+    if (first && second) {
+        rows.n = 0;
+        rm_ui_rows(first->settings_page, 0, collect, &rows);
+        rm_ui_rows(second->settings_page, 0, collect, &rows);
+        CHECK(rows.n == 4 && rows.rows[0].kind == RM_UI_SETTING_GROUP && rows.rows[2].kind == RM_UI_SETTING_GROUP);
+        CHECK(!strcmp(rows.rows[0].id, "rm-group.a.b:c"));
+        CHECK(!strcmp(rows.rows[2].id, "rm-group.a:b.c"));
+    }
+    stop();
 }
 
 static void test_addr_hooks(void) {

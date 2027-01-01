@@ -1779,7 +1779,8 @@ static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
                     RmUiRow row = {0};
                     char locale_key[64];
                     snprintf(locale_key, sizeof locale_key, "settings.group.%s", group->id);
-                    snprintf(row.id, sizeof row.id, "rm-group.%s.%s", m->id, group->id);
+                    // Both IDs may contain dots, but name_ok excludes ':' from both.
+                    snprintf(row.id, sizeof row.id, "rm-group.%s:%s", m->id, group->id);
                     snprintf(row.title, sizeof row.title, "%s", locale_text(m, language, locale_key, group->title));
                     row.kind = RM_UI_SETTING_GROUP;
                     row.enabled = 1;

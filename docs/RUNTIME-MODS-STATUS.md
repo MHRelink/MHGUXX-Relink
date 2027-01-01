@@ -8,6 +8,8 @@
 
 > **2027-01-01（V18 B4-min W1：`RMHS_MODE_JOIN` 加入他人任务门禁接线；仅离线，非实机）**：`runtime/hle/handshake_gate.c` 新增 `FN_BOARD_JOIN (0x980808)` 外层钩子 `board_join_gate`，在 `req->state == 0`（`f_5bf558` 发送加入请求前）读取 `FN_BOARD_ENTRY (0x5bd8c0)` 的任务号与发布者槽位并经内部辅助 `ldn_slot_ip(slot)`（`runtime/net/ldn.c` + `net.h`）精准定位发布者 IP（未知/跨端回退 `0`），以游戏原生每帧轮询实现非阻塞 `RMHS_MODE_JOIN` 门禁（`PENDING` 返回 `0`、`BLOCK` 弹 `Quest Join Blocked (Mod Handshake)` 并返回 `3` 干净退回看板、`OK`/`DEGRADE` 透传原函数）；`tests/test_handshake_gate.c` 扩至 **355 checks/0**（+29）、valgrind 0/0、`make ci` 与 `make -j` 全量通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）/存档/网络**；未实机（归入 W13/V6），逐项 UX/F1（W2 剩余）、F_AUX（W3）与 T14 双实例（W4/W5）仍待完成，B4-min 门禁未达成、B2 格式 v2 仍禁用。详见 [证据](evidence/2027-01-01-abi-v18-b4min-join-gate.md)。
 
+> **2027-01-01（F1 设置分组，Linux 无头）** 修复含点号的模组 ID 和分组 ID 组合共用展开状态的问题。跨页展开、收起与焦点回归通过，实机待验。[验证记录](evidence/2027-01-01-f1-group-keys.md)
+
 > **2027-01-01（F1 Runtime Mod 设置分类）**：可选 `settings_groups.ini` 将单个模组设置页按类别折叠。Windows 用 Anime Toon 与猎人衣橱验证展开、滑块、预设和快捷换装，旧宿主继续平铺显示。[验收记录](evidence/2027-01-01-runtime-mod-f1-groups.md)
 
 > **2027-01-01（泰文补全：1147/1147 键）**：`runtime/settings_locale_th.h` 补齐剩余 349 条长帮助段落，泰文改为与其它语言一致的全量表（键序同英文基准、格式符逐条一致、除泰文区块外无其它非 ASCII 字符）；`tests/test_settings_locale.py` 按完整表校验、`tests/test_settings.c` 改断言泰文长帮助已译；[LOCALIZATION](LOCALIZATION.md) 与证据同步；不改 ABI/导出/存档/网络；仍需母语审校与实机渲染/换行验证（W12 / V9）。详见[证据](evidence/2027-01-01-thai-localization-complete.md)。
