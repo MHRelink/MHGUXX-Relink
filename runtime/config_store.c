@@ -84,7 +84,11 @@ static SDL_AtomicInt title_back_exit = {1};
 static SDL_AtomicInt live_mouse, live_mouse_y, live_mouse_invert, live_mouse_smooth, live_mouse_capture;
 static SDL_AtomicInt live_menu_mouse = {1}, live_mouse_input = {1}, live_hybrid_input;
 // [Controls] LockOn / PersistentLockOn
+#if defined(__ANDROID__) || defined(__OHOS__)
 static SDL_AtomicInt live_lock_on = {1}, live_persistent_lock_on;
+#else
+static SDL_AtomicInt live_lock_on = {0}, live_persistent_lock_on;
+#endif
 // [Touch]
 static SDL_AtomicInt live_touch_enable, live_touch_icon_set, live_touch_look, live_touch_opacity = {100};
 static SDL_AtomicInt live_touch_hide_with_controller;

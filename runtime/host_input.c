@@ -1594,12 +1594,18 @@ static bool android_touch_event(const SDL_Event *e) {
             const uint64_t held_ns = plat_now_ns() - touch_target_ns;
             touch_target_finger = -1;
             if (e->type == SDL_EVENT_FINGER_UP && dx * dx + dy * dy <= thr * thr && presence_in_quest()) {
-                if (held_ns >= 500000000ull) {  // (hold: toggle the lock)
-                    if (config_live_lock_on()) lock_on_toggle();
-                } else if (held_ns < 300000000ull) {  // (tap: lock on / next target; with LockOn off, the game's L once)
+                if (held_ns >= 500000000ull) {  // (hold: toggle the lock + sync native target camera)
+                    if (config_live_lock_on()) {
+                        lock_on_toggle();
+                        press_mask(B(BTN_RSTICK), 4);
+                    }
+                } else if (held_ns < 300000000ull) {  // (tap: lock on / next target + sync native target camera)
                     if (!config_live_lock_on()) host_input_press("L", 4);
-                    else if (lock_on_locked()) lock_on_cycle();
-                    else lock_on_set(true);
+                    else {
+                        if (lock_on_locked()) lock_on_cycle();
+                        else lock_on_set(true);
+                        press_mask(B(BTN_RSTICK), 4);
+                    }
                 }
             }
             return true;
@@ -2576,7 +2582,10 @@ void host_input_update(void) {
                      nshot_touch++);
         }
         if (want & TOUCH_WANT_FORGE) overlay_toggle_forge();
-        if (want & TOUCH_WANT_LOCK) lock_on_toggle();
+        if (want & TOUCH_WANT_LOCK) {
+            lock_on_toggle();
+            press_mask(B(BTN_RSTICK), 4);
+        }
         if (want & (TOUCH_WANT_MENU | TOUCH_WANT_FORGE)) {
             touch_fingers_reset();
 #if defined(__ANDROID__) || defined(__OHOS__)
@@ -2587,11 +2596,12 @@ void host_input_update(void) {
 
     // Monster lock-on (runtime/lock_on.c; old touch_lock_buttons / host_input.c): the right stick's click toggles it
     // in a hunt with LockOn on; turning the camera (mouse, right stick, a finger) pauses the follow for 400 ms.
+    // Exclude script_b so touch-synthesized R3 pulses (which already toggled lock_on) do not double-toggle, and keep
+    // BTN_RSTICK in `b` so the game's native target camera (and mods inspecting native lock-on) stays in sync.
     static bool rstick_lock_was;
-    const bool rstick_lock = (b & B(BTN_RSTICK)) && mousecam_active() && config_live_lock_on();
+    const bool rstick_lock = ((b & ~script_b) & B(BTN_RSTICK)) && mousecam_active() && config_live_lock_on();
     if (rstick_lock && !rstick_lock_was) lock_on_toggle();
     rstick_lock_was = rstick_lock;
-    if (rstick_lock) b &= ~B(BTN_RSTICK);
     {
         const int64_t look_x = (int64_t)rx - art_rx, look_y = (int64_t)ry - art_ry;
         const bool cam_input = mouse_moved || touch_cam_dx != 0.0f || touch_cam_dy != 0.0f ||
