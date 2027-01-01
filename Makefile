@@ -644,6 +644,11 @@ bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha
 test-rmod-compat:
 	python3 tests/test_rmod_compat.py
 
+# Offline identity mapping CLI checks (docs/RUNTIME-MODS-ABI-V18-IDENTITY.md).
+.PHONY: test-rmod-identity
+test-rmod-identity:
+	python3 tests/test_rmod_identity.py
+
 # Runtime Mods SDK checks: examples pass rmod_check, the bash/unit tests pass, and the SDK mod_api.h copy matches.
 .PHONY: test-rmod-sdk
 test-rmod-sdk:
@@ -654,6 +659,7 @@ test-rmod-sdk:
 	python3 tests/test_rmod_audit.py
 	python3 tests/test_rmod_list.py
 	$(MAKE) test-rmod-compat
+	$(MAKE) test-rmod-identity
 	python3 tests/test_hit_settle_csv.py
 	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/ui-font sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel sdk/runtime-mod/examples/forge-bridge
 

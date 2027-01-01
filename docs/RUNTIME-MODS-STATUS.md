@@ -6,6 +6,8 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+> **2027-01-01（V18 B1.2b W8 离线工具：`rmod_identity.py` 校验/迁移/跨端合并；仅离线）**：新增 `sdk/runtime-mod/rmod_identity.py`（`validate`/`show`/`diff`/`migrate-id`/`prune-orphans`/`merge`，与 `runtime_mod_identity.inc` 规范 JSON、SHA-256 `digest`、13 类范围、预留 ID 唯一性及 UTF-8 `owner` 字节级对齐）与 `tests/test_rmod_identity.py`（7 用例，接入 `Makefile` `test-rmod-identity` / `test-rmod-sdk` / `make ci`）；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）/存档/网络**；`unresolved` 跨模组引用解析仍待后续。详见 [证据](evidence/2027-01-01-abi-v18-w8-identity-cli.md)。
+
 > **2027-01-01（V18 W11 SDK：`native-v18` 原生示例 + `rmod_check.py` 中文/UTF-8 ID 对齐；仅离线）**：新增 `sdk/runtime-mod/examples/native-v18/`（演示 V18 ABI 范围声明、`capability_query`、`environment_get`、`lifecycle_register` 与 `rm_native_lookup`，附假宿主 C11 测试接入 `make test-sdk-helpers` / `make ci`）；`sdk/runtime-mod/rmod_check.py` 对齐 PR #122 运行时规则支持 ≤48 UTF-8 字节中文/非 ASCII ID（`test_rmod_check.py` 43 OK）；`make ci` 与 `test-docs-links` 全通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）**。详见 [证据](evidence/2027-01-01-abi-v18-w11-sdk-native-v18-utf8.md)。
 
 > **2027-01-01（V18 B4-min W3 端口配置与冲突策略；仅离线，非实机）**：`runtime/mod_handshake.{h,c}` 新增 `rm_hs_port_from_env()`（`MHGU_RM_HANDSHAKE_PORT`，仅接受 `1024..65535` 且拒绝与 47318/47319/47321/47322/47350 冲突，默认 `47360`）；`handshake_udp_port()` 统一接入 `handshake.c`/`vsock.c`/`ldn.c`（含 B-entry 隔离放行）；`rm_host_net_ldn_open()` 经 `RmNetLdnOps.reserved_port` 拒绝模组绑定握手保留端口并返回明确错误；`test-handshake` **1404/0**（+16）、`test-runtime-mod` **3384/0 ×2**、`make ci` 与 `make -j` 全量通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）/wire format**；F_AUX 可选路径与双实例实机仍待后续。详见 [证据](evidence/2027-01-01-abi-v18-w3-port-policy.md)。
