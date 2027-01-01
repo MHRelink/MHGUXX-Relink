@@ -7264,7 +7264,7 @@ static const char *stage_name(int stage) {
     }
 }
 
-// Optional Effekseer export (Windows x64 enabled build); normal builds and Linux do not export it.
+// Optional Effekseer export on Windows x64 and Android. Regular builds omit it.
 static int host_effects_export_available(void) {
 #ifdef _WIN32
     HMODULE self = GetModuleHandleA(NULL);
