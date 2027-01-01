@@ -58,8 +58,32 @@ class NewModTests(unittest.TestCase):
         c = check(d)
         self.assertEqual(c.returncode, 0, c.stdout + c.stderr)
 
+    def test_native_v18_scaffold_builds_and_checks(self):
+        r = run("native-v18-mod", "--kind", "native", "--v18", "--dest", self.td, "--name", "Native V18 Mod")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d = self.td / "native-v18-mod"
+        ini = (d / "mod.ini").read_text(encoding="utf-8")
+        self.assertIn("native_abi_min = 18", ini)
+        self.assertIn("native_abi_max = 18", ini)
+        self.assertIn("requires_capabilities = 0x0001@1, 0x0002@1", ini)
+        env = dict(os.environ, RUNTIME_DIR=str(ROOT / "runtime"))
+        b = subprocess.run(["sh", str(d / "build.sh")], capture_output=True, text=True, env=env)
+        self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
+        self.assertTrue((d / "native-v18-mod.so").is_file())
+        c = check(d)
+        self.assertEqual(c.returncode, 0, c.stdout + c.stderr)
+
+    def test_utf8_chinese_id_scaffold_checks(self):
+        r = run("中文模组", "--kind", "lua", "--dest", self.td)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d = self.td / "中文模组"
+        self.assertTrue((d / "mod.ini").is_file() and (d / "main.lua").is_file())
+        c = check(d)
+        self.assertEqual(c.returncode, 0, c.stdout + c.stderr)
+
     def test_reject_bad_id_and_existing(self):
         self.assertNotEqual(run("Bad ID", "--kind", "lua", "--dest", self.td).returncode, 0)
+        self.assertNotEqual(run("lua-v18", "--kind", "lua", "--v18", "--dest", self.td).returncode, 0)
         self.assertEqual(run("good", "--kind", "lua", "--dest", self.td).returncode, 0)
         self.assertNotEqual(run("good", "--kind", "lua", "--dest", self.td).returncode, 0)
 
