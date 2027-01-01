@@ -47,6 +47,8 @@
 #include "../config.h"
 #include "../hle.h"
 #include "../lock_on.h"
+#include "../rt.h"
+#include "input.h"
 #include "input_view.h"
 #include "mousecam.h"
 #include "weapon.h"
@@ -81,6 +83,13 @@
 
 // ---- lock-on (ported from MHGU-Relink's runtime/hle/mousecam.c: target selection, camera follow and shots)
 #define G_SENEMY 0x1a51fe0u   // the ten large-monster slots (sEnemy)
+#define G_USERINFO  0x1a97f78u  // sUserInfo *: Control Type & Options (matches shortcuts.rs PLAYER_SETTINGS)
+#define UI_CONTROLS 0x446cu     // Control Type: 0 Type 1, 1 Type 2, 2 Type 3, 3 Type 4
+#define UI_SWAP_LR  0x446eu     // Type 1: swap L/R & ZL/ZR
+#define UI_SWAP_RS  0x446fu     // Type 2: Target Cam on right stick
+#define UI_TYPE4_R3 0x43fbu     // Type 4: Target Cam on R3 instead of L3
+#define QC_TARGET   0xa6cu      // Target Cam monster: 0 none, 1 first, 2 second
+#define QC_TARGET_OK 0xa8cu     // (+1 second) whether it can be targeted
 #define ZONE     0x1054u      // u8 of a hunter and of a monster: the map zone it is in
 #define LOCK_TAU 0.12f        // seconds for the camera to turn ~63% of the way to the monster (eased)
 #define LOCK_RANGE 6000.0f    // a monster farther than this from the hunter is not followed
@@ -98,7 +107,7 @@ static float g_rest_yaw, g_rest_pitch;  // (the fractions of a unit left over, s
 static float g_trail_dx, g_trail_dy;    // (counts a smoothing setting still holds back)
 static int g_log_on = -1;               // MHGU_MOUSECAM_LOG=1: every turn applied, with the camera's angles
 static bool g_last_aim;                 // (the last turn went to the aiming hunter)
-static uint32_t g_cam;             // (the game's thread) the camera the stick handler last had
+static volatile uint32_t g_cam;    // (the game's thread writes; any thread may read) the camera the stick handler last had
 static uint32_t g_stick_runs;      // (the game's thread) how many times it ran
 static uint32_t g_aimcam_cam, g_aimcam_runs;  // (the game's thread) the camera the aim camera last ran for, at which g_stick_runs
 static uint32_t g_aim_mode;        // (the game's thread) the mode 0x4a1738 last had
@@ -126,6 +135,28 @@ void mousecam_target_cycle(void) {
     pthread_mutex_lock(&g_lock);
     if (g_cycle_req < 8) g_cycle_req++;  // (no runaway: a queued tap each is a target)
     pthread_mutex_unlock(&g_lock);
+}
+
+uint64_t mousecam_target_buttons(void) {
+    if (gu_content_r3_target_active()) return 1ull << BTN_RSTICK;
+    uint32_t ui = LD32(G_USERINFO);
+    if (!sane(ui)) return 1ull << BTN_RSTICK;
+    switch (LD8(ui + UI_CONTROLS)) {
+    case 1: {  // Control Type 2
+        if (LD8(ui + UI_SWAP_RS)) return 0;
+        uint32_t cam = g_cam;
+        uint32_t t = sane(cam) && mousecam_active() ? LD32(cam + QC_TARGET) : 0;
+        if (t == 1 && LD8(cam + QC_TARGET_OK + 1)) return 1ull << BTN_RIGHT;
+        if (t == 2 && LD8(cam + QC_TARGET_OK)) return 1ull << BTN_LEFT;
+        return 1ull << BTN_DOWN;
+    }
+    case 2:  // Control Type 3
+        return 1ull << BTN_RSTICK;
+    case 3:  // Control Type 4
+        return LD8(ui + UI_TYPE4_R3) ? (1ull << BTN_RSTICK) : (1ull << BTN_LSTICK);
+    default:  // Control Type 1 (0)
+        return LD8(ui + UI_SWAP_LR) ? (1ull << BTN_L) : (1ull << BTN_ZL);
+    }
 }
 
 bool mousecam_hunter_aiming(uint32_t hunter) {

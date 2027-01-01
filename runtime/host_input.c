@@ -431,6 +431,11 @@ static bool press_mask(uint64_t buttons, unsigned frames) {
     return true;
 }
 
+static void lock_on_pulse_native(void) {
+    const uint64_t tb = mousecam_target_buttons();
+    if (tb) press_mask(tb, 4);
+}
+
 static void script_parse(void) {
     nscript = 0;
     const char *s = getenv("MHGU_INPUT");
@@ -1597,14 +1602,14 @@ static bool android_touch_event(const SDL_Event *e) {
                 if (held_ns >= 500000000ull) {  // (hold: toggle the lock + sync native target camera)
                     if (config_live_lock_on()) {
                         lock_on_toggle();
-                        press_mask(B(BTN_RSTICK), 4);
+                        lock_on_pulse_native();
                     }
                 } else if (held_ns < 300000000ull) {  // (tap: lock on / next target + sync native target camera)
                     if (!config_live_lock_on()) host_input_press("L", 4);
                     else {
                         if (lock_on_locked()) lock_on_cycle();
                         else lock_on_set(true);
-                        press_mask(B(BTN_RSTICK), 4);
+                        lock_on_pulse_native();
                     }
                 }
             }
@@ -2584,7 +2589,7 @@ void host_input_update(void) {
         if (want & TOUCH_WANT_FORGE) overlay_toggle_forge();
         if (want & TOUCH_WANT_LOCK) {
             lock_on_toggle();
-            press_mask(B(BTN_RSTICK), 4);
+            lock_on_pulse_native();
         }
         if (want & (TOUCH_WANT_MENU | TOUCH_WANT_FORGE)) {
             touch_fingers_reset();
@@ -2594,12 +2599,14 @@ void host_input_update(void) {
         }
     }
 
-    // Monster lock-on (runtime/lock_on.c; old touch_lock_buttons / host_input.c): the right stick's click toggles it
+    // Monster lock-on (runtime/lock_on.c): clicking the game's active Target Camera button toggles host lock-on
     // in a hunt with LockOn on; turning the camera (mouse, right stick, a finger) pauses the follow for 400 ms.
-    // Exclude script_b so touch-synthesized R3 pulses (which already toggled lock_on) do not double-toggle, and keep
-    // BTN_RSTICK in `b` so the game's native target camera (and mods inspecting native lock-on) stays in sync.
+    // Exclude script_b so touch-synthesized native lock pulses (which already toggled lock_on) do not double-toggle,
+    // and never strip the button from `b` so GU's native target camera (and mods reading it) stays in sync.
     static bool rstick_lock_was;
-    const bool rstick_lock = ((b & ~script_b) & B(BTN_RSTICK)) && mousecam_active() && config_live_lock_on();
+    const uint64_t native_lock_btn = mousecam_target_buttons();
+    const uint64_t lock_btn = native_lock_btn ? native_lock_btn : B(BTN_RSTICK);
+    const bool rstick_lock = ((b & ~script_b) & lock_btn) && mousecam_active() && config_live_lock_on();
     if (rstick_lock && !rstick_lock_was) lock_on_toggle();
     rstick_lock_was = rstick_lock;
     {
