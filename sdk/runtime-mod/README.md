@@ -386,6 +386,9 @@ PR #41 引入的内置内容 port（`tonfa`、`magnet-spike`、`accel-axe`、`ta
 
 ## 9. WASM
 
+需要 Effekseer 时，可选用 [WASM 播放头文件](wasm/rmod_wasm_effects.h) 和 [接入示例](../../docs/WASM-EFFECTS.md)。
+按模组管理资源和播放实例，支持 `host.frame` 批量提交与回执。没有新增必需导入，未提供服务时可继续使用原有画法。
+
 完整教程：[`docs/RUNTIME-MODS-GUIDE.md`](../../docs/RUNTIME-MODS-GUIDE.md)；性能/限制对比：[`docs/archive/RUNTIME-MODS-VS-FORGE.md`](../../docs/archive/RUNTIME-MODS-VS-FORGE.md)；审核清单：[`docs/RUNTIME-MODS-API.md`](../../docs/RUNTIME-MODS-API.md)。
 
 `kind = wasm` + `wasm = mod.wasm`；WAMR 2.3.0（Linux 默认 Fast-JIT，Windows/Android 使用解释器或 AOT）（`RM_WASM_INTERP=1` 退回解释器），import 模块 `rm`、导出 `rmod_init`/hook/event/action 回调；ABI 见 [`wasm/rmod_wasm.h`](wasm/rmod_wasm.h)，示例 [`examples/wasm-hello`](examples/wasm-hello)，状态与限制见 [`docs/archive/RUNTIME-MODS-PHASE2.md`](../../docs/archive/RUNTIME-MODS-PHASE2.md)。支持 bool/int/text/float/choice/action F1、locale 键、hooks/events（含 add_addr/remove；`game.update/hit/monster.*/rank/net/equip` 命名点事件）、依赖、config getter、guest bytes/call/scan、patches、game_base/mod_version/point_addr；管理行显示 `kind=lua|native|wasm`；Linux、Windows、Android 默认启用 WASM，OHOS 默认关闭。AOT：用 `sdk/runtime-mod/fetch_wamrc.sh` 取预编译 wamrc 2.3.0，`wamrc -o mod.aot mod.wasm`（Android 用 `--target=aarch64`），manifest 写 `wasm = mod.wasm` + `aot_x86_64`/`aot_aarch64`（或通用 `aot`）；未指定匹配的 AOT 入口时使用 `wasm`。

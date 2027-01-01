@@ -25,11 +25,13 @@ typedef struct {
     wasm_exec_env_t env;
     uint8_t *raw;  // WASM loader keeps pointers into the input buffer (export names): keep until unload
     RmMod *owner;
+    struct RmWasmFx *fx;
     pthread_t init_thread;
     uint64_t gen;
 } RmWasm;
 
 static __thread RmWasm *g_wasm;  // the wasm module whose import/callback is running (game thread)
+static void fx_init(RmWasm *w);
 static __thread const RmHudFrame *g_hud;
 static __thread RmErrorCapture *g_registration_error;
 static uint64_t g_wasm_gen;
@@ -2479,12 +2481,15 @@ int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
         return -1;
     }
     if (argv[0] != 0) { snprintf(err, errsz, "rmod_init returned %u", argv[0]); rm_wasm_close(mod); return -1; }
+    fx_init(w);
     return 0;
 }
 
 void rm_wasm_close(RmMod *mod) {
     RmWasm *w = (RmWasm *)mod->wasm_priv;
     if (!w) return;
+    rm_wasm_effects_disable(mod);
+    free(w->fx);
     if (g_wasm == w) g_wasm = NULL;
     if (w->env) wasm_runtime_destroy_exec_env(w->env);
     if (w->inst) wasm_runtime_deinstantiate(w->inst);
@@ -2543,6 +2548,8 @@ static int wasm_call(RmWasm *w, void *fn, uint32_t arg, uint32_t *ret, char *err
     if (ret) *ret = argv[0];
     return 0;
 }
+
+#include "runtime_mod_wasm_effects.inc"
 
 static void wasm_update(const RmHostApi *api, void *user, float dt) {
     (void)api;
@@ -2612,11 +2619,16 @@ int rm_wasm_call_hud(RmMod *mod, void *fn, const RmHudFrame *frame, char *err, s
 int rm_wasm_call_event(RmMod *mod, void *fn, int kind, char *err, size_t errsz) {
     RmWasm *w = (RmWasm *)mod->wasm_priv;
     if (!w || !fn) { snprintf(err, errsz, "wasm function missing"); return -1; }
-    return wasm_call(w, fn, (uint32_t)kind, NULL, err, errsz);
+    int rc = wasm_call(w, fn, (uint32_t)kind, NULL, err, errsz);
+    if (kind != 1 || !w->fx) return rc;
+    if (rc) { fx_trap(w); return rc; }
+    return fx_flush(w, err, errsz);
 }
 
 #else  // !RM_USE_WAMR
 
+__attribute__((visibility("hidden"))) void rm_wasm_effects_disable(RmMod *mod) { (void)mod; }
+__attribute__((visibility("hidden"))) void rm_wasm_effects_shutdown(void) {}
 int rm_wasm_available(void) { return 0; }
 int rm_wasm_init(RmMod *mod, char *err, size_t errsz) { (void)mod; snprintf(err, errsz, "WASM backend not built on this platform (Linux desktop only for now)"); return -1; }
 void rm_wasm_close(RmMod *mod) { (void)mod; }

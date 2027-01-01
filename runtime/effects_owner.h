@@ -36,6 +36,19 @@ void rm_effects_owner_install(const RmEffectsOwnerOpsV1 *ops);
 // Host: getter returns the opaque tag of the native mod currently running on this thread, or NULL.
 void rm_effects_owner_set_host_tag(void *(*getter)(void));
 
+// Internal, optional playback service. WASM has no native callback context:
+// pass the owning RmMod explicitly, without changing the native tag getter.
+struct RmNativeEffectsV1;
+struct F8Frame;
+typedef struct RmEffectsPlayback {
+    const struct RmNativeEffectsV1 *api;
+    uint64_t (*open_tagged)(void *tag);
+    int (*valid_view)(const struct F8Frame *view);
+    int (*staging_busy)(void);
+} RmEffectsPlayback;
+void rm_effects_playback_install(const RmEffectsPlayback *service);
+const RmEffectsPlayback *rm_effects_playback(void);
+
 int rm_effects_owner_count(void);
 int rm_effects_owner_state_count(void);
 int rm_effects_owner_revoke_tag(void *tag);

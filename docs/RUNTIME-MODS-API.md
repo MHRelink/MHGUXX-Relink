@@ -177,6 +177,14 @@ game = 1.4.0
 - 示例：[`examples/wasm-hello`](../sdk/runtime-mod/examples/wasm-hello)；当前限制：无 WASI libc；Linux/Windows 桌面与 Android 默认启用 WAMR（Linux 桌面 Fast-JIT/interp，Android interp/AOT，Windows 亦随测试构建 WAMR），OHOS 默认关闭（`RM_WASM=0` 构建）。
 - **AOT（可选，推荐移动端/启动性能）**：`sdk/runtime-mod/fetch_wamrc.sh` 取预编译 wamrc 2.3.0；`wamrc -o mod.aot mod.wasm`（Android：`wamrc --target=aarch64 -o mod.aarch64.aot mod.wasm`）；manifest 同时给 `wasm = mod.wasm` 和 `aot_x86_64 = mod.x86_64.aot` / `aot_aarch64 = mod.aarch64.aot`（或通用 `aot`）；运行时按主机架构选 AOT，缺省回退 wasm。`rmod_check` 校验 `\0asm`/`\0aot` magic；`rmod_pack` 会把 `.aot` 一起打包。
 
+#### 可选的 WASM 特效播放（实验 V1）
+
+启用 Effekseer 的宿主在 `rmod_init` 成功后查找可选导出 `rmod_fx_port_v1() -> i32`，每个实例只保存自己的 WASM 缓冲区偏移。
+`host.frame` 事件回调成功返回后处理一个新序号的批次，写入回执，并对非空批次调用可选的 `rmod_fx_complete_v1(i32) -> void`。
+每批最多 8 条实例命令。端口、实例、待提交的资源和回收都按模组归属。宿主不向 WASM 传递 Native 函数表、全局资源键或 GPU 句柄。
+没有新增导入。旧宿主或未提供服务的构建保留零初始化的 `RM_FX_OFF`。`0x0005` 仍然只查询 Native 播放入口。
+模组需要检查 `reply.ready_ports`、当前序号和逐条接受结果。字段、状态和接入顺序见 [协议头](../sdk/runtime-mod/wasm/rmod_wasm_effects.h) 与 [接入示例](WASM-EFFECTS.md)。
+
 ### 4. native（`kind=native`，Linux/Windows 桌面；Android 经 PR #16 暂存加载可用；OHOS 按政策禁用；macOS 未提供）
 
 - **按宿主平台选择入口库（PR #18）**：`mod.ini` 的 `[mod]` 可写 `native_<os>_<arch> = <file>`（os = `windows`/`android`/`linux`/`macos`，

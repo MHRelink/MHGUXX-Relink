@@ -194,7 +194,9 @@ The helper resolves `rm_native_effects_v1` in the supplying module and checks
 Availability is independent of bank readiness. The host owns the read-only
 [table](../runtime/mod_native_effects.h). Do not free it or use it after unload.
 The existing 17 `fxlab*` exports remain available on the enabled build.
-The v17 host layout, Lua and WASM APIs are unchanged.
+The native host layouts, Lua API and existing WASM imports are unchanged.
+[WASM playback](WASM-EFFECTS.md) is opt-in through guest exports. The host
+opens a tagged client for each participating module and handles its teardown.
 
 U32 host binding: an owner token returned by `clients().open()` while a native
 mod's `rmod_init`/`rmod_shutdown`/hook/event callback is running is tagged with

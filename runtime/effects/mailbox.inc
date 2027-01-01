@@ -449,3 +449,16 @@ extern "C" const RmNativeEffectsV1 *rm_native_effects_v1(void) {
     };
     return &table;
 }
+
+static const bool effectsPlaybackInstalled = [] {
+    static const RmEffectsPlayback playback = {
+        rm_native_effects_v1(), relink_efk::openClientTagged,
+        [](const F8Frame *view) -> int { return view && relink_efk::validView(*view); },
+        []() -> int {
+            auto &m = relink_efk::mail();
+            std::lock_guard<std::mutex> lock(m.mu);
+            return m.busy;
+        }};
+    rm_effects_playback_install(&playback);
+    return true;
+}();

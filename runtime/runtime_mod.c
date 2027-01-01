@@ -1063,6 +1063,7 @@ static void callback_error(RmMod *m) {
     pthread_mutex_lock(&report_mu);
     m->hooks_disabled = 1;
     pthread_mutex_unlock(&report_mu);
+    if (m->is_wasm) rm_wasm_effects_disable(m);
     rm_pcm_drop_owner(m);
     LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
 }
@@ -9873,8 +9874,13 @@ void runtime_mods_shutdown(void) {
     if (H->trace_hooks) report_hooks(NULL, NULL);
     if (g_stage != RM_STAGE_SHUTDOWN) set_stage(RM_STAGE_SHUTDOWN);
     stage_hooks_clear_all();
-    for (int i = 0; i < H->nmods; i++)
-        if (H->mods[i]) H->mods[i]->ui_font = 0;
+    // Close WASM clients before a native provider tries to release its bank.
+    for (int i = 0; i < H->nmods; i++) {
+        RmMod *m = H->mods[i];
+        if (!m) continue;
+        m->ui_font = 0;
+        if (m->is_wasm) rm_wasm_effects_disable(m);
+    }
     memset(g_ui_font_owner, 0, sizeof g_ui_font_owner);
     free(H->plans);
     H->plans = NULL;
@@ -9890,6 +9896,7 @@ void runtime_mods_shutdown(void) {
             free_locales(m);
         }
     }
+    rm_wasm_effects_shutdown();
     // Free every dynamic vector (P3.4 leak hygiene / valgrind attribution). Handles are invalid after shutdown.
     for (int i = 0; i < H->nmods; i++) {
         RmMod *m = H->mods[i];

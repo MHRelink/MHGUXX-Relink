@@ -8,6 +8,7 @@
 //                                     11 = game.equip.icon_rect, 12 = game.equip.icon_set,
 //                                     13 = game.hit.settle, 14 = game.model.draw)
 // Strings are (ptr, len) pairs into the module's linear memory (read-only, copied by the host).
+// Optional Effekseer playback uses guest exports only; see rmod_wasm_effects.h.
 #ifndef RMOD_WASM_H
 #define RMOD_WASM_H
 #define RM_IMPORT(name) __attribute__((import_module("rm"), import_name(name)))

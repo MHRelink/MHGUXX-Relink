@@ -7337,6 +7337,30 @@ static int wasm_tests_enabled(void) {
     const char *skip = getenv("RM_TEST_SKIP_WASM");
     return rm_wasm_available() && (!skip || *skip != '1');
 }
+#ifdef RM_USE_WAMR
+extern void test_wasm_effects(RmMod *a, RmMod *b, RmMod *missing);
+extern void test_wasm_effects_invalid(RmMod *mod, int bad_files);
+static void test_wasm_playback(void) {
+    // Same synthetic EFKE envelope as test_effects.cpp; never passed to the SDK.
+    static const unsigned char efk[32] = {'E','F','K','E',0,0,0,0,'B','I','N','_',16,0,0,0,'S','K','F','E',18,7};
+    put_bytes("wasm-effects/effects/0/test.efkefc", efk, sizeof efk);
+    RmMod *mods = calloc(3, sizeof *mods);
+    CHECK(mods != NULL);
+    if (!mods) return;
+    for (int i = 0; i < 3; ++i) {
+        mods[i].is_wasm = 1;
+        snprintf(mods[i].dir, sizeof mods[i].dir, "%s/wasm-effects%s", g_mods, i == 2 ? "-missing" : "");
+        snprintf(mods[i].wasm_path, sizeof mods[i].wasm_path, "%s/wasm-effects/mod.wasm", g_mods);
+    }
+    test_wasm_effects(mods, mods + 1, mods + 2);
+    snprintf(mods[2].dir, sizeof mods[2].dir, "%s/wasm-effects", g_mods);
+    for (int i = 1; i <= 4; ++i) {
+        snprintf(mods[2].wasm_path, sizeof mods[2].wasm_path, "%s/wasm-effects/bad%d.wasm", g_mods, i);
+        test_wasm_effects_invalid(mods + 2, i >= 3);
+    }
+    free(mods);
+}
+#endif
 static void test_wasm_v18(void) {
     printf("\n== v18 WASM query imports (rm_capability_version/flags, rm_stage, rm_mod_ready, rm_mod_state) ==\n");
     const char *ids[] = {"wasm-v18"};
@@ -10750,6 +10774,9 @@ int main(int argc, char **argv) {
     test_wasm_p4();
     test_wasm_raw();
     test_wasm_v18();
+#ifdef RM_USE_WAMR
+    test_wasm_playback();
+#endif
     {
         printf("\n== P4 C content library (WASM): register/lookup/clone/patch/equip/unequip ==\n");
         setup_fake_player();
