@@ -1,6 +1,7 @@
 //! A confirmed, continuously guided solo hunter can borrow body rotations.
 //! Override only the inputs to GU's joint hierarchy pass. Leave the native
 //! clock, action, collision root, equipment animation and recovery untouched.
+pub(crate) mod reaction;
 use super::Active;
 use crate::gu::{read, set};
 use alloc::{sync::Arc, vec::Vec};
@@ -21,6 +22,7 @@ struct Pose {
     owner: u32,
     target: u32,
     action: u16,
+    stationary: Option<reaction::Stationary>,
     joints: Vec<(u32, Joint)>,
     applying: AtomicBool,
 }
@@ -104,6 +106,7 @@ impl Active {
             owner: self.actor,
             target,
             action: action as u16,
+            stationary: None,
             joints,
             applying: AtomicBool::new(false),
         });
@@ -132,7 +135,14 @@ fn scoped(actor: u32, submit: impl FnOnce() -> u32) -> u32 {
     let Some(h) = (unsafe { Hunter::from_raw(actor) }) else {
         return submit();
     };
-    if !h.is_quest() || !unsafe { h.is_alive() } || h.current_action() != (64, pose.action) {
+    if !h.is_quest() || !unsafe { h.is_alive() } {
+        return submit();
+    }
+    if let Some(state) = &pose.stationary {
+        if !state.valid(h) {
+            return submit();
+        }
+    } else if h.current_action() != (64, pose.action) {
         return submit();
     }
     let count = unsafe { read::<u32>(actor, 0x490) };
@@ -156,7 +166,7 @@ fn scoped(actor: u32, submit: impl FnOnce() -> u32) -> u32 {
         }
         let at = joints + 160 * slot;
         let old = unsafe { read::<Quat>(at, 96) };
-        let (q, target) = if id == 0 {
+        let (q, target) = if id == 0 && pose.stationary.is_none() {
             turn(joint.rotation, joint.offset, -yaw)
         } else {
             (joint.rotation, joint.offset)

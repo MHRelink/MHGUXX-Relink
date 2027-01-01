@@ -40,6 +40,7 @@ enum {
     RM_ACTION_REACTION_GUARD = 29, // slot 0, one tick of part reaction protection
     RM_ACTION_GRIP_JOINT = 30, // logical hunter body joint 0..19, confirmed solo hold only
     RM_ACTION_GRIP_TRACK = 31, // slot 0, sample one controller grip track instead of individual joints
+    RM_ACTION_REACTION_TRACK = 32, // slot 0, grip_track payload, hunter-relative yaw (in-place, solo only)
     RM_ACTION_SLOTS = 32,
     RM_ACTION_LIMIT = 64
 };
@@ -78,7 +79,10 @@ typedef struct RmMonsterMemberV1 {
 typedef struct RmMonsterContactV1 {
     uint32_t kind, hunter;
     union { uint32_t part, slot; }; // slot, phase, state only for RM_EVENT_REPLICA
-    uint32_t amount, hitzone;
+    uint32_t amount;
+    // With reaction_frames, PROJECTILE_HIT carries the controller HDE row
+    // in source_row. Other controllers keep the original hitzone of 255.
+    union { uint32_t hitzone, source_row; };
     union { uint32_t serial, phase; };
     union { uint32_t reaction, state; };
     float position[3]; // damage: GU contact; outgoing hit: hunter root

@@ -176,6 +176,15 @@ impl Controller {
         {
             return Err("invalid boarding frame or no reaction".into());
         }
+        if let Some(limit) = self.reaction_frames {
+            if !self.native || !self.actions || self.reaction_tracks.is_empty()
+                || self.grip_pose || self.grip_frames.is_some() || !(1..=1200).contains(&limit)
+            {
+                return Err("stationary reactions need tracks, actions, callback, 1..1200 frames and no grip".into());
+            }
+        } else if !self.reaction_tracks.is_empty() {
+            return Err("stationary tracks require reaction_frames".into());
+        }
         if self.grip_pose && (!self.actions || self.grip_frames.is_none()) {
             return Err("grip poses require actions and a continuous grip".into());
         }

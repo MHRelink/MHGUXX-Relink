@@ -6985,6 +6985,16 @@ static void test_monster_world(uint32_t owner, RmMonsterViewV2 view) {
           batch.commands[2].data.camera.radius == 150);
     CHECK(batch.commands[0].kind == RM_ACTION_FLIGHT && batch.commands[0].data.flight.velocity[1] == -24);
     CHECK(batch.commands[1].kind == RM_ACTION_TARGET && batch.commands[1].data.target.hunter == 2);
+    view.base.move = 226;
+    uint32_t signals = view.signals;
+    view.signals = RM_HUNTER_SOLO | RM_HUNTER_REACTION_READY;
+    batch.world.events[0] = (RmMonsterContactV1){.kind = RM_EVENT_PROJECTILE_HIT, .source_row = 26};
+    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 123 && batch.count == 1);
+    CHECK(batch.commands[0].kind == RM_ACTION_REACTION_TRACK && batch.commands[0].slot == 0 &&
+          batch.commands[0].data.grip_track.track == 190 && batch.commands[0].data.grip_track.sample == 12.5f &&
+          batch.commands[0].data.grip_track.yaw == 0 && batch.commands[0].data.grip_track.weight == 1);
+    view.signals = signals;
+    batch.world.events[0] = (RmMonsterContactV1){.kind = RM_EVENT_DAMAGE, .amount = 75};
     view.base.move = 225;
     batch.world.flags = RM_WORLD_FLYING | RM_WORLD_SYNC;
     batch.world.count = 2;

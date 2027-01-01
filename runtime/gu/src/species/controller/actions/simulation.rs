@@ -416,7 +416,7 @@ unsafe fn settle(actor: u32) -> u32 {
     result
 }}
 
-fn record(ctx: &MonsterContext<'_>, event: Contact) -> Option<[u32; 3]> {
+fn record(ctx: &MonsterContext<'_>, mut event: Contact) -> Option<[u32; 3]> {
     let actor = ctx.actor_address();
     let area = u32::from(ctx.character().area());
     let status = unsafe { read::<u32>(actor, 0x1428) };
@@ -431,6 +431,10 @@ fn record(ctx: &MonsterContext<'_>, event: Contact) -> Option<[u32; 3]> {
         // when the bounded event queue has to drop individual records.
         if event.kind == 1 && active.updated && !state.suspended && state.frame.area == area {
             active.packet.combat.credit(event.part, event.amount);
+        }
+        // Older controllers expect the original sentinel on projectile hits.
+        if event.kind == 3 && !active.report_rows {
+            event.hitzone = 255;
         }
         active.packet.world.push(event);
         active.impact
@@ -453,14 +457,15 @@ pub(crate) fn incoming(ctx: &MonsterContext<'_>, part: u8, amount: u32, hit: Opt
 }
 
 pub(crate) fn outgoing(ctx: &MonsterContext<'_>, hit: &mut HunterHit<'_>) {
+    let row = hit.explicit_contact_row();
     let impact = record(
         ctx,
         Contact {
-            kind: if hit.is_explicit_contact() { 3 } else { 2 },
+            kind: if row.is_some() { 3 } else { 2 },
             hunter: unsafe { read::<u8>(hit.hunter().actor_address(), 4177) }.into(),
             part: 255,
             amount: hit.hit_power().into(),
-            hitzone: 255,
+            hitzone: row.map_or(255, u32::from),
             serial: hit.hit_serial().into(),
             reaction: hit.reaction().into(),
             position: hit.hunter_position(),

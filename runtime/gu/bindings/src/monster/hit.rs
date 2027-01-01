@@ -124,7 +124,13 @@ mod runtime {
         /// Independent controller contacts have their own slot feedback.
         #[doc(hidden)]
         pub fn is_explicit_contact(&self) -> bool {
-            crate::monster::world::explicit_contact(self.hit)
+            self.explicit_contact_row().is_some()
+        }
+
+        /// Original controller HDE row, while this independent contact is live.
+        #[doc(hidden)]
+        pub fn explicit_contact_row(&self) -> Option<u16> {
+            crate::monster::world::explicit_contact_row(self.hit)
         }
 
         pub fn hit_power(&self) -> u16 {

@@ -9,7 +9,7 @@ mod native;
 mod observation;
 mod replica;
 mod stock;
-pub(crate) use actions::{COUNTERS, Packet};
+pub(crate) use actions::{COUNTERS, Packet, filter_reaction};
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 use core::sync::atomic::{AtomicU32, Ordering};
 use gu_bindings::{
@@ -77,6 +77,10 @@ pub(crate) struct Controller {
     grip_pose: bool,
     #[serde(default)]
     grip_tracks: relink_gu::grip_track::Bank,
+    // Stationary solo reactions never open a grip or grant movement authority.
+    reaction_frames: Option<u16>,
+    #[serde(default)]
+    reaction_tracks: relink_gu::grip_track::Bank,
     gather: Option<field::Gather>,
     platform: Option<field::Zone>,
     #[serde(default)]
@@ -469,7 +473,7 @@ impl Controller {
         if self.actions {
             actions::install();
             crate::monster::damage::enable();
-            if self.grip_pose {
+            if self.grip_pose || self.reaction_frames.is_some() {
                 actions::install_grip_pose();
             }
         }

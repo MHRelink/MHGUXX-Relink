@@ -2,6 +2,8 @@
 //! One controller owns its slots, independent of the two motion channels.
 mod combat;
 mod grip_pose;
+pub(crate) use grip_pose::reaction::filter_reaction;
+pub(super) use grip_pose::reaction::reaction_signals;
 mod pose;
 pub(super) use grip_pose::install as install_grip_pose;
 mod render;
@@ -170,6 +172,7 @@ pub(super) struct Active {
     actor: u32,
     packet: Packet,
     live: [Live; SLOTS],
+    report_rows: bool,
     target: Option<usize>,
     min_hp: u32,
     relay: Option<(u8, gu_bindings::entity::MonsterSpawn, u32)>, // roster slot, spawn, controller instance
@@ -354,11 +357,12 @@ impl Active {
         }
     }
 
-    fn new(actor: u32, frame: Frame, reports: bool) -> Box<Self> {
+    fn new(actor: u32, frame: Frame, reports: bool, report_rows: bool) -> Box<Self> {
         Box::new(Self {
             actor,
             packet: Packet::new(frame, reports),
             live: [Live::default(); SLOTS],
+            report_rows,
             target: None,
             min_hp: 0,
             relay: None,
@@ -634,7 +638,7 @@ impl Controller {
         let actor = ctx.actor_address();
         let active = s
             .actions
-            .get_or_insert_with(|| Active::new(actor, f, self.combat));
+            .get_or_insert_with(|| Active::new(actor, f, self.combat, self.reaction_frames.is_some()));
         if f.flags & SLAIN != 0 {
             active.stop();
         }

@@ -193,6 +193,7 @@ enum Geometry {
     Attached(usize),
     Explicit {
         shape: WorldShape,
+        row: u16, // The original HDE row survives reshapes and grouped serials.
         count: usize,
         priority: u8,
     },
@@ -229,11 +230,11 @@ struct Slot {
 }
 static SLOTS: Shared<Vec<Slot>> = Shared::new(Vec::new());
 
-pub(super) fn explicit_contact(raw: u32) -> bool {
+pub(super) fn explicit_contact_row(raw: u32) -> Option<u16> {
     SLOTS.with(|slots| {
-        slots.iter().any(|s| {
-            matches!(s.geometry, Geometry::Explicit { .. })
-                && s.storage.iter().next().unwrap().as_raw() == raw
+        slots.iter().find_map(|s| {
+            let Geometry::Explicit { row, .. } = s.geometry else { return None };
+            (s.storage.iter().next()?.as_raw() == raw).then_some(row)
         })
     })
 }
@@ -648,6 +649,7 @@ fn spawn_contact(actor: u32, row: u16, elapsed: f32, placement: Placement<'_>) -
             }
             Geometry::Explicit {
                 shape: *shape,
+                row,
                 count,
                 priority: *priority,
             }

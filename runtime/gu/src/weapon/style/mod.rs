@@ -362,6 +362,9 @@ gu_hook! { 0x27ebbc,
 unsafe fn filter_pad(actor: u32) -> u32 {
     unsafe {
         ground_input::clear(actor);
+        if crate::species::controller::filter_reaction(actor) {
+            return original!(actor);
+        }
         let Some(owner) = controller::input_owner(actor) else {
             return original!(actor);
         };

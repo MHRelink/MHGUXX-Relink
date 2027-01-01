@@ -324,6 +324,9 @@ impl Controller {
             exchange.view.signals |= 1 << 18;
         }
         exchange.view.signals |= s.field.signals() | s.jump.signals();
+        if self.reaction_frames.is_some() {
+            exchange.view.signals |= actions::reaction_signals(ctx, f);
+        }
         let next = if self.actions && (!dead || s.actions.is_some()) {
             self.dispatch_actions(ctx, s, &mut exchange)
         } else if dead && !self.pose_joints.is_empty() {
@@ -348,6 +351,11 @@ impl Controller {
         s.field
             .update(self, ctx, if dead { 0 } else { c.flags }, anchor);
         s.grip.update(self, ctx, prev, &exchange, confirmed);
+        if let Some(limit) = self.reaction_frames
+            && let Some(active) = s.actions.as_ref()
+        {
+            active.stationary_pose(ctx, f, &self.reaction_tracks, limit);
+        }
         if self.grip_pose
             && let Some(active) = s.actions.as_ref()
         {

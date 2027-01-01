@@ -6118,7 +6118,7 @@ static bool monster_vector(const float *values, int n, float min, float max) {
 
 static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterActionV1 *cmd) {
     const uint32_t kind = cmd->kind, slot = cmd->slot;
-    if (kind == RM_ACTION_GRIP_TRACK)
+    if (kind == RM_ACTION_GRIP_TRACK || kind == RM_ACTION_REACTION_TRACK)
         return !slot && cmd->data.grip_track.track <= UINT16_MAX &&
                cmd->data.grip_track.sample >= 0 && cmd->data.grip_track.sample <= 65535 &&
                cmd->data.grip_track.yaw >= -360 && cmd->data.grip_track.yaw <= 360 &&
@@ -6265,6 +6265,10 @@ static int queue_monster_action(RmMonsterActions *batch, const RmMonsterActionV1
         batch->count >= RM_ACTION_LIMIT || !valid_monster_action(batch, cmd)) return -1;
     for (uint32_t i = 0; i < batch->count; ++i) {
         const RmMonsterActionV1 *old = &batch->commands[i];
+        if ((cmd->kind == RM_ACTION_REACTION_TRACK &&
+             (old->kind == RM_ACTION_GRIP_JOINT || old->kind == RM_ACTION_GRIP_TRACK)) ||
+            (old->kind == RM_ACTION_REACTION_TRACK &&
+             (cmd->kind == RM_ACTION_GRIP_JOINT || cmd->kind == RM_ACTION_GRIP_TRACK))) return -1;
         if ((cmd->kind == RM_ACTION_GRIP_TRACK && old->kind == RM_ACTION_GRIP_JOINT) ||
             (cmd->kind == RM_ACTION_GRIP_JOINT && old->kind == RM_ACTION_GRIP_TRACK)) return -1;
         if ((cmd->kind == RM_ACTION_SYNC || cmd->kind == RM_ACTION_RELOCATE || cmd->kind == RM_ACTION_WITHDRAW) &&

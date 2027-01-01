@@ -25,6 +25,22 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
     local f = v.base
     assert(v.size == 436 and f.size == 104 and f.instance == 7 and not out.flags)
     assert(v.lanes[3][8] == -3 and f.target[2] == 16 and v.break_remaining[8] == -1)
+    if f.move == 226 then
+        local event = assert(rm.monster_world_v1()).events[1]
+        assert(event.kind == rm.EVENT_PROJECTILE_HIT and event.source_row == 26)
+        assert(v.signals == rm.HUNTER_SOLO + rm.HUNTER_REACTION_READY)
+        assert(rm.HUNTER_REACTION_ACTIVE == 2^21 and rm.HUNTER_STRUGGLE == 2^22)
+        assert(rm.HUNTER_COLD_IMMUNE == 2^23 and rm.HUNTER_HOT_DRINK == 2^24)
+        local send = rm.monster_action_v1
+        local track = {kind=rm.ACTION_REACTION_TRACK,slot=0,track=190,sample=12.5,yaw=0,weight=0}
+        assert(not send(track))
+        track.weight=1
+        assert(send(track) and not send(track))
+        track.kind=rm.ACTION_GRIP_TRACK
+        assert(not send(track))
+        assert(not send{kind=rm.ACTION_GRIP_JOINT,slot=4,rotation={0,0,0,1},weight=1})
+        return 123
+    end
     if f.move == 225 then
         local w = assert(rm.monster_world_v1())
         local send = rm.monster_action_v1
@@ -89,6 +105,8 @@ mhgu.native_rows({monsters={monster}}, function(v, out)
             track[key] = old
         end
         assert(send(track) and not send(track))
+        track.kind=rm.ACTION_REACTION_TRACK
+        assert(not send(track))
         assert(not send{kind=rm.ACTION_GRIP_JOINT,slot=5,rotation={0,0,0,1},weight=1})
         return 127
     end

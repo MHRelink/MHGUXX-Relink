@@ -1538,6 +1538,18 @@ static void monster_batches(Cpu *c, uint32_t (*send)(Cpu *, const char *, uint32
         TRACKS("{\"id\":1,\"frames\":2,\"joints\":[" LIMB "," LIMB "]}"),
         TRACKS("{\"id\":1,\"frames\":2,\"joints\":[{\"joint\":0,\"rotations\":[[0,0,0,1]]}]}"),
         TRACKS("{\"id\":1,\"frames\":2,\"joints\":[{\"joint\":4,\"rotations\":[[0,0,0,0]]}]}"),
+#define REACTION CONTROL "\"callback\":true,\"actions\":true,"
+#define POSES "\"reaction_tracks\":[" TRACK "],"
+        BAD(REACTION POSES MOVES FINISH),
+        BAD(REACTION "\"reaction_frames\":100," MOVES FINISH),
+        BAD(REACTION "\"reaction_frames\":0," POSES MOVES FINISH),
+        BAD(REACTION "\"reaction_frames\":1201," POSES MOVES FINISH),
+        BAD(CONTROL "\"callback\":true,\"reaction_frames\":100," POSES MOVES FINISH),
+        BAD(CONTROL "\"actions\":true,\"reaction_frames\":100," POSES MOVES FINISH),
+        BAD(GRIP "\"reaction_frames\":100," POSES MOVES FINISH),
+        BAD(REACTION "\"reaction_frames\":100,\"reaction_tracks\":[" TRACK "," TRACK "]," MOVES FINISH),
+#undef POSES
+#undef REACTION
 #undef TRACKS
 #undef GRIP
 #define HELD CONTROL "\"callback\":true,\"watch_joints\":[1],\"grip_frames\":180," MOVES

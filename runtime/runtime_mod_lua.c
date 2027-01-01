@@ -2193,6 +2193,7 @@ static int l_monster_world_v1(lua_State *L) {
         lua_createtable(L, 0, 8);
         FIELD(e, kind); FIELD(e, hunter); FIELD(e, part); FIELD(e, amount);
         FIELD(e, hitzone); FIELD(e, serial); FIELD(e, reaction);
+        if (e->kind == RM_EVENT_PROJECTILE_HIT) { FIELD(e, source_row); }
         if (e->kind == RM_EVENT_REPLICA) { FIELD(e, slot); FIELD(e, phase); FIELD(e, state); }
         PUSH_VECTOR(e->position); lua_setfield(L, -2, "position"); lua_rawseti(L, -2, i+1);
     }
@@ -2393,7 +2394,7 @@ static int l_monster_action_v1(lua_State *L) {
         float_array(L, 1, "rotation", a.data.grip.rotation, 4);
         float_array(L, 1, "offset", a.data.grip.offset, 3);
         a.data.grip.weight = FLOAT_FIELD(1, weight);
-    } else if (a.kind == RM_ACTION_GRIP_TRACK) {
+    } else if (a.kind == RM_ACTION_GRIP_TRACK || a.kind == RM_ACTION_REACTION_TRACK) {
         a.data.grip_track.track = UINT_FIELD(1, track);
         a.data.grip_track.sample = FLOAT_FIELD(1, sample);
         a.data.grip_track.yaw = FLOAT_FIELD(1, yaw);
@@ -3387,6 +3388,8 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(COMBAT_GUARDED); CONSTANT(COMBAT_REACTION);
     lua_pushinteger(L, RM_POSE_CAMERA_V1); lua_setfield(L, -2, "POSE_CAMERA");
     CONSTANT(ACTION_GRIP_JOINT); CONSTANT(ACTION_GRIP_TRACK); CONSTANT(HUNTER_SLAMMED);
+    CONSTANT(ACTION_REACTION_TRACK); CONSTANT(HUNTER_SOLO); CONSTANT(HUNTER_REACTION_READY);
+    CONSTANT(HUNTER_REACTION_ACTIVE); CONSTANT(HUNTER_STRUGGLE); CONSTANT(HUNTER_COLD_IMMUNE); CONSTANT(HUNTER_HOT_DRINK);
     CONSTANT(ACTION_AIR_STEP); CONSTANT(MONSTER_IN_FLIGHT); CONSTANT(MONSTER_LANDED);
     CONSTANT(ACTION_SLOTS); CONSTANT(ACTION_LIMIT); CONSTANT(ACTION_OVERRIDE);
     CONSTANT(ACTION_PIERCE); CONSTANT(ACTION_IGNORE_TERRAIN);
