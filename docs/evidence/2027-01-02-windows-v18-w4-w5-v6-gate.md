@@ -115,7 +115,7 @@ T16 报告差异：
 
 ### 3.2 观察到的重复查询
 
-`FN_START` 真实 UI 出发在 OK / DEGRADE 场次中观察到同一判定连续出现两次 `gate begin/query/answer/final`（`req=1`、`req=2`，间隔约 0–300 ms；T6 的 10102 为约 293 ms，T10 约 120 ms）；两次 verdict 一致。`BLOCK`/自检场次为 `req=0`，未发出 QUERY。此处如实记录，不据此单独判定为回归。
+`FN_START` 真实 UI 出发在 OK / DEGRADE 场次中观察到同一判定连续出现两次 `gate begin/query/answer/final`（`req=1`、`req=2`，间隔约 0–300 ms；T6 的 10102 为约 293 ms，T10 约 120 ms）；两次 verdict 一致。T7-B、T6 和看板不匹配的本机自检拦截为 `req=0`，未发出 QUERY。对端返回的 `BLOCK` 不同：T7-A 与 T8 的应答均为 `req=1`。此处如实记录，不据此单独判定为回归。
 
 ## 4. 发现的问题：本机自检 `BLOCK` 的 toast 文案与实际原因不一致
 
@@ -123,7 +123,7 @@ T16 报告差异：
   `Quest Blocked (Mod Handshake) [local] lacks required v2 format support. Use a v1-compatible quest/loadout.`（看板为 `Quest Join Blocked (Mod Handshake)` + 相同正文）
 - T6 的真正 `format_unsupported` 自检也显示同一句，因此用户无法从 toast 区分“缺依赖地图”和“本机缺 v2 格式”。
 - 源码定位（隔离构建对应的 `runtime/mod_handshake_host.c`）：`hs_collect_gate_issues()` 在 `g->self_blocked` 分支无条件写入 `reason = RMHS_REASON_FORMAT_UNSUPPORTED`、`category = 0`、无 key/id/peer 信息，未保留真实 self-block reason；`hs_append_issue_text()` 对 `category == 0` 的 `FORMAT_UNSUPPORTED` 输出 `lacks required v2 format support`。因此日志/报告正确，而 toast 文案被统一成 v2 format 提示。
-- 后续：已单开 #159 跟踪（修正 self-block 的 issue 收集，至少保留 missing/same_id/format 的分类与 key；或至少在 `self_blocked` 时使用真实原因）。本次为 docs-only 证据 PR，未改代码。
+- 后续：已单开 [#159](https://github.com/MHRelink/MHGUXX-Relink/issues/159) 跟踪（修正 self-block 的 issue 收集，至少保留 missing/same_id/format 的分类与 key；或至少在 `self_blocked` 时使用真实原因）。本次为 docs-only 证据 PR，未改代码。
 
 ## 5. 测试覆盖对照（V6/W4/W5 验收项）
 
@@ -131,7 +131,7 @@ T16 报告差异：
 | --- | --- |
 | 真实游戏出发 `BLOCK` 后仍可移动/换任务 | 通过：T7-A BLOCK 后移动；T7-B、T6 自检 BLOCK 后同会话取消 10101、承接 10102 并 `OK` 出发 |
 | `OK` 经 `0x5b7b94` 正常进图 | 通过：真实 UI `FN_START` 10101（`hs-quest,hs-map`）与 10102（`hs-quest-v2,hs-map` 与 `hs-quest,hs-map`）均出现任务加载画面；补充 `0x8c02a4` fallback 10101 `OK` 进图 |
-| T7 缺地图 `BLOCK(MISSING)` 并列出 key/id；其它任务正常 | 通过：对端缺图 T7-A；发起端自检 T7-B；其它任务 10102 `OK` |
+| T7 缺地图 `BLOCK(MISSING)` 并列出 key/id；其它任务正常 | 拦截通过：对端缺图 T7-A；发起端自检 T7-B 的日志正确，但提示未列出缺图原因（#159）；其它任务 10102 `OK` |
 | T8 同号异物 `BLOCK(SAME_ID_DIFF_CONTENT)` 指出双方 key/ID | 通过：`map:hs-map/map/arena (local=#78, peer=#78)` |
 | T10 仅表现不同 `OK`/`DEGRADE(COSMETIC)` 不拦 | 通过：`DEGRADE` 警告后继续进入任务加载 |
 | T6 单端支持 v2 等 `BLOCK(FORMAT_UNSUPPORTED)`，其它任务可玩 | 通过：本机格式自检 `BLOCK FORMAT_UNSUPPORTED`；10102 `OK` 并进图 |
@@ -167,7 +167,7 @@ T16 报告差异：
 
 - **XTH `mode=midjoin`（`phase=8`）**：本机尚未取得 XTH 运行环境/测试手段，未实测。
 - **Ryu/room crossplay（UDP 路径）与 F_AUX 回退**：无 Ryujinx 对端/跨 play 环境，未实测。
-- **真实旧端 `1.1-preview` 混房**：未下载并运行旧发布包做新旧混房；当前构建未启用 B2 v2 载荷，且本机隔离运行未向旧端发送 v2 数据，但“真实旧端无感”仍待独立验证。
+- **真实旧端 `1.1-preview` 混房**：未下载并运行旧发布包做新旧混房；当前构建未启用 B2 v2 载荷，双实例测试未包含真实旧端，“真实旧端无感”仍待独立验证。
 - **任务看板加入的匹配放行路径**：仅实测不匹配场景（`BLOCK` + 干净退回看板/回 hub）；`hs-quest,hs-map` ↔ `hs-quest,hs-map` 的 `RMHS_MODE_JOIN` `OK`/`DEGRADE` 放行仍未实测（`FN_BOARD_JOIN` 的 `PENDING`/`OK` 透传逻辑仅有离线模型测试）。
 - **发起端同号异物自检**：仅实测对端侧 T8；发起端自检 `SAME_ID_DIFF_CONTENT` 未单轮验证。
 - **3–4 人局 / 中途换区 / 重聚 / 任务重开**：未覆盖。
