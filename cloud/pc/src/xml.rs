@@ -29,6 +29,17 @@ pub struct RemoteFile {
     timestamp: Option<SystemTime>,
 }
 
+impl RemoteFile {
+    pub(crate) fn new(name: String, modified: String, size: i64) -> Self {
+        Self {
+            name,
+            modified,
+            size,
+            timestamp: None,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Entry {
     href: String,

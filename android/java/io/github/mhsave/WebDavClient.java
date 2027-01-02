@@ -84,8 +84,16 @@ public final class WebDavClient {
 
     private final OkHttpClient http;
     private final String authorization;
+    private final GoogleDriveClient gdrive;
 
     public WebDavClient(String user, String password) {
+        if (GoogleDriveClient.isGDriveUser(user)) {
+            this.gdrive = new GoogleDriveClient(user, password);
+            this.authorization = "";
+            this.http = null;
+            return;
+        }
+        this.gdrive = null;
         this.authorization = Credentials.basic(user == null ? "" : user,
                 password == null ? "" : password, StandardCharsets.UTF_8);
         this.http = new OkHttpClient.Builder()
@@ -98,8 +106,9 @@ public final class WebDavClient {
                 .build();
     }
 
-    /** Checks the account with a Depth 0 PROPFIND on the WebDAV root. */
+    /** Checks the account with a Depth 0 PROPFIND on the WebDAV root (or Google Drive API check). */
     public void test() throws IOException {
+        if (gdrive != null) { gdrive.test(); return; }
         HttpUrl url = HttpUrl.get(BASE);
         Request request = request(url).method("PROPFIND",
                 RequestBody.create(PROPFIND, XML)).header("Depth", "0").build();
@@ -115,6 +124,7 @@ public final class WebDavClient {
 
     /** Lists the files in {@code MHGU} or {@code MHXX}, newest first. */
     public List<Item> list(String folder) throws IOException {
+        if (gdrive != null) return gdrive.list(folder);
         requireFolder(folder);
         HttpUrl dir = folderUrl(folder);
         Request request = request(dir).method("PROPFIND",
@@ -134,6 +144,7 @@ public final class WebDavClient {
      * it is downloaded again and compared byte for byte.
      */
     public void upload(String folder, String name, byte[] zip) throws IOException {
+        if (gdrive != null) { gdrive.upload(folder, name, zip); return; }
         requireFolder(folder);
         requireName(name);
         if (zip == null || zip.length == 0) throw new IOException("没有可上传的数据。");
@@ -163,6 +174,7 @@ public final class WebDavClient {
 
     /** Downloads {@code name} with a 16 MiB cap. */
     public byte[] download(String folder, String name) throws IOException {
+        if (gdrive != null) return gdrive.download(folder, name);
         requireFolder(folder);
         requireName(name);
         HttpUrl target = fileUrl(folder, name);

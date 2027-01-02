@@ -39,6 +39,7 @@ constexpr const char *credential_store = "本地凭据文件";
 enum class Page { Home, Settings, Guide, List, Actions, Apply, Delete };
 struct Result {
     std::string message;
+    std::string gdrive_refresh;
     Strings names, dates;
 };
 struct Api {
@@ -47,6 +48,7 @@ struct Api {
     decltype(&cloud_download) download{};
     decltype(&cloud_upload) upload{};
     decltype(&cloud_snapshot) snapshot{};
+    decltype(&cloud_gdrive_auth) gdrive_auth{};
     bool load() {
         static SDL_SharedObject *dll;
         if (!dll) {
@@ -60,16 +62,20 @@ struct Api {
         download = reinterpret_cast<decltype(download)>(SDL_LoadFunction(dll,"cloud_download"));
         upload = reinterpret_cast<decltype(upload)>(SDL_LoadFunction(dll,"cloud_upload"));
         snapshot = reinterpret_cast<decltype(snapshot)>(SDL_LoadFunction(dll,"cloud_snapshot"));
+        gdrive_auth = reinterpret_cast<decltype(gdrive_auth)>(SDL_LoadFunction(dll,"cloud_gdrive_auth"));
         return list && test && download && upload && snapshot;
     }
 };
 #ifdef _WIN32
 constexpr wchar_t account[] = L"MHRelink/Cloud/Nutstore";
 #endif
+enum class Provider { JianguoYun = 0, GoogleDrive = 1 };
 struct Panel {
     Api api;
     bool visible = false, ready = false, backup = true, initialized = false;
-    char user[256]{}, password[256]{};
+    Provider provider = Provider::JianguoYun;
+    char user[512]{}, password[2048]{};
+    char gdrive_client_id[256]{}, gdrive_client_secret[256]{}, gdrive_token[2048]{};
     std::string system, folder, status, selection;
     fs::path library;
     Page page = Page::Home;
@@ -87,6 +93,53 @@ struct Panel {
     }
 } ui;
 
+bool is_gdrive_prefix(const char *s) { return s && std::strncmp(s, "gdrive:", 7) == 0; }
+
+void sync_gdrive_fields_from_loaded() {
+    if (is_gdrive_prefix(ui.user)) {
+        ui.provider = Provider::GoogleDrive;
+        const char *rest = ui.user + 7;
+        ui.gdrive_client_id[0] = 0;
+        ui.gdrive_client_secret[0] = 0;
+        if (std::strcmp(rest, "token") != 0) {
+            const char *colon = std::strchr(rest, ':');
+            if (colon) {
+                size_t cid_len = std::min(static_cast<size_t>(colon - rest), sizeof ui.gdrive_client_id - 1);
+                std::memcpy(ui.gdrive_client_id, rest, cid_len);
+                ui.gdrive_client_id[cid_len] = 0;
+                std::snprintf(ui.gdrive_client_secret, sizeof ui.gdrive_client_secret, "%s", colon + 1);
+            } else {
+                std::snprintf(ui.gdrive_client_id, sizeof ui.gdrive_client_id, "%s", rest);
+            }
+        }
+        std::snprintf(ui.gdrive_token, sizeof ui.gdrive_token, "%s", ui.password);
+    } else {
+        ui.provider = Provider::JianguoYun;
+    }
+    if (!ui.gdrive_client_id[0]) {
+        if (const char *env_cid = std::getenv("MHGU_GDRIVE_CLIENT_ID"); env_cid && *env_cid)
+            std::snprintf(ui.gdrive_client_id, sizeof ui.gdrive_client_id, "%s", env_cid);
+    }
+    if (!ui.gdrive_client_secret[0]) {
+        if (const char *env_sec = std::getenv("MHGU_GDRIVE_CLIENT_SECRET"); env_sec && *env_sec)
+            std::snprintf(ui.gdrive_client_secret, sizeof ui.gdrive_client_secret, "%s", env_sec);
+    }
+}
+
+void sync_active_credentials() {
+    if (ui.provider == Provider::GoogleDrive) {
+        if (ui.gdrive_client_id[0]) {
+            if (ui.gdrive_client_secret[0])
+                std::snprintf(ui.user, sizeof ui.user, "gdrive:%s:%s", ui.gdrive_client_id, ui.gdrive_client_secret);
+            else
+                std::snprintf(ui.user, sizeof ui.user, "gdrive:%s", ui.gdrive_client_id);
+        } else {
+            std::snprintf(ui.user, sizeof ui.user, "gdrive:token");
+        }
+        std::snprintf(ui.password, sizeof ui.password, "%s", ui.gdrive_token);
+    }
+}
+
 #ifdef _WIN32
 // Store the app password only in the current user's Windows credential vault.
 void load_account() {
@@ -99,8 +152,8 @@ void load_account() {
     CredFree(c);
 }
 bool remember() {
-    wchar_t name[256]{};
-    if (!MultiByteToWideChar(CP_UTF8,0,ui.user,-1,name,256)) return false;
+    wchar_t name[512]{};
+    if (!MultiByteToWideChar(CP_UTF8,0,ui.user,-1,name,512)) return false;
     CREDENTIALW c{};
     c.Type = CRED_TYPE_GENERIC;
     c.TargetName = const_cast<wchar_t *>(account);
@@ -225,15 +278,28 @@ std::string stamp() {
     std::strftime(date,sizeof date,"%Y%m%d_%H%M%S_",&tm);
     return date + std::to_string(std::chrono::system_clock::now().time_since_epoch().count() % 1000000000);
 }
-enum class Job { Test, List, Backup, Upload, Download, Restore, Remove };
+enum class Job { Test, List, Backup, Upload, Download, Restore, Remove, GDriveAuth };
 void start(Job job, bool apply = false) {
+    sync_active_credentials();
     const std::string folder = ui.folder, name = ui.selection, save = ui.system;
     const std::string user = ui.user, pass = ui.password;
+    const std::string gcid = ui.gdrive_client_id, gcsec = ui.gdrive_client_secret;
+    const bool is_gdrive = ui.provider == Provider::GoogleDrive || is_gdrive_prefix(user.c_str());
     bool network = job == Job::Test || job == Job::Upload || job == Job::Download ||
                    (job == Job::List && !folder.empty());
+    if (job == Job::GDriveAuth) {
+        if (!ui.api.gdrive_auth) {
+            ui.status = "当前云存档库不支持 Google Drive 浏览器登录，请更新版本";
+            return;
+        }
+        if (gcid.empty()) {
+            ui.status = "请先填写 Google OAuth Client ID";
+            return;
+        }
+    }
     if (network && (user.empty() || pass.empty())) {
         ui.go(Page::Settings);
-        ui.status = "请先填写坚果云邮箱和应用密码";
+        ui.status = is_gdrive ? "请先登录 Google Drive 或填写有效令牌" : "请先填写坚果云邮箱和应用密码";
         return;
     }
     if (job == Job::Test && !remember()) {
@@ -243,7 +309,7 @@ void start(Job job, bool apply = false) {
     const auto path = ui.library;
     const bool backup = ui.backup;
     const auto api = ui.api;
-    ui.status = "正在处理，请稍候…";
+    ui.status = job == Job::GDriveAuth ? "正在打开浏览器进行 Google 授权，请在浏览器中完成登录…" : "正在处理，请稍候…";
     if (job == Job::Backup) ui.go(Page::Home);
     if (job == Job::List) {
         ui.names.clear();
@@ -259,9 +325,14 @@ void start(Job job, bool apply = false) {
             if (rc) throw std::runtime_error(error[0] ? error : "云存档操作失败");
         };
         const auto u = user.c_str(), p = pass.c_str(), f = folder.c_str();
+        if (job == Job::GDriveAuth) {
+            char refresh[2048]{};
+            checked(api.gdrive_auth(gcid.c_str(), gcsec.c_str(), refresh, sizeof refresh, error, sizeof error));
+            return {"Google Drive 授权成功并已保存", refresh, {}, {}};
+        }
         if (job == Job::Test) {
             checked(api.test(u,p,error,sizeof error));
-            return {"坚果云连接成功",{},{}};
+            return {is_gdrive ? "Google Drive 连接成功" : "坚果云连接成功", "", {}, {}};
         }
         if (job == Job::List && !folder.empty()) {
             std::vector<CloudItem> rows(500);
@@ -293,9 +364,9 @@ void start(Job job, bool apply = false) {
         if (job == Job::Backup || job == Job::Upload) {
             std::string title = "Relink_MHGU_"+tag+".zip";
             snapshot(save,(path/title).u8string());
-            if (job == Job::Backup) return {"已备份到本地",{},{}};
+            if (job == Job::Backup) return {"已备份到本地","",{},{}};
             checked(api.upload(u,p,"MHGU",save.c_str(),nullptr,title.c_str(),error,sizeof error));
-            return {"已备份、上传并回读校验",{},{}};
+            return {"已备份、上传并回读校验","",{},{}};
         }
         fs::path archive;
         if (job == Job::Download) {
@@ -306,7 +377,7 @@ void start(Job job, bool apply = false) {
             checked(api.download(u,p,f,name.c_str(),temporary.u8string().c_str(),save.c_str(),error,sizeof error));
             Cleanup cleanup{temporary};
             snapshot(temporary.u8string(),archive.u8string());
-            if (!apply) return {"已下载到本地存档",{},{}};
+            if (!apply) return {"已下载到本地存档","",{},{}};
         } else {
             auto local = fs::u8path(name);
             if (local.has_parent_path() || local.extension() != ".zip")
@@ -314,12 +385,12 @@ void start(Job job, bool apply = false) {
             archive = path/local;
             if (job == Job::Remove) {
                 if (!fs::remove(archive)) throw std::runtime_error("找不到本地文件");
-                return {"已删除本地 ZIP",{},{}};
+                return {"已删除本地 ZIP","",{},{}};
             }
         }
         checked(api.snapshot(1,save.c_str(),archive.u8string().c_str(),
                              backup ? safety.c_str() : nullptr,error,sizeof error));
-        return {"已覆盖并校验，请从标题界面重新读取存档",{},{}};
+        return {"已覆盖并校验，请从标题界面重新读取存档","",{},{}};
     });
     } catch (const std::exception &e) { ui.status = e.what(); }
 }
@@ -342,6 +413,9 @@ std::string privacy_text(std::string s) {
     };
     redact(ui.user);
     redact(ui.password);
+    redact(ui.gdrive_client_id);
+    redact(ui.gdrive_client_secret);
+    redact(ui.gdrive_token);
     redact(ui.folder);
     redact(ui.system);
     redact(ui.library.string());
@@ -369,20 +443,40 @@ void draw_page() {
         }
         break;
     case Page::Guide:
-        ImGui::TextWrapped("1   在坚果云网页版进入账户信息 → 安全选项 → 第三方应用管理。");
-        ImGui::TextWrapped("2   添加 MHGU CLOUD 并生成应用密码，在连接设置填写邮箱和应用密码，保存并测试。");
+        ImGui::TextWrapped("【坚果云 JianguoYun】");
+        ImGui::TextWrapped("1   在坚果云网页版进入账户信息 → 安全选项 → 第三方应用管理，添加 MHGU CLOUD 并生成应用密码。");
+        ImGui::TextWrapped("2   在连接设置选择「坚果云」，填写邮箱和应用密码，保存并测试。");
+        ImGui::Spacing();
+        ImGui::TextWrapped("【Google Drive（谷歌网盘）】");
+        ImGui::TextWrapped("1   在连接设置切换至「Google Drive」，填写桌面端 OAuth Client ID（可选 Secret，或通过 MHGU_GDRIVE_CLIENT_ID 预设）。");
+        ImGui::TextWrapped("2   点击「浏览器登录 Google Drive」完成授权（仅申请最小 drive.file 权限，不读取网盘其他文件），或直接粘贴令牌。");
+        ImGui::Spacing();
+        ImGui::TextWrapped("【通用说明】");
         ImGui::TextWrapped("3   上传至 /MH存档/MHGU 。下载 /MH存档/MHXX 中的存档会使用本机 MHGU 存档转换。");
         ImGui::TextWrapped("4   先在本机建立存档。覆盖前请回到标题界面，三个角色槽会一起替换。");
         break;
     case Page::Settings:
+        if (ImGui::BeginTable("cloud-provider", 2, ImGuiTableFlags_SizingStretchSame)) {
+            ImGui::TableNextColumn();
+            if (button(ui.provider == Provider::JianguoYun ? "[●] 坚果云 (JianguoYun)" : "[ ] 坚果云 (JianguoYun)"))
+                ui.provider = Provider::JianguoYun;
+            ImGui::TableNextColumn();
+            if (button(ui.provider == Provider::GoogleDrive ? "[●] Google Drive" : "[ ] Google Drive"))
+                ui.provider = Provider::GoogleDrive;
+            ImGui::EndTable();
+        }
+        ImGui::Spacing();
         if (privacy_masked()) {
-            ImGui::TextUnformatted("坚果云邮箱");
+            ImGui::TextUnformatted(ui.provider == Provider::GoogleDrive ? "Google Drive 凭据" : "坚果云凭据");
             ImGui::SameLine();
             ImGui::TextUnformatted("****");
-            ImGui::TextUnformatted("应用密码（可见）");
-            ImGui::SameLine();
-            ImGui::TextUnformatted("****");
-            ImGui::TextWrapped("隐私遮罩已开启：账号、密码和状态中的路径已隐藏。关闭主播模式的隐私遮罩后可在此编辑。");
+            ImGui::TextWrapped("隐私遮罩已开启：账号、令牌、密码和状态中的路径已隐藏。关闭主播模式的隐私遮罩后可在此编辑。");
+        } else if (ui.provider == Provider::GoogleDrive) {
+            ImGui::InputText("OAuth Client ID", ui.gdrive_client_id, sizeof ui.gdrive_client_id);
+            ImGui::InputText("OAuth Client Secret（可选）", ui.gdrive_client_secret, sizeof ui.gdrive_client_secret);
+            if (button("浏览器登录 Google Drive")) start(Job::GDriveAuth);
+            ImGui::InputText("Refresh / Access Token", ui.gdrive_token, sizeof ui.gdrive_token);
+            ImGui::TextWrapped("提示：留空 Client ID 时可直接粘贴临时 Access Token（gdrive:token 模式）。");
         } else {
             ImGui::InputText("坚果云邮箱",ui.user,sizeof ui.user);
             ImGui::InputText("应用密码（可见）",ui.password,sizeof ui.password);
@@ -395,6 +489,9 @@ void draw_page() {
             if (clear_credentials()) {
                 secure_zero(ui.password,sizeof ui.password);
                 secure_zero(ui.user,sizeof ui.user);
+                secure_zero(ui.gdrive_client_id,sizeof ui.gdrive_client_id);
+                secure_zero(ui.gdrive_client_secret,sizeof ui.gdrive_client_secret);
+                secure_zero(ui.gdrive_token,sizeof ui.gdrive_token);
                 ui.status = "已清除凭据";
             } else ui.status = std::string("清除失败，请检查") + credential_store;
         }
@@ -442,6 +539,7 @@ void cloud_open(const std::string &system) {
     ui.ready = ui.api.load();
     if (!ui.initialized) {
         load_account();
+        sync_gdrive_fields_from_loaded();
         ui.backup = load_backup_setting();
         ui.initialized = true;
     }
@@ -453,6 +551,12 @@ void cloud_draw(bool back) {
     if (ui.worker.valid() && ui.worker.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         try {
             auto result = ui.worker.get();
+            if (!result.gdrive_refresh.empty()) {
+                std::snprintf(ui.gdrive_token, sizeof ui.gdrive_token, "%s", result.gdrive_refresh.c_str());
+                ui.provider = Provider::GoogleDrive;
+                sync_active_credentials();
+                remember();
+            }
             if (ui.page == Page::List && result.message.empty()) {
                 ui.names = std::move(result.names);
                 ui.dates = std::move(result.dates);

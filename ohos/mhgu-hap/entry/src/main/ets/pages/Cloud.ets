@@ -282,7 +282,7 @@ struct Cloud {
     const client: WebDavClient = new WebDavClient(email, password);
     this.task('连接测试', async (flag: CancelFlag): Promise<string> => {
       await client.test(flag);
-      return '坚果云连接成功';
+      return this.email.trim().startsWith('gdrive:') ? 'Google Drive 连接成功' : '坚果云连接成功';
     });
   }
 
@@ -527,7 +527,7 @@ struct Cloud {
     if (this.page === 'local') return '本地存档';
     if (this.page === 'settings') return '连接设置';
     if (this.page === 'backup') return '备份与上传';
-    if (this.page === 'guide') return '首次配置坚果云';
+    if (this.page === 'guide') return '首次配置云存档';
     if (this.page === 'confirmRestore') return '确认恢复存档';
     if (this.page === 'confirmDelete') return '确认删除';
     if (this.page === 'staged') return '云存档已暂存';
@@ -585,7 +585,7 @@ struct Cloud {
           }.layoutWeight(63).alignItems(HorizontalAlign.Start)
           Column({ space: 8 }) {
             this.Heading('存档操作')
-            this.Action('备份与上传', '上传至坚果云端', (): void => { this.page = 'backup'; })
+            this.Action('备份与上传', this.email.trim().startsWith('gdrive:') ? '上传至 Google Drive' : '上传至坚果云端', (): void => { this.page = 'backup'; })
             this.Action('连接设置', this.email.length === 0 ? '点击配置' : this.email, (): void => { this.page = 'settings'; })
             this.Action('使用说明', '', (): void => { this.guideParent = 'menu'; this.page = 'guide'; })
             this.Action('返回游戏', '', (): void => { this.onBackPress(); })
@@ -593,23 +593,47 @@ struct Cloud {
         }.width('100%').alignItems(VerticalAlign.Top)
       } else if (this.page === 'backup') {
         this.Action('备份到本地', '在本机留一份 ZIP（MHGUCloud/archives）', (): void => { this.backupLocal(); })
-        this.Action('备份并上传', '上传至坚果云端', (): void => { this.upload(); })
+        this.Action('备份并上传', this.email.trim().startsWith('gdrive:') ? '上传至 Google Drive' : '上传至坚果云端', (): void => { this.upload(); })
       } else if (this.page === 'guide') {
-        this.Prose('1   登录坚果云网页版，打开账户信息 → 安全选项 → 第三方应用管理。\n\n'
-          + '2   添加应用 MHGU CLOUD，生成应用密码。在连接设置里填写登录邮箱和应用密码，选择测试连接。\n\n'
+        this.Prose('【坚果云 JianguoYun】\n'
+          + '1   登录坚果云网页版，打开账户信息 → 安全选项 → 第三方应用管理，添加 MHGU CLOUD 并生成应用密码。\n\n'
+          + '【Google Drive（谷歌网盘）】\n'
+          + '2   在连接设置切换至 Google Drive：标识填写 gdrive:<ClientID>[:<Secret>]（配合 Refresh Token）或 gdrive:token（配合临时 Access Token），并在令牌栏粘贴对应令牌。\n\n'
+          + '【通用说明】\n'
           + '3   上传至 /MH存档/MHGU。从 /MH存档/MHXX 下载会使用当前 MHGU 存档转换。\n\n'
           + '4   请先在本机建立存档。下载会先校验并暂存到 MHGUCloud/pending，当前存档不会改动；回到标题界面后选择“重启并应用”。重启时会先自动备份当前存档到 MHGUCloud/backups，再替换三个角色槽（system 与 system_backup）。若下载后游戏又保存过，恢复会被拒绝，以保护最新进度。\n\n'
           + '5   本地归档保存在 MHGUCloud/archives，备份到本地、仅下载和备份并上传都会在这里留下 ZIP。')
         this.Action('连接设置', '', (): void => { this.guideParent = 'settings'; this.page = 'settings'; })
         this.Action('返回', '', (): void => { this.navBack(); })
       } else if (this.page === 'settings') {
-        Text('邮箱').fontSize(13).fontColor('#A8B8AF')
-        TextInput({ text: this.email, placeholder: '坚果云登录邮箱' })
+        this.Action(
+          '云盘服务',
+          this.email.trim().startsWith('gdrive:')
+            ? 'Google Drive（点击切换为坚果云）'
+            : '坚果云 JianguoYun（点击切换为 Google Drive）',
+          (): void => {
+            if (this.email.trim().startsWith('gdrive:')) {
+              this.email = '';
+              this.password = '';
+            } else {
+              this.email = 'gdrive:token';
+              this.password = '';
+            }
+          }
+        )
+        Text(this.email.trim().startsWith('gdrive:') ? 'Google Drive 标识（gdrive:...）' : '邮箱').fontSize(13).fontColor('#A8B8AF')
+        TextInput({
+          text: this.email,
+          placeholder: this.email.trim().startsWith('gdrive:') ? 'gdrive:<ClientID>[:<Secret>] 或 gdrive:token' : '坚果云登录邮箱'
+        })
           .placeholderColor('#A8B8AF').caretColor('#DEB243')
           .width('100%').height(42).backgroundColor('#18231F').fontColor('#F2EED8')
           .onChange((v: string) => { this.email = v; })
-        Text('应用密码（可见，不是登录密码）').fontSize(13).fontColor('#A8B8AF')
-        TextInput({ text: this.password, placeholder: '坚果云第三方应用密码' })
+        Text(this.email.trim().startsWith('gdrive:') ? 'OAuth Token（可见）' : '应用密码（可见，不是登录密码）').fontSize(13).fontColor('#A8B8AF')
+        TextInput({
+          text: this.password,
+          placeholder: this.email.trim().startsWith('gdrive:') ? 'Refresh Token 或 Access Token' : '坚果云第三方应用密码'
+        })
           .placeholderColor('#A8B8AF').caretColor('#DEB243')
           .width('100%').height(42).backgroundColor('#18231F').fontColor('#F2EED8')
           .onChange((v: string) => { this.password = v; })

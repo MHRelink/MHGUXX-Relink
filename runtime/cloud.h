@@ -45,6 +45,12 @@ int save_convert_xx_to_gu(const char *xx_path, const char *template_path, const 
 // Save a local ZIP (apply=0), or restore with optional backup (apply=1).
 int cloud_snapshot(int apply, const char *system, const char *archive, const char *backup, char *why, size_t capacity);
 
+// Interactive Google Drive OAuth 2.0 PKCE loopback sign-in (opens system browser, writes refresh_token).
+// When user starts with "gdrive:" (e.g. "gdrive:<client_id>[:<secret>]" or "gdrive:token"), cloud_test/list/upload/download
+// automatically use Google Drive REST API v3 instead of JianguoYun WebDAV.
+int cloud_gdrive_auth(const char *client_id, const char *client_secret, char *refresh_out, size_t refresh_size,
+                      char *why, size_t why_size);
+
 // Free a string returned by the library (reserved).
 void cloud_free(char *p);
 
