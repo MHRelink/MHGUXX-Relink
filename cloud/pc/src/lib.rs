@@ -17,6 +17,7 @@ use std::fmt;
 mod local;
 pub mod convert;
 pub mod dav;
+pub mod gdrive;
 pub mod save;
 pub mod xml;
 pub mod zip;
@@ -176,7 +177,11 @@ pub unsafe extern "C" fn cloud_test(
     let result = ffi_call(why, why_size, || {
         let user = read_arg(user, "账号")?;
         let password = read_arg(password, "应用密码")?;
-        dav::Cloud::new(&user, &password)?.test()
+        if gdrive::is_gdrive_user(&user) {
+            gdrive::GDriveCloud::new(&user, &password)?.test()
+        } else {
+            dav::Cloud::new(&user, &password)?.test()
+        }
     });
     if result.is_ok() { 0 } else { -1 }
 }
@@ -209,7 +214,11 @@ pub unsafe extern "C" fn cloud_list(
         let user = read_arg(user, "账号")?;
         let password = read_arg(password, "应用密码")?;
         let folder = read_arg(folder, "云存档文件夹")?;
-        let files = dav::Cloud::new(&user, &password)?.list(&folder, max)?;
+        let files = if gdrive::is_gdrive_user(&user) {
+            gdrive::GDriveCloud::new(&user, &password)?.list(&folder, max)?
+        } else {
+            dav::Cloud::new(&user, &password)?.list(&folder, max)?
+        };
         for (index, file) in files.iter().enumerate() {
             *items.add(index) = CloudItem::fill(&file.name, &file.modified, file.size);
         }
@@ -244,12 +253,21 @@ pub unsafe extern "C" fn cloud_upload(
             None
         };
         let template = template_owned.as_deref().filter(|path| !path.is_empty());
-        dav::Cloud::new(&user, &password)?.upload(
-            &folder,
-            std::path::Path::new(&save_path),
-            template.map(std::path::Path::new),
-            &name,
-        )
+        if gdrive::is_gdrive_user(&user) {
+            gdrive::GDriveCloud::new(&user, &password)?.upload(
+                &folder,
+                std::path::Path::new(&save_path),
+                template.map(std::path::Path::new),
+                &name,
+            )
+        } else {
+            dav::Cloud::new(&user, &password)?.upload(
+                &folder,
+                std::path::Path::new(&save_path),
+                template.map(std::path::Path::new),
+                &name,
+            )
+        }
     });
     if result.is_ok() { 0 } else { -1 }
 }
@@ -279,12 +297,21 @@ pub unsafe extern "C" fn cloud_download(
             None
         };
         let template = template_owned.as_deref().filter(|path| !path.is_empty());
-        dav::Cloud::new(&user, &password)?.download(
-            &folder,
-            &remote_name,
-            std::path::Path::new(&save_path),
-            template.map(std::path::Path::new),
-        )
+        if gdrive::is_gdrive_user(&user) {
+            gdrive::GDriveCloud::new(&user, &password)?.download(
+                &folder,
+                &remote_name,
+                std::path::Path::new(&save_path),
+                template.map(std::path::Path::new),
+            )
+        } else {
+            dav::Cloud::new(&user, &password)?.download(
+                &folder,
+                &remote_name,
+                std::path::Path::new(&save_path),
+                template.map(std::path::Path::new),
+            )
+        }
     });
     if result.is_ok() { 0 } else { -1 }
 }
@@ -307,6 +334,34 @@ pub unsafe extern "C" fn save_convert_xx_to_gu(
         let gu = save::read_gu(std::path::Path::new(&template_path))?;
         let converted = convert::xx_to_gu(&xx, &gu)?;
         save::write_atomic_gu(std::path::Path::new(&out_path), &converted)
+    });
+    if result.is_ok() { 0 } else { -1 }
+}
+
+/// Interactive Google Drive OAuth 2.0 PKCE loopback sign-in. Writes the refresh token to `refresh_out`.
+#[no_mangle]
+pub unsafe extern "C" fn cloud_gdrive_auth(
+    client_id: *const c_char,
+    client_secret: *const c_char,
+    refresh_out: *mut c_char,
+    refresh_size: usize,
+    why: *mut c_char,
+    why_size: usize,
+) -> c_int {
+    write_why(why, why_size, "");
+    write_why(refresh_out, refresh_size, "");
+    let result = ffi_call(why, why_size, || {
+        if refresh_out.is_null() || refresh_size < 2 {
+            return Err(Error::new("缺少 Google 令牌输出缓冲区。"));
+        }
+        let cid = read_arg(client_id, "Google Client ID")?;
+        let csec = read_opt_arg(client_secret, "Google Client Secret")?.unwrap_or_default();
+        let token = gdrive::oauth_pkce_sign_in(&cid, &csec)?;
+        if token.len() >= refresh_size {
+            return Err(Error::new("Google 授权令牌超出缓冲区长度。"));
+        }
+        write_why(refresh_out, refresh_size, &token);
+        Ok(())
     });
     if result.is_ok() { 0 } else { -1 }
 }

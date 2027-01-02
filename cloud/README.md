@@ -148,3 +148,22 @@ java -cp "build/dav-check;android/libs/*" DavListTest
 The Rust crate also validates MHXX Switch saves (`MHXXS`, 4,726,188 bytes: the 3DS save with the Switch's 36-byte
 header) and the `/MH存档/MHXXS` folder. This is used by the vendored MHXX runtime's cloud panel (`mhxx/cloud`); the
 MHGU panel's own buttons still list MHGU and 3DS MHXX.
+
+
+## Google Drive / 谷歌网盘支持（PC / Android / OHOS）
+
+除了坚果云 WebDAV，MHGU CLOUD 现已支持 **Google Drive REST API v3**（适用于海外用户及三端互通），复用相同的云端目录结构 `My Drive / MH存档 / {MHGU, MHXX, MHXXS}`、相同的 ZIP 打包格式与上传后回读字节校验，且不覆盖同名云端文件。
+
+### 凭据格式（三端通用，不破坏既有 C ABI 与坚果云凭据）
+- **OAuth 2.0 刷新令牌模式（推荐）**：
+  - `user = gdrive:<client_id>` 或 `gdrive:<client_id>:<client_secret>`
+  - `password = <refresh_token>`
+  - 每次操作自动向 `https://oauth2.googleapis.com/token` 换取短期 `access_token`。
+- **临时 Access Token 模式**：
+  - `user = gdrive:token`
+  - `password = <access_token>`
+- 仅使用最小权限范围 `https://www.googleapis.com/auth/drive.file`（仅读写 MHGUXX-Relink 自己创建的存档目录与文件，不读取网盘其他文件）。
+
+### 平台用法
+- **PC（Windows / Linux）**：在 F1 → 云存档 → 连接设置切换至 **Google Drive**，填写桌面端 OAuth Client ID（可选 Secret，亦可通过环境变量 `MHGU_GDRIVE_CLIENT_ID` / `MHGU_GDRIVE_CLIENT_SECRET` 预设），点击 **「浏览器登录 Google Drive」** 完成 PKCE 本地回环授权并自动保存刷新令牌。
+- **Android / OHOS**：在云存档连接设置切换「云盘服务」为 **Google Drive**，填入 `gdrive:<client_id>[:<secret>]` + `refresh_token`（或 `gdrive:token` + 临时 `access_token`）即可与 PC 端共用同一份 Google Drive 云存档。

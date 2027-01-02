@@ -218,7 +218,7 @@ public final class CloudActivity extends Activity {
             : CloudCore.latestFailureNote(home) != null ? "上次恢复被拒绝 · 查看记录" : "下载暂存与恢复记录", this::recover);
         split=choices.size();
         heading(right,"存档操作");
-        tile(right,"备份与上传","上传至坚果云端",this::backupOptions);
+        tile(right,"备份与上传",isGDrive() ? "上传至 Google Drive" : "上传至坚果云端",this::backupOptions);
         tile(right,"连接设置","",this::settings);
         tile(right,"使用说明","",()->guide(this::menu));
         tile(right,"返回游戏","",this::leave);
@@ -238,7 +238,7 @@ public final class CloudActivity extends Activity {
         screen("备份与上传",this::menu);
         button("返回",this::menu);
         button("备份到本地",()->backup(false));
-        tile(page,"备份并上传","上传至坚果云端",()->backup(true));
+        tile(page,"备份并上传",isGDrive() ? "上传至 Google Drive" : "上传至坚果云端",()->backup(true));
     }
     private void prose(String text) {
         TextView v=label(text,23);
@@ -247,9 +247,12 @@ public final class CloudActivity extends Activity {
         page.addView(v);
     }
     private void guide(Runnable parent) {
-        screen("首次配置坚果云",parent);
-        prose("1   登录坚果云网页版，打开账户信息 → 安全选项 → 第三方应用管理。\n\n"
-            +"2   添加应用 MHGU CLOUD，生成应用密码。在连接设置里填写登录邮箱和应用密码，选择测试连接。\n\n"
+        screen("首次配置云存档",parent);
+        prose("【坚果云 JianguoYun】\n"
+            +"1   登录坚果云网页版，打开账户信息 → 安全选项 → 第三方应用管理，添加 MHGU CLOUD 并生成应用密码，在连接设置填写邮箱和应用密码。\n\n"
+            +"【Google Drive（谷歌网盘）】\n"
+            +"2   在连接设置切换云盘为 Google Drive：标识填 gdrive:<ClientID>[:<Secret>]（配合 Refresh Token）或填 gdrive:token（配合临时 Access Token），并在令牌栏填入对应令牌。\n\n"
+            +"【通用说明】\n"
             +"3   上传至 /MH存档/MHGU。从 /MH存档/MHXX 下载会使用当前 MHGU 存档转换。\n\n"
             +"4   请先在本机建立存档。下载会先校验并暂存到 MHGUCloud/pending，当前存档不会改动；回到标题界面后选择“重启并应用”。重启时会先自动备份当前存档到 MHGUCloud/backups，再替换三个角色槽（system 与 system_backup）。若下载后游戏又保存过，恢复会被拒绝，以保护最新进度。\n\n"
             +"5   本地归档保存在所选文件夹的 MHGUCloud/archives，备份到本地、仅下载和备份并上传都会在这里留下 ZIP。");
@@ -286,14 +289,36 @@ public final class CloudActivity extends Activity {
         if (!user.isEmpty() && password != null && !password.isEmpty())
             CloudAccount.enableSavePrompt(this, user, password);
     }
+    private boolean isGDrive() {
+        return email != null && email.trim().startsWith("gdrive:");
+    }
     private void settings() {
         screen("连接设置",this::menu);
-        tile(page,"坚果云邮箱",email.isEmpty()?"点击输入":email,()->input("坚果云邮箱",false));
-        tile(page,"应用密码（可见）",password.isEmpty()?"点击输入第三方应用密码":password,()->input("应用密码（可见）",true));
+        final boolean gd = isGDrive();
+        tile(page,"云盘服务", gd ? "Google Drive（点击切换为坚果云）" : "坚果云 JianguoYun（点击切换为 Google Drive）", ()->{
+            if (gd) {
+                email = "";
+                password = "";
+            } else {
+                email = "gdrive:token";
+                password = "";
+            }
+            settings();
+        });
+        if (gd) {
+            tile(page,"Google Drive 标识", email.isEmpty() ? "gdrive:<ClientID>[:<Secret>] 或 gdrive:token" : email,
+                ()->input("Google Drive 标识（gdrive:...）",false));
+            tile(page,"OAuth Token（可见）", password.isEmpty() ? "点击输入 Refresh Token 或 Access Token" : password,
+                ()->input("OAuth Token（可见）",true));
+        } else {
+            tile(page,"坚果云邮箱",email.isEmpty()?"点击输入":email,()->input("坚果云邮箱",false));
+            tile(page,"应用密码（可见）",password.isEmpty()?"点击输入第三方应用密码":password,()->input("应用密码（可见）",true));
+        }
         button("测试连接",()->{
             if (configured() && persist()) {
                 final WebDavClient dav=client();
-                run(()->{ dav.test(); return "坚果云连接成功"; },status::setText);
+                final String okMsg = isGDrive() ? "Google Drive 连接成功" : "坚果云连接成功";
+                run(()->{ dav.test(); return okMsg; },status::setText);
             }
         });
         button("配置教程",()->guide(this::settings));

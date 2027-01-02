@@ -308,7 +308,7 @@ fn file_url(folder: &str, name: &str) -> Result<String> {
     Ok(format!("{DAV_ROOT}{path}/{}", encode_segment(name)))
 }
 
-fn validate_name(name: &str) -> Result<()> {
+pub(crate) fn validate_name(name: &str) -> Result<()> {
     if name.is_empty() {
         return Err(Error::new("云存档文件名不能为空。"));
     }

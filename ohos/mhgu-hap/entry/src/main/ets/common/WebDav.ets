@@ -1,6 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { socket } from '@kit.NetworkKit';
 import { buffer, util } from '@kit.ArkTS';
+import { GoogleDriveClient, isGDriveUser } from './GoogleDrive';
 const B64H: util.Base64Helper = new util.Base64Helper();
 
 export const DAV_HOST: string = 'dav.jianguoyun.com';
@@ -294,12 +295,19 @@ export function parsePropfind(xml: string): DavItem[] {
 
 export class WebDavClient {
   private token: string;
+  private gdrive: GoogleDriveClient | null = null;
 
   constructor(user: string, password: string) {
-    this.token = basicAuth(user, password);
+    if (isGDriveUser(user)) {
+      this.gdrive = new GoogleDriveClient(user, password);
+      this.token = '';
+    } else {
+      this.token = basicAuth(user, password);
+    }
   }
 
   async test(cancel?: CancelFlag): Promise<void> {
+    if (this.gdrive !== null) { await this.gdrive.test(cancel); return; }
     const body: ArrayBuffer = bufferOf(XML_PROPFIND);
     const resp: RawBody = await requestHttp(this.token, 'PROPFIND', DAV_BASE, body, cancel);
     parseXml(resp);
@@ -307,6 +315,7 @@ export class WebDavClient {
   }
 
   async list(folder: string, cancel?: CancelFlag): Promise<DavItem[]> {
+    if (this.gdrive !== null) return await this.gdrive.list(folder, cancel);
     // 只 encode 一次、只拼一次 DAV_BASE（探针实锤：此前 '/dav//dav/' 双拼 + %25 双重编码 → 409）
     const url: string = DAV_BASE + encodePath(DAV_ROOT + '/' + folder) + '/';
     const body: ArrayBuffer = bufferOf(XML_PROPFIND);
@@ -333,6 +342,7 @@ export class WebDavClient {
   }
 
   async upload(folder: string, name: string, bytes: Uint8Array, cancel?: CancelFlag): Promise<void> {
+    if (this.gdrive !== null) { await this.gdrive.upload(folder, name, bytes, cancel); return; }
     if (!clipName(name)) throw new Error('文件名不合法');
     await this.ensureFolder(folder, cancel);
     const buf: ArrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
@@ -351,6 +361,7 @@ export class WebDavClient {
   }
 
   async download(folder: string, name: string, cancel?: CancelFlag): Promise<RawBody> {
+    if (this.gdrive !== null) return await this.gdrive.download(folder, name, cancel);
     const resp: RawBody = await requestHttp(this.token, 'GET', fileUrl(folder, name), undefined, cancel);
     checkCode(resp.code, '下载');
     if (resp.body.byteLength < 22) throw new Error('下载内容太小，不是有效的 ZIP');
