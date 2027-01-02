@@ -494,8 +494,24 @@ typedef struct RmHsDepV1 {             /* 依赖项（QUERY/ANSWER 共用；提�
 - 开启：HELLO tx `first`/`periodic`、rx `duplicate=0/1`/`updated=0/1`、self 回送不记 `reason=self`、malformed/offline 丢弃、门禁 begin/pending/tx=query/rx=query answer/rx=answer accepted/gate final、retry（750 ms）/timeout（1500 ms）/cancel、发送失败 `ok=0 reason=send` 各产生预期明细行；普通日志行保持原口径。
 - 仍待：真实游戏/真实网络日志观测与实机验证（T14 等，未做）；日志是否默认脱敏仍是开放问题⑧（明细日志本身只含虚拟地址/随机实例/哈希/长度）。
 
+### 7.4 Windows x64 双实例实机补验（2027-01-02，W4/W5/W13-V6，部分通过）
+
+> 隔离构建（`mhguxx-relink.exe` SHA-256 `8D3930FF…E50D3`、`mhgugame.dll` SHA-256 `A4D2E8A0…9FF5E`，基于 master `a233ccde`）在 Windows x64 正版 GU 1.4.0 上以本机原生 LDN 双实例（`Port=39500/+127.0.0.1:39500`）运行；完整日志/报告/截图归档与细节见[证据](evidence/2027-01-02-windows-v18-w4-w5-v6-gate.md)。
+
+- **T7-A（对端缺必需地图）**：`gate begin ... deps=2` → `tx=query req=1` → `rx=answer ... verdict=BLOCK reasons=missing,advisory` → `gate done ... missing=map:hs-map/map/arena advisory`；toast `Quest Blocked (Mod Handshake) [<peer>] missing map hs-map/map/arena ...`；`BLOCK` 后 `STICK_DOWN` 移动成功，双端 `sdlquit` 正常退出 code 0（含 `handshake: stopped`、`lifecycle stage: shutdown`）。
+- **T7-B（发起端本机缺图自检 + 换任务）**：`gate self-block ... verdict=BLOCK ... missing=map:hs-map/map/arena`、`req=0`（未向对端发 QUERY）；同会话取消 10101、承接 10102 出发 → `gate done ... verdict=OK peers=1 advisory=quest:10102` 并进入任务加载。**注意**：该轮 toast 显示 `[local] lacks required v2 format support...` 与日志 `reasons=missing` 不一致（见 §7.4 末条）。
+- **T8（对端同号异物）**：`gate done ... verdict=BLOCK ... same_id_diff_content=map:hs-map/map/arena advisory`；toast `same id diff content map hs-map/map/arena (local=#78, peer=#78)`。
+- **T10（仅表现不同）**：双方 `hs-quest-degrade,hs-map` → `verdict=DEGRADE ... cosmetic=behavior:hs-quest-degrade/behavior/fx`；toast `Mod Handshake Warning ... may continue`，继续进入 10101 任务加载。
+- **T6（本机缺 v2 格式）**：`gate self-block ... verdict=BLOCK ... format_unsupported=quest:hs-quest-v2/quest/q11401,map:hs-map/map/arena`、`req=0`；`BLOCK` 后可移动；取消 10101 改接 10102 出发 `verdict=OK ... advisory=quest:10102` 并进入任务加载。
+- **T16（`MHGU_RM_HANDSHAKE=0` 回滚）**：host `handshake: disabled (MHGU_RM_HANDSHAKE=0); no HELLO sent`、入站 HELLO `drop ... reason=disabled`、报告 `enabled=false, peers=[], hello_tx=0, hello_rx=0`；guest 报告 `enabled=true, peers=[], hello_tx=96, hello_rx=0`；两端无 QUERY；host 10101 出发 `gate disabled ... verdict=OK ... advisory=...` 并进入任务（host 报告 `last_gate.peers=1` 与顶层 `peers:[]` 并存，已记录）。
+- **W1 `RMHS_MODE_JOIN`（任务看板，不匹配）**：host `hs-quest,hs-map` 已承接 10101、guest `hs-quest` 从看板确认加入 → guest `gate self-block ... verdict=BLOCK ... missing=map:hs-map/map/arena`、`req=0`；toast `Quest Join Blocked (Mod Handshake)` + 面板“加入任务失败。”，停留看板，返回 hub 后可导出 `last_gate={mode:"join", verdict:"BLOCK", ...}`。
+- **重复查询观察**：真实 UI `FN_START` 在 OK/DEGRADE 场次出现 `req=1`、`req=2` 两次相同 verdict 的 `gate begin/query/answer/final`（约 0–300 ms 间隔）；BLOCK/自检场次为 `req=0`，如实记录。
+- **发现的文案问题**：T7-B 与看板不匹配加入日志/报告均为 `reasons=missing`，但 toast 显示 `lacks required v2 format support. Use a v1-compatible quest/loadout.`。源码 `runtime/mod_handshake_host.c` 的 `hs_collect_gate_issues()` 在 `self_blocked` 分支无条件写入 `RMHS_REASON_FORMAT_UNSUPPORTED`（`category=0`，无 key/id），未保留实际 self-block reason；建议单开 issue 修正。
+- **仍未覆盖**：XTH `mode=midjoin`（`phase=8`）、Ryu/room crossplay（UDP 路径）与 F_AUX 回退、真实旧端 `1.1-preview` 混房、看板匹配（OK/DEGRADE）放行、发起端同号异物自检、3–4 人局/换区/重聚；T14 的 Ryu/room crossplay 子项与真实旧端混房仍待。T1–T13/T15 的离线口径见上表，本节的实机通过不改变 B4-min 其余门禁结论。
+
 ## 8. 分工、验证依赖与未决
 
+- **2027-01-02 Windows x64 实机进展（部分通过）**：上述“实机/联机（当前均未做）”中的 Windows 双实例原生 LDN、T6/T7/T8/T10/T16 与 `RMHS_MODE_JOIN` 不匹配拦截已由 W13/V6 认领实测（日志/报告/截图见[证据](evidence/2027-01-02-windows-v18-w4-w5-v6-gate.md)，摘要见 §7.4）；XTH `mode=midjoin`、Ryu/room crossplay、旧端混房、看板匹配放行及 3–4 人局仍未做。
 - **自动化（实现时）**：假 LDN 传输的 `HELLO/QUERY/ANSWER` 状态机、超时/缓存/聚合、格式门、未知 TLV/版本、限速；`compatibility.json` handshake 节、日志/开关；CI 夹具不依赖真实网络。
 - **实机/联机（当前均未做，V18 无实测）**：slamacraft — Windows 双实例（旧/新混房、单端停用、跨武器观察、换区重聚、退房清理、客机上报与两端 HP 核对；GS 4100；可借 #76 队员快照、#78 TX/RX 统计定位）；Akumi-xu — Windows 隔离混装与四组联机用例（旧端混房、单端缺地图、同号异物、仅表现不同）、三种眠鸟地图 78、司银龙两形态、RP5 Android ARM64；CDD0321 — Windows 普通版 vs 启用版、旧插件、Effekseer vs 原生刀光不阻断、特效 owner 回收；维护者 — 协议/宿主实现、测试夹具、文档与矩阵。
 ### 8.1 当前实现状态（2026-12-31，B4-min 核心 + 接线 Slice 1 + 依赖/判定纯模块 Slice 2a + 接线 Slice 2b/2c 门禁）

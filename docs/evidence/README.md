@@ -2,6 +2,7 @@
 
 | 目录/文件 | 对应功能 | 关键结论 |
 | --- | --- | --- |
+| [2027-01-02-windows-v18-w4-w5-v6-gate.md](2027-01-02-windows-v18-w4-w5-v6-gate.md) | V18 B4-min 双实例门禁、任务看板加入与握手回滚（W4 / W5 / W13-V6，2027-01-02） | Windows x64 隔离构建 + GU 1.4.0 双实例原生 LDN 实机（部分通过）：T7-A 对端缺图 `BLOCK` 后可移动；T7-B、T6 本机自检 `BLOCK` 后同会话换 10102 `OK` 进图；T8 同号异物 `BLOCK`；T10 cosmetic `DEGRADE` 不拦；T16 `MHGU_RM_HANDSHAKE=0` 时 `enabled=false`/`peers=[]`/无 HELLO 且 v1 任务 `OK`+advisory 进图；任务看板不匹配加入 `RMHS_MODE_JOIN` `BLOCK` 并干净回看板/hub；另记录自检 toast 文案误用 v2 format（源码定位 `hs_collect_gate_issues`）。**边界**：XTH `mode=midjoin`、Ryu/room crossplay、旧端 `1.1-preview` 混房、看板匹配放行未测；不改 ABI/导出/schema |
 | [2027-01-01-lua-effects.md](2027-01-01-lua-effects.md) | Lua 可选特效播放 | Windows 任务内验证转动镜头、实际扣血和纯结算回调，Vulkan 离屏覆盖九种混用及卸载配置。 |
 | [2027-01-01-scene-camera.md](2027-01-01-scene-camera.md) | 三端场景主相机 | Windows 任务内 Lua、WASM 和 Native 共 882 组快照一致，含 FSR 投影和旧宿主回退。 |
 | [2027-01-01-hit-position.md](2027-01-01-hit-position.md) | 命中坐标采样 | Windows 任务内核对大剑两次扣血及仅订阅结算的路径，离线覆盖延迟与无效坐标。 |
