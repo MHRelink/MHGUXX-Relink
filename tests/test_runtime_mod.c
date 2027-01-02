@@ -10471,6 +10471,61 @@ static void test_handshake_providers_and_gate(void) {
     rm_hs_host_shutdown(&h);
     stop();
     ident_clean();
+    // ---- W8: identity.unresolved cross-mod reference resolution (read-only over content_meta.online) ----
+    {
+        char entries[2048], before[8192], after[8192];
+        const char *sh = "sha256:0123456789abcdef0123456789abcdef";
+        ident_clean();
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"ident-active\",\"kind\":\"map\",\"key\":\"ident-active/map/ok\",\"id\":29301,"
+                 "\"legacy_ids\":[29399],\"aliases\":[\"ident-active/map/ok_alias\"],\"status\":\"active\",\"content_hash\":\"%s\"},"
+                 "{\"owner\":\"ident-off\",\"kind\":\"map\",\"key\":\"ident-off/map/off\",\"id\":29302,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"},"
+                 "{\"owner\":\"ident-gone\",\"kind\":\"monster\",\"key\":\"ident-gone/monster/ghost\",\"id\":29303,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 sh, sh, sh);
+        ident_write_mapping(entries, 3);
+        ident_read(before, sizeof before);
+        // Active provider mod (loaded) and disabled mod (present on disk, not enabled)
+        ident_mod_lua("ident-active", "assert(rm.content_claim('map', 29301))\n");
+        ident_mod_lua("ident-off", "assert(rm.content_claim('map', 29302))\n");
+        // Quest mod declaring a mix of resolved (key, alias, legacy_id, numeric live) and unresolved refs
+        ident_mod_lua("ident-q",
+                      "assert(rm.content_claim('quest', 29310))\n"
+                      "assert(rm.content_meta('quest', 29310, '{"
+                      "\"online\":{"
+                      "\"requires\":["
+                      "{\"category\":\"map\",\"key\":\"ident-active/map/ok\",\"id\":29301},"
+                      "{\"category\":\"map\",\"key\":\"ident-active/map/ok_alias\"},"
+                      "{\"category\":\"map\",\"id\":29399},"
+                      "{\"category\":\"map\",\"key\":\"ident-active/map/ok\",\"id\":29355},"
+                      "{\"category\":\"map\",\"key\":\"ident-off/map/off\"},"
+                      "{\"category\":\"monster\",\"key\":\"ident-gone/monster/ghost\"},"
+                      "{\"category\":\"item\",\"key\":\"nobody/item/missing\"},"
+                      "{\"category\":\"monster\",\"id\":29388}"
+                      "],"
+                      "\"optional\":["
+                      "{\"category\":\"item\",\"key\":\"nobody/item/opt_miss\"}"
+                      "]}}'))\n");
+        const char *u_ids[] = {"ident-active", "ident-q"};
+        start(u_ids, 2);
+        CHECK(runtime_mods_loaded_count() == 2 && runtime_mods_failed_count() == 0);
+        save_report();
+        // Mapping file must remain strictly untouched (read-only scan)
+        CHECK(ident_read(after, sizeof after) > 0 && !strcmp(before, after));
+        // Resolved refs must NOT appear in unresolved
+        CHECK(strstr(report_json, "\"key\":\"ident-active/map/ok_alias\"") == NULL);
+        CHECK(strstr(report_json, "\"id\":29399") == NULL);
+        // Unresolved refs must appear with exact reasons & scope
+        CHECK(strstr(report_json, "\"source\":\"ident-q/quest/29310\",\"scope\":\"content_meta.online\",\"severity\":\"required\",\"category\":\"map\",\"key\":\"ident-active/map/ok\",\"id\":29355,\"reason\":\"conflict\"") != NULL);
+        CHECK(strstr(report_json, "\"source\":\"ident-q/quest/29310\",\"scope\":\"content_meta.online\",\"severity\":\"required\",\"category\":\"map\",\"key\":\"ident-off/map/off\",\"id\":0,\"reason\":\"disabled\"") != NULL);
+        CHECK(strstr(report_json, "\"source\":\"ident-q/quest/29310\",\"scope\":\"content_meta.online\",\"severity\":\"required\",\"category\":\"monster\",\"key\":\"ident-gone/monster/ghost\",\"id\":0,\"reason\":\"orphan\"") != NULL);
+        CHECK(strstr(report_json, "\"source\":\"ident-q/quest/29310\",\"scope\":\"content_meta.online\",\"severity\":\"required\",\"category\":\"item\",\"key\":\"nobody/item/missing\",\"id\":0,\"reason\":\"missing\"") != NULL);
+        CHECK(strstr(report_json, "\"source\":\"ident-q/quest/29310\",\"scope\":\"content_meta.online\",\"severity\":\"required\",\"category\":\"monster\",\"key\":null,\"id\":29388,\"reason\":\"missing\"") != NULL);
+        CHECK(strstr(report_json, "\"source\":\"ident-q/quest/29310\",\"scope\":\"content_meta.online\",\"severity\":\"optional\",\"category\":\"item\",\"key\":\"nobody/item/opt_miss\",\"id\":0,\"reason\":\"missing\"") != NULL);
+        stop();
+        ident_clean();
+    }
     CHECK(!ident_exists() && !ident_dir_exists());
 }
 

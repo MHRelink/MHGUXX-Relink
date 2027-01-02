@@ -162,6 +162,15 @@ typedef struct {
 } ReportIdentityConflict;
 
 typedef struct {
+    char source[160];      // "<owner>/<kind>/<id>" of declaring content_meta
+    char severity[16];     // "required" or "optional"
+    char category[32];     // category/kind token from declaration
+    char key[RM_IDENTITY_KEY_MAX + 1];  // full logical key, or "" if numeric-only
+    uint32_t id;           // numeric id/guest_id/legacy_id, or 0 if key-only
+    char reason[16];       // "missing" | "disabled" | "orphan" | "conflict" | "ambiguous"
+} ReportUnresolvedRef;
+
+typedef struct {
     ReportClaimRow *claims;
     size_t nclaims;
     ReportClaimConflict *conflicts;      // numeric content-claim conflicts (class "numeric")
@@ -170,10 +179,14 @@ typedef struct {
     size_t niconflicts;
     RmIdentityEntry *entries;            // mapping entries snapshot; only when mapping_ok
     size_t nentries;
+    ReportUnresolvedRef *unresolved;     // W8 read-only content_meta.online reference diagnostics
+    size_t nunresolved;
     int mapping_ok;
     int64_t mapping_version;
     char digest[RM_IDENTITY_HASH_LEN + 1];
 } ReportIdentity;
+
+static const char *report_identity_effective_status(const RmIdentityEntry *e);
 
 static int report_claim_cmp(const void *a, const void *b) {
     const ReportClaimRow *x = a, *y = b;
@@ -213,18 +226,170 @@ static int report_iconflict_cmp(const void *a, const void *b) {
     return x->nowners < y->nowners ? -1 : x->nowners > y->nowners ? 1 : 0;
 }
 
+static int report_unresolved_cmp(const void *a, const void *b) {
+    const ReportUnresolvedRef *x = a, *y = b;
+    int c = strcmp(x->source, y->source);
+    if (c) return c;
+    c = strcmp(x->severity, y->severity);
+    if (c) return c;
+    c = strcmp(x->category, y->category);
+    if (c) return c;
+    c = strcmp(x->key, y->key);
+    if (c) return c;
+    if (x->id != y->id) return x->id < y->id ? -1 : 1;
+    return strcmp(x->reason, y->reason);
+}
+
+static uint8_t report_ref_kind(const char *cat) {
+    if (!cat || !*cat) return 0;
+    uint32_t lo = 0, hi = 0;
+    int k = content_kind(cat, &lo, &hi);
+    if (k > 0) return (uint8_t)k;
+    if (!strcmp(cat, "armor")) return 6;
+    if (!strcmp(cat, "skill")) return 7;
+    if (!strcmp(cat, "reward")) return 5;
+    return 0;
+}
+
+static int report_entry_matches_key(const RmIdentityEntry *e, const char *key) {
+    if (!strcmp(e->key, key)) return 1;
+    for (int j = 0; j < e->naliases; ++j)
+        if (!strcmp(e->aliases[j], key)) return 1;
+    return 0;
+}
+
+static int report_entry_matches_id(const RmIdentityEntry *e, uint32_t id) {
+    if (e->id == id) return 1;
+    for (int j = 0; j < e->nlegacy; ++j)
+        if (e->legacy_ids[j] == id) return 1;
+    return 0;
+}
+
+static void report_push_unresolved(ReportUnresolvedRef **arr, size_t *n, size_t *cap,
+                                   const char *source, const char *severity, const char *category,
+                                   const char *key, uint32_t id, const char *reason) {
+    if (*n >= 512) return;  // bounded report size
+    if (*n == *cap) {
+        size_t nc = *cap ? (*cap * 2) : 16;
+        ReportUnresolvedRef *na = realloc(*arr, nc * sizeof *na);
+        if (!na) return;
+        *arr = na;
+        *cap = nc;
+    }
+    ReportUnresolvedRef *r = &(*arr)[(*n)++];
+    memset(r, 0, sizeof *r);
+    snprintf(r->source, sizeof r->source, "%s", source ? source : "");
+    snprintf(r->severity, sizeof r->severity, "%s", severity ? severity : "required");
+    snprintf(r->category, sizeof r->category, "%s", category ? category : "");
+    if (key && *key) snprintf(r->key, sizeof r->key, "%s", key);
+    r->id = id;
+    snprintf(r->reason, sizeof r->reason, "%s", reason ? reason : "missing");
+}
+
+static void report_scan_ref_array(const ReportIdentity *id, const char *source, const char *severity,
+                                  const RJson *arr, ReportUnresolvedRef **out, size_t *nout, size_t *cap) {
+    if (!arr || arr->type != RJ_ARR) return;
+    for (int i = 0; i < arr->n; ++i) {
+        const RJson *it = arr->items[i];
+        if (!it || it->type != RJ_OBJ) continue;
+        const RJson *catv = rj_get(it, "category");
+        if (!catv || catv->type != RJ_STR) catv = rj_get(it, "kind");
+        const char *cat = (catv && catv->type == RJ_STR && catv->str) ? catv->str : "";
+        const RJson *keyv = rj_get(it, "key");
+        const char *key = (keyv && keyv->type == RJ_STR && keyv->str && keyv->str[0]) ? keyv->str : "";
+        uint32_t rid = 0;
+        const RJson *idv = rj_get(it, "id");
+        if (!idv || !rj_is_u32(idv, &rid)) {
+            idv = rj_get(it, "guest_id");
+            if (!idv || !rj_is_u32(idv, &rid)) {
+                idv = rj_get(it, "legacy_id");
+                if (idv) rj_is_u32(idv, &rid);
+            }
+        }
+        if (!key[0] && rid == 0) continue;
+        if (!strcmp(cat, "behavior") && !key[0]) continue;  // behavior tags without logical key are not content IDs
+
+        if (key[0]) {
+            const RmIdentityEntry *found = NULL;
+            if (id->mapping_ok) {
+                for (size_t e = 0; e < id->nentries; ++e) {
+                    if (report_entry_matches_key(&id->entries[e], key)) {
+                        found = &id->entries[e];
+                        break;
+                    }
+                }
+            }
+            if (!found) {
+                report_push_unresolved(out, nout, cap, source, severity, cat, key, rid, "missing");
+                continue;
+            }
+            const char *st = report_identity_effective_status(found);
+            if (!strcmp(st, "disabled") || !strcmp(st, "orphan")) {
+                report_push_unresolved(out, nout, cap, source, severity, cat, key, rid, st);
+                continue;
+            }
+            if (rid > 0 && !report_entry_matches_id(found, rid)) {
+                report_push_unresolved(out, nout, cap, source, severity, cat, key, rid, "conflict");
+                continue;
+            }
+            continue;  // resolved active logical key
+        }
+
+        // Numeric-only reference: resolve only when kind is known and match is unique.
+        uint8_t k = report_ref_kind(cat);
+        if (!k) continue;
+        int live_match = 0;
+        for (size_t ci = 0; ci < id->nclaims; ++ci) {
+            if (id->claims[ci].kind == k && id->claims[ci].id == rid) {
+                live_match = 1;
+                break;
+            }
+        }
+        if (live_match) continue;
+        int map_matches = 0;
+        const RmIdentityEntry *matched = NULL;
+        if (id->mapping_ok) {
+            for (size_t e = 0; e < id->nentries; ++e) {
+                if (id->entries[e].kind == k && report_entry_matches_id(&id->entries[e], rid)) {
+                    map_matches++;
+                    matched = &id->entries[e];
+                }
+            }
+        }
+        if (map_matches == 0) {
+            report_push_unresolved(out, nout, cap, source, severity, cat, "", rid, "missing");
+        } else if (map_matches > 1) {
+            report_push_unresolved(out, nout, cap, source, severity, cat, "", rid, "ambiguous");
+        } else {
+            const char *st = report_identity_effective_status(matched);
+            if (!strcmp(st, "disabled") || !strcmp(st, "orphan"))
+                report_push_unresolved(out, nout, cap, source, severity, cat, "", rid, st);
+        }
+    }
+}
+
 static bool report_identity_snapshot(ReportIdentity *out) {
     memset(out, 0, sizeof *out);
     pthread_mutex_lock(&report_mu);
     int nclaims = H->nclaims;
     ReportClaimRow *claims = calloc(nclaims ? (size_t)nclaims : 1, sizeof *claims);
-    if (!claims) {
+    char **meta_jsons = nclaims ? calloc((size_t)nclaims, sizeof *meta_jsons) : NULL;
+    char (*meta_srcs)[160] = nclaims ? calloc((size_t)nclaims, sizeof *meta_srcs) : NULL;
+    if (!claims || (nclaims && (!meta_jsons || !meta_srcs))) {
         pthread_mutex_unlock(&report_mu);
+        free(claims);
+        free(meta_jsons);
+        free(meta_srcs);
         return false;
     }
     for (int i = 0; i < nclaims; ++i) {
         const RmClaim *c = &H->claims[i];
         claims[i] = (ReportClaimRow){c->owner, c->kind, (uint32_t)c->id};
+        if (c->json && c->json[0]) {
+            meta_jsons[i] = strdup(c->json);
+            snprintf(meta_srcs[i], sizeof meta_srcs[i], "%s/%s/%u",
+                     c->owner ? c->owner->id : "", kind_name_of_claim(c->kind), (unsigned)c->id);
+        }
     }
     pthread_mutex_unlock(&report_mu);
     out->claims = claims;
@@ -242,6 +407,9 @@ static bool report_identity_snapshot(ReportIdentity *out) {
             out->entries = malloc(out->nentries * sizeof *out->entries);
             if (!out->entries) {
                 pthread_mutex_unlock(&identity_mu);
+                for (int i = 0; i < nclaims; ++i) free(meta_jsons[i]);
+                free(meta_jsons);
+                free(meta_srcs);
                 free(out->claims);
                 memset(out, 0, sizeof *out);
                 return false;
@@ -250,6 +418,37 @@ static bool report_identity_snapshot(ReportIdentity *out) {
         }
     }
     pthread_mutex_unlock(&identity_mu);
+
+    // W8 read-only reference resolution over snapshotted content_meta.online declarations (never mutates mapping).
+    ReportUnresolvedRef *unres = NULL;
+    size_t nunres = 0, unres_cap = 0;
+    for (int i = 0; i < nclaims; ++i) {
+        if (!meta_jsons || !meta_jsons[i]) continue;
+        RJsonPool pool = {0};
+        size_t epos = 0;
+        RJson *root = rj_parse(meta_jsons[i], strlen(meta_jsons[i]), &pool, &epos);
+        if (root && root->type == RJ_OBJ) {
+            const RJson *online = rj_get(root, "online");
+            if (online && online->type == RJ_OBJ) {
+                report_scan_ref_array(out, meta_srcs[i], "required", rj_get(online, "requires"), &unres, &nunres, &unres_cap);
+                report_scan_ref_array(out, meta_srcs[i], "optional", rj_get(online, "optional"), &unres, &nunres, &unres_cap);
+            }
+        }
+        rj_pool_free(&pool);
+        free(meta_jsons[i]);
+    }
+    free(meta_jsons);
+    free(meta_srcs);
+    if (nunres > 1) {
+        qsort(unres, nunres, sizeof *unres, report_unresolved_cmp);
+        size_t u = 1;
+        for (size_t i = 1; i < nunres; ++i) {
+            if (report_unresolved_cmp(&unres[i], &unres[u - 1]) != 0) unres[u++] = unres[i];
+        }
+        nunres = u;
+    }
+    out->unresolved = unres;
+    out->nunresolved = nunres;
 
     pthread_mutex_lock(&conflict_mu);
     int nconf = H->nconflicts;
@@ -318,6 +517,7 @@ static void report_identity_free(ReportIdentity *s) {
     free(s->conflicts);
     free(s->iconflicts);
     free(s->entries);
+    free(s->unresolved);
     memset(s, 0, sizeof *s);
 }
 
@@ -800,7 +1000,24 @@ static void report_identity(FILE *f, const ReportIdentity *id) {
         }
         fputs("]}", f);
     }
-    fputs("],\n\"unresolved\":[]}", f);
+    fputs("],\n\"unresolved\":[", f);
+    for (size_t i = 0; i < id->nunresolved; ++i) {
+        const ReportUnresolvedRef *u = &id->unresolved[i];
+        fputs(i ? ",\n" : "\n", f);
+        fputs("{\"source\":", f);
+        report_json_string(f, u->source);
+        fputs(",\"scope\":\"content_meta.online\",\"severity\":", f);
+        report_json_string(f, u->severity);
+        fputs(",\"category\":", f);
+        report_json_string(f, u->category);
+        fputs(",\"key\":", f);
+        if (u->key[0]) report_json_string(f, u->key);
+        else fputs("null", f);
+        fprintf(f, ",\"id\":%u,\"reason\":", (unsigned)u->id);
+        report_json_string(f, u->reason);
+        fputc('}', f);
+    }
+    fputs("]}", f);
     free(rows);
 }
 

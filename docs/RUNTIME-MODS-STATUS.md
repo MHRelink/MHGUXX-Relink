@@ -6,6 +6,8 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+> **2027-01-02（V18 B1.2b W8 剩余：`identity.unresolved` 跨模组只读引用解析；仅离线）**：`runtime/runtime_mod_report.inc` 在 `report_identity_snapshot()` 中只读扫描 `content_meta.online`（`requires`/`optional`），按逻辑键（含 `aliases`）优先、唯一数字回退（含 `legacy_ids` 与活动 claim）解析跨模组引用，未解出项输出 `{source, scope, severity, category, key, id, reason}`（`missing`/`disabled`/`orphan`/`conflict`/`ambiguous`），全解出或无声明时仍保持 `"unresolved":[]`，绝不改写 `mapping.json`；`sdk/runtime-mod/rmod_compat.py` 同步校验结构并保留非空 warning；`test-runtime-mod` 双后端 **3540/0**、`test_rmod_compat` 35 OK、`make ci` 与 `make -j` 全通过；**不改 ABI（v18 1016 B）/导出（73）/报告 schema（2）**。详见 [证据](evidence/2027-01-02-abi-v18-w8-unresolved.md)。
+
 > **2027-01-02（可选扩展 CustomQuestCommission）**：修复任务选择覆盖、重复结算和跨角色进度残留。[离线回归](evidence/2027-01-02-cqc-regressions.md)仅覆盖 Linux 模拟宿主，未验证实机；不改变 Relink 宿主 ABI。
 
 > **2027-01-02（W13/V2，Windows x64 原生单机）**：在 GU 1.4.0 上完成五轮隔离测试。五份兼容性报告均通过严格校验，身份映射重启后沿用，同一 ID 改绑和预留号冲突均按预期记录。禁用握手时未发送 HELLO。初始化前及关闭后的 `null` 仍仅有离线测试；Android、OHOS 和真实联机待验。见[报告、截图与日志](evidence/2027-01-02-windows-v18-v2.md)。
