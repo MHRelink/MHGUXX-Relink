@@ -1,6 +1,6 @@
 # Native ABI V18 开发协作与认领指南 / V18 Help Wanted
 
-> 截至 **2027-01-01**（含 PR #108/#109/#110/#112/#113–#117 与触控修复 `1d5177f1`；W13 实机结果见 §2.1；测试计数以 [STATUS](RUNTIME-MODS-STATUS.md) 顶部为准）。
+> 截至 **2027-01-02**（补充 W13/V2 Windows 验证；含 PR #108/#109/#110/#112/#113–#117 与触控修复 `1d5177f1`；W13 实机结果见 §2.1；测试计数以 [STATUS](RUNTIME-MODS-STATUS.md) 顶部为准）。
 > 相关文档：[V18 RFC](RUNTIME-MODS-ABI-V18-RFC.md)（范围/契约/开放问题）、[身份规则](RUNTIME-MODS-ABI-V18-IDENTITY.md)、
 > [握手门禁](RUNTIME-MODS-ABI-V18-HANDSHAKE.md)、[Native ABI 政策](RUNTIME-MODS-NATIVE-ABI-POLICY.md)、[路线图](RUNTIME-MODS-ROADMAP.md)。
 > 议题与进展记录：[issue #85](https://github.com/MHRelink/MHGUXX-Relink/issues/85)。
@@ -63,7 +63,7 @@ V18 不是维护者闭门项目：设计、实现、离线测试、平台实机�
 | 编号 | 待验证交付 | 具体要验证什么 | 需要平台 | 现有限制（为何还没实机） |
 | --- | --- | --- | --- | --- |
 | **V1** | **B1.1 V18 基础**：v18 表 1016 B、能力查询、生命周期/就绪、环境/manifest 入口 | 真实游戏启动时同时加载一个 v17 与一个 v18 模组：日志显示各自 ABI；`rm.capability` 返回正确；`pre_register/register/setup/ready/shutdown` 顺序与 `rm.on_stage` 回调；失败初始化不重复注册/不回退 ABI；`rm_mod_ready/state` 可查询 | Windows / Android / OHOS 任一或全部 | **Windows x64 已验**（[证据](evidence/2027-01-01-windows-v18-v1.md)，PR #115 + issue #85 补充）：v17 992 B/v18 1016 B 视图、能力查询、`environment=client`、setup→ready、`17..18` 失败不回退；补充在 master `6502a698` 上补采正常退出 `shutdown`(stage=4) 与 V2 `compatibility.json`（schema 2、1,783 B）。Android / OHOS 未实机 |
-| **V2** | **B1.2 / B1.2b**：`compatibility.json` schema 2、身份映射/`logical_key`/预留/冲突、`handshake` 对象 | 真实游戏加载多模组后检查 `compatibility.json`：`host/capabilities/modules/identity/resources/formats/handshake` 字段完整且为真实状态；映射版本/摘要重启后沿用；改内容触发冲突/预留；禁用握手时 `handshake.enabled=false` 且空 peers；未初始化/关闭后仍 `null` | Windows / Android / OHOS | [Linux / Wine 单机部分实测](evidence/2027-01-01-wine-v2-u32.md)，初始化前和关闭后的 `null` 仅离线覆盖，原生平台待验 |
+| **V2** | **B1.2 / B1.2b**：`compatibility.json` schema 2、身份映射/`logical_key`/预留/冲突、`handshake` 对象 | 真实游戏加载多模组后检查 `compatibility.json`：`host/capabilities/modules/identity/resources/formats/handshake` 字段完整且为真实状态；映射版本/摘要重启后沿用；改内容触发冲突/预留；禁用握手时 `handshake.enabled=false` 且空 peers；未初始化/关闭后仍 `null` | Windows / Android / OHOS | [Windows x64 原生](evidence/2027-01-02-windows-v18-v2.md)和 [Linux / Wine](evidence/2027-01-01-wine-v2-u32.md) 已部分单机实测；初始化前和关闭后的 `null` 仅离线覆盖，Android、OHOS 和真实联机待验 |
 | **V3** | **U28a**：catalog-only 8 类 32-bit 内容 ID（`0x0006 content32.catalog`=1/1） | 真实游戏模组注册 `>0xffff` 的 catalog-only 内容（如 quest/item 变体），查询/跨模组读取/报告显示正确；guest 绑定类仍按原范围拒绝；旧 v17 行为不变 | Windows / Android / OHOS | 只有离线 `test-runtime-mod` 覆盖 |
 | **V4** | **U29** u16 私有图标槽 128..65535（`0x0004 icon16`=1/1，`mhgu_register_icon_v2`，WPN9 冻结） | 真实游戏绘制 256/300/65535 槽图标：装备栏、房间/成员列表、工坊、手册、交易/公会等；旧外部 WPN9 模块不崩溃、仍显示 u8 图标；外部 Rust/C 插件调 `mhgu_register_icon_v2` 与 zz 槽冲突处理；确认图标不落存档/网络 | Windows / Android / OHOS；旧外部 WPN9 模块环境 | 只有离线 `test-gu-content`/`test-runtime-mod`，未实机绘制 |
 | **V5** | **U32 follow-up**：effects owner 计数/按 owner 撤回/`resources.effects_owners`（含 Windows `EFFEKSEER=1`） | 非 `EFFEKSEER` 构建：模组失败初始化/卸载/热重载后 `effects_owners` 计数归零且不影响其它 owner；`EFFEKSEER=1` 构建：真实 GPU 渲染下撤回停止播放/取消 in-flight staged/释放 client、committed resident 由 hot22 回收、CDD 双插件共存、无残留/崩溃/泄漏 | Windows（`EFFEKSEER=1` 必须）、Android/OHOS（能编 `EFFEKSEER=1` 时） | 只有 Linux C++ mailbox 状态机与假 ops 测试；Windows EFFEKSEER=1/GPU 排空未实机 |
