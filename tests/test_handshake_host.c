@@ -2054,15 +2054,45 @@ static void test_w2_ux_and_ui_snapshot(void) {
     CHECK(strstr(gr.detail, "cosmetic fallback equipment akumi/equip/cape") != NULL);
     CHECK(strstr(gr.detail, "you may continue") != NULL);
 
-    /* Self-block case (quest requires v2 content format) -> local issue + v1-compatible guidance */
+    /* Self-block case 1 (quest requires v2 content format) -> local format issue + v1-compatible guidance */
     CHECK_EQ(rm_hs_online_parse("{\"online\":{\"guest_id\":11401,\"formats\":{\"content_v2\":true}}}", &ea.quest_online),
              RMHS_ERR_OK);
     CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
     CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
     CHECK_EQ(gr.verdict, RMHS_BLOCK);
     CHECK(gr.self_blocked && gr.issue_count == 1 && gr.issues[0].peer_ip == 0);
-    CHECK(strstr(gr.detail, "[local] lacks required v2 format support") != NULL);
+    CHECK_EQ(gr.issues[0].reason, RMHS_REASON_FORMAT_UNSUPPORTED);
+    CHECK(strstr(gr.detail, "[local] lacks v2 format for quest") != NULL);
     CHECK(strstr(gr.detail, "Use a v1-compatible quest/loadout") != NULL);
+
+    /* Self-block case 2 (issue #159: local missing required map) -> preserves missing reason/category/key, NOT v2 format */
+    CHECK_EQ(rm_hs_online_parse("{\"online\":{\"guest_id\":11401,\"requires\":[{\"category\":\"map\",\"id\":140,"
+                                "\"key\":\"hs-map/map/arena\",\"required\":true}]}}",
+                                &ea.quest_online),
+             RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_BLOCK);
+    CHECK(gr.self_blocked && gr.issue_count == 1 && gr.issues[0].peer_ip == 0);
+    CHECK_EQ(gr.issues[0].reason, RMHS_REASON_MISSING);
+    CHECK_EQ(gr.issues[0].category, RMHS_CAT_MAP);
+    CHECK_STR(gr.issues[0].key, "hs-map/map/arena");
+    CHECK(strstr(gr.detail, "[local] missing map hs-map/map/arena") != NULL);
+    CHECK(strstr(gr.detail, "lacks required v2 format support") == NULL);
+    CHECK(strstr(gr.detail, "Align the listed mod(s)") != NULL);
+
+    /* Self-block case 3 (issue #159: local same_id_diff_content on JOIN) -> preserves same-id reason/key */
+    ea.provs[1] = mk_prov(RMHS_CAT_MAP, RMHS_KIND_MAP, 140, 200, 1, "other/map/arena", "other");
+    ea.prov_count = 2;
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_JOIN, &task, PEER_IP), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_BLOCK);
+    CHECK(gr.self_blocked && gr.issue_count == 1 && gr.issues[0].peer_ip == 0);
+    CHECK_EQ(gr.issues[0].reason, RMHS_REASON_SAME_ID_DIFF_CONTENT);
+    CHECK_EQ(gr.issues[0].category, RMHS_CAT_MAP);
+    CHECK_STR(gr.issues[0].key, "hs-map/map/arena");
+    CHECK(strstr(gr.detail, "[local] same id diff content map hs-map/map/arena") != NULL);
+    CHECK(strstr(gr.detail, "lacks required v2 format support") == NULL);
 
     /* OK case clears issues & detail */
     ea.has_quest_online = false;

@@ -317,18 +317,12 @@ static void hs_collect_gate_issues(RmHsHostGate *g) {
     g->detail[0] = 0;
     if (g->agg.verdict == RMHS_OK) return;
 
-    if (g->self_blocked) {
-        RmHsGateIssue *it = &g->issues[g->issue_count++];
-        memset(it, 0, sizeof *it);
-        it->peer_ip = 0;
-        it->reason = RMHS_REASON_FORMAT_UNSUPPORTED;
-        g->issue_total = 1;
-    } else {
+    {
         size_t np = g->agg.peer_count;
         if (np > RMHS_MAX_PEERS) np = RMHS_MAX_PEERS;
         for (size_t pi = 0; pi < np; pi++) {
             const RmHsPeerEval *pe = &g->agg.peers[pi];
-            uint32_t ip = pi < g->target_count ? g->target_ips[pi] : 0u;
+            uint32_t ip = g->self_blocked ? 0u : (pi < g->target_count ? g->target_ips[pi] : 0u);
             size_t added_for_peer = 0;
             size_t nr = pe->result_count;
             if (nr > RMHS_MAX_DEPS) nr = RMHS_MAX_DEPS;
@@ -376,20 +370,30 @@ static void hs_collect_gate_issues(RmHsHostGate *g) {
                 }
             }
         }
+        /* Defensive fallback if self-block carried no per-dep or peer-level reasons. */
+        if (g->self_blocked && g->issue_count == 0) {
+            RmHsGateIssue *it = &g->issues[g->issue_count++];
+            memset(it, 0, sizeof *it);
+            it->peer_ip = 0;
+            it->reason = g->agg.reason_count > 0 ? g->agg.reasons[0] : RMHS_REASON_FORMAT_UNSUPPORTED;
+            g->issue_total = 1;
+        }
     }
 
     HsBuf b = {g->detail, sizeof g->detail, 0};
     bool has_no_hs = false;
+    bool self_only_format = g->self_blocked && g->issue_count > 0;
     for (size_t i = 0; i < g->issue_count; i++) {
         if (i > 0) hb_puts(&b, "; ");
         hs_append_issue_text(&b, &g->issues[i]);
         if (g->issues[i].reason == RMHS_REASON_NO_HANDSHAKE) has_no_hs = true;
+        if (g->issues[i].reason != RMHS_REASON_FORMAT_UNSUPPORTED) self_only_format = false;
     }
     if (g->issue_total > g->issue_count)
         hb_printf(&b, "; +%u more", (unsigned)(g->issue_total - g->issue_count));
     if (b.len == 0) hb_puts(&b, g->summary);
     if (g->agg.verdict == RMHS_BLOCK) {
-        if (g->self_blocked)
+        if (self_only_format)
             hb_puts(&b, ". Use a v1-compatible quest/loadout.");
         else if (has_no_hs)
             hb_puts(&b, ". Use a v1-compatible quest or update both clients.");
@@ -688,6 +692,7 @@ int rm_hs_host_gate_begin(RmHsHost *h, uint8_t mode, const RmHsTaskInfo *task, u
             if (block_local) {
                 g->self_blocked = true;
                 g->target_count = 1;
+                g->target_ips[0] = 0u;
                 g->agg.peers[0] = self_ev;
                 g->answered[0] = true;
                 hs_gate_finalize(h, "gate self-block");
