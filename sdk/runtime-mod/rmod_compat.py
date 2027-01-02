@@ -632,8 +632,31 @@ def _validate_identity(f, doc, schema):
     unresolved = ident.get("unresolved")
     if not isinstance(unresolved, list):
         f.err("identity.unresolved", "must be an array")
-    elif unresolved:
-        f.warn("identity.unresolved", "non-empty (B1.2b reports [] until reference resolution exists)")
+    else:
+        valid_reasons = {"missing", "disabled", "orphan", "conflict", "ambiguous"}
+        for i, u in enumerate(unresolved):
+            w = "identity.unresolved[%d]" % i
+            if not isinstance(u, dict):
+                f.err(w, "must be an object")
+                continue
+            src = u.get("source")
+            if not isinstance(src, str) or not src:
+                f.err(w + ".source", "must be a non-empty string")
+            rsn = u.get("reason")
+            if rsn not in valid_reasons:
+                f.err(w + ".reason", "expected one of %s" % sorted(valid_reasons))
+            if "scope" in u and (not isinstance(u.get("scope"), str) or not u.get("scope")):
+                f.err(w + ".scope", "must be a non-empty string when present")
+            if "severity" in u and u.get("severity") not in ("required", "optional"):
+                f.err(w + ".severity", "expected required or optional")
+            if "category" in u and not isinstance(u.get("category"), str):
+                f.err(w + ".category", "must be a string when present")
+            if "key" in u and u.get("key") is not None and not isinstance(u.get("key"), str):
+                f.err(w + ".key", "must be a string or null when present")
+            if "id" in u and not _is_uint(u.get("id")):
+                f.err(w + ".id", "must be an unsigned integer when present")
+        if unresolved:
+            f.warn("identity.unresolved", "%d unresolved cross-mod reference(s) reported (advisory; report schema is valid)" % len(unresolved))
 
 
 def _validate_resources(f, doc, schema):

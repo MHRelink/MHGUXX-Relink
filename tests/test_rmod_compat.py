@@ -382,10 +382,17 @@ class RmodCompatTest(unittest.TestCase):
         self.assertTrue(any("must be null for unkeyed entries" in e for e in self.errors(d)))
         d = self.mutate(lambda x: x["identity"]["entries"][0].__setitem__("aliases", []))
         self.assertEqual(self.errors(d), [])
-        d = self.mutate(lambda x: x["identity"].__setitem__("unresolved", [{"x": 1}]))
+        d = self.mutate(lambda x: x["identity"].__setitem__("unresolved", [{
+            "source": "alpha/quest/9001", "scope": "content_meta.online", "severity": "required",
+            "category": "map", "key": "beta/map/missing", "id": 0, "reason": "missing",
+        }]))
         f = rc.validate(d)
         self.assertEqual(f.errors, [])
         self.assertTrue(any("unresolved" in w for w in f.warnings))
+        d_bad = self.mutate(lambda x: x["identity"].__setitem__("unresolved", [{"source": "", "reason": "bogus"}]))
+        errs = self.errors(d_bad)
+        self.assertTrue(any("unresolved[0].source" in e for e in errs))
+        self.assertTrue(any("unresolved[0].reason" in e for e in errs))
 
     # --- resources / formats ------------------------------------------------------------------------------------
 

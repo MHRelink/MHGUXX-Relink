@@ -2,6 +2,7 @@
 
 | 目录/文件 | 对应功能 | 关键结论 |
 | --- | --- | --- |
+| [2027-01-02-abi-v18-w8-unresolved.md](2027-01-02-abi-v18-w8-unresolved.md) | V18 B1.2b W8 剩余：`identity.unresolved` 跨模组引用解析（2027-01-02） | 仅离线；`runtime_mod_report.inc` 只读扫描 `content_meta.online`（`requires`/`optional`）并在 `identity.unresolved` 报告 `missing`/`disabled`/`orphan`/`conflict`/`ambiguous`（支持逻辑键、`aliases`、`legacy_ids` 与唯一数字匹配；全解出时仍为 `[]`；绝不改写 `mapping.json`）；`rmod_compat.py` 校验条目结构并保留非空 warning；`test-runtime-mod` **3540/0 ×2**、`test_rmod_compat` 35 OK、`make ci` 通过；不改 ABI/导出（73）/schema（2） |
 | [2027-01-02-windows-v18-w4-w5-v6-gate.md](2027-01-02-windows-v18-w4-w5-v6-gate.md) | V18 B4-min 双实例门禁、任务看板加入与握手回滚（W4 / W5 / W13-V6，2027-01-02） | Windows x64 隔离构建 + GU 1.4.0 双实例原生 LDN 实机（部分通过）：T7-A 对端缺图 `BLOCK` 后可移动；T7-B、T6 本机自检 `BLOCK` 后同会话换 10102 `OK` 进图；T8 同号异物 `BLOCK`；T10 cosmetic `DEGRADE` 不拦；T16 `MHGU_RM_HANDSHAKE=0` 时 `enabled=false`/`peers=[]`/无 HELLO 且 v1 任务 `OK`+advisory 进图；任务看板不匹配加入 `RMHS_MODE_JOIN` `BLOCK` 并干净回看板/hub；另记录自检 toast 文案误用 v2 format（源码定位 `hs_collect_gate_issues`）。**边界**：XTH `mode=midjoin`、Ryu/room crossplay、旧端 `1.1-preview` 混房、看板匹配放行未测；不改 ABI/导出/schema |
 | [2027-01-01-lua-effects.md](2027-01-01-lua-effects.md) | Lua 可选特效播放 | Windows 任务内验证转动镜头、实际扣血和纯结算回调，Vulkan 离屏覆盖九种混用及卸载配置。 |
 | [2027-01-01-scene-camera.md](2027-01-01-scene-camera.md) | 三端场景主相机 | Windows 任务内 Lua、WASM 和 Native 共 882 组快照一致，含 FSR 投影和旧宿主回退。 |
