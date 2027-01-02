@@ -104,9 +104,12 @@ static bool scene_query_layout(bool mesh) {
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, stage, NULL},
         {1, mesh ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, stage, NULL},
         {2, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, stage, NULL},
-        {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, stage, NULL}};
+        {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {5, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL}};
     VkDescriptorSetLayoutCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-        .bindingCount = mesh ? 2 : (sf.normal ? 4 : 3), .pBindings = bindings};
+        .bindingCount = mesh ? 2 : (sf.baking ? 7 : sf.environment ? 6 : sf.normal ? 4 : 3), .pBindings = bindings};
     VkDescriptorSetLayout *ds = mesh ? &srq.mesh_ds : &srq.ds;
     if (vkCreateDescriptorSetLayout(g_vk.dev, &di, NULL, ds) != VK_SUCCESS) return false;
     VkPushConstantRange pc = {stage, 0, mesh ? 4 * sizeof(float) : sizeof(SceneConstants)};

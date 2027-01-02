@@ -14,6 +14,8 @@ typedef struct {
     float near, far, fovy;     // clip planes (world units), vertical field of view (radians)
     uint32_t cam;              // the camera object (guest address)
     float target_distance;     // distance from eye to the camera's look-at point in world units
+    // GU scene snapshot belongs to this camera, not the later submitting thread.
+    uint32_t scene_kind, scene_location, scene_area;  // kind 0 unknown, 1 quest, 2 town
 } CamRecord;
 
 void camjit_init(void);  // hooks (only with [Upscaler] FSR = On)

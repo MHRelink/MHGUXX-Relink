@@ -27,7 +27,8 @@ static bool rule_name(const char *name, ShaderRule *rule) {
     else if (!strncmp(stage, "comp.", 5)) rule->stage = STAGE_COMPUTE;
     else return false;
     const char *mode = stage + 5;
-    rule->edit.after = !strcmp(mode, "after.glsl");
+    rule->edit.environment = rule->stage == STAGE_FRAGMENT && !strcmp(mode, "env.glsl");
+    rule->edit.after = rule->edit.environment || !strcmp(mode, "after.glsl");
     return rule->edit.after || !strcmp(mode, "replace.glsl");
 }
 
@@ -77,11 +78,14 @@ static void load_scene_filter(const char *id, const char *dir) {
     free((void *)filter.mix);
     free((void *)filter.normal);
     free((void *)filter.post);
+    free((void *)filter.environment);
+    free((void *)filter.probes);
     static const char marker[] = "#define RELINK_FILTER_OPAQUE 1";
     const size_t len = sizeof marker - 1;
     bool early = !strncmp(half, marker, len) && (half[len] == '\r' || half[len] == '\n');
     filter = (RmSceneFilter){owner, half, mix, read_source(dir, "scene.normal.glsl"),
-                            read_source(dir, "scene.post.glsl"), early};
+                            read_source(dir, "scene.post.glsl"), early,
+                            read_source(dir, "scene.environment.glsl"), read_source(dir, "scene.probes.glsl")};
     rt_log("[shader-mod] %s registered scene filter\n", id);
 }
 
@@ -96,6 +100,7 @@ void rm_shader_load(const char *id, const char *directory) {
     while ((item = readdir(folder))) {
         ShaderRule rule = {0};
         if (!rule_name(item->d_name, &rule)) continue;
+        if (rule.edit.environment && (!filter.environment || !filter.owner || strcmp(filter.owner, id))) continue;
         ShaderRule *slot = NULL;
         for (size_t i = 0; i < n_rules; ++i) {
             if (rules[i].hash == rule.hash && rules[i].stage == rule.stage) {
@@ -103,6 +108,8 @@ void rm_shader_load(const char *id, const char *directory) {
                 break;
             }
         }
+        // A material enhancement is optional. Never evict another mod's explicit stage.
+        if (slot && rule.edit.environment && !slot->edit.environment) continue;
         // If a mod supplies both modes for one stage, replace takes precedence.
         if (slot && !strcmp(slot->edit.owner, id) && !slot->edit.after) continue;
         char *source = read_source(dir, item->d_name);
@@ -134,7 +141,11 @@ bool rm_shader_enabled(void) { return n_rules > 0; }
 
 const RmShader *rm_shader_find(int stage, uint64_t hash) {
     for (size_t i = 0; i < n_rules; ++i)
-        if (rules[i].stage == stage && rules[i].hash == hash) return &rules[i].edit;
+        if (rules[i].stage == stage && rules[i].hash == hash) {
+            const RmShader *e = &rules[i].edit;
+            if (e->environment && (!filter.environment || strcmp(e->owner, filter.owner))) return NULL;
+            return e;
+        }
     return NULL;
 }
 

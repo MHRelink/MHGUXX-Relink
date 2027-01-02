@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include "runtime_mod.h"
+#include "probe_bake.h"
 void vk_scene_present(void);  // exec.c
 #include "../../config.h"
 #ifdef MHGU_OHOS
@@ -1638,6 +1639,7 @@ static void exit_handler(void) {
         }
         pipeline_cache_save();
     }
+    lr_shutdown();
     handshake_shutdown();  // (close the B4-min handshake's virtual UDP socket; a later report formats handshake:null)
     runtime_mods_shutdown();  // (close Lua states, clear RM hook bits; before the engine modules)
     engine_modules_shutdown();  // (its own atexit handler was registered before this one, so it would never run)

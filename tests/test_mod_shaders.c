@@ -20,6 +20,11 @@ int main(int argc, char **argv) {
     assert(strstr(rm_scene_filter()->half, "inputImage"));
     assert(rm_scene_filter()->normal && strstr(rm_scene_filter()->normal, "sceneDepth"));
     assert(rm_scene_filter()->opaque);
+    assert(rm_scene_filter()->environment && strstr(rm_scene_filter()->environment,"env.light"));
+    assert(rm_scene_filter()->probes && strstr(rm_scene_filter()->probes,"envTest"));
+    const RmShader *material = rm_shader_find(STAGE_FRAGMENT, id + 2);
+    assert(material && material->environment && material->after);
+    assert(!rm_shader_find(STAGE_VERTEX, id + 2));
     assert(rm_scene_filter()->post && strstr(rm_scene_filter()->post, "scene.p"));
     assert(rm_shader_enabled());
     const RmShader *edit = rm_shader_find(STAGE_FRAGMENT, id);

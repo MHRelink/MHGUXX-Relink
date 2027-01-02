@@ -715,6 +715,7 @@ ci:
 	$(MAKE) test-runtime-mod
 	$(MAKE) RM_LUA=lua54 test-runtime-mod
 	$(MAKE) test-mod-shaders
+	$(MAKE) test-probe-worker
 	$(MAKE) test-touch-buttons
 	$(MAKE) test-settings-locale
 	$(MAKE) test-settings
@@ -750,7 +751,7 @@ test-native-abi:
 	$(O)/settings-test/test-native-abi$(if $(filter windows,$(PLATFORM)),.exe)
 
 .PHONY: test-runtime-mods
-test-runtime-mods: test-rmod-sdk test-runtime-mod test-settings-panel test-settings-locale test-mod-shaders
+test-runtime-mods: test-rmod-sdk test-runtime-mod test-settings-panel test-settings-locale test-mod-shaders test-probe-worker
 
 .PHONY: test-mod-shaders
 test-mod-shaders:
@@ -758,6 +759,12 @@ test-mod-shaders:
 	$(CC) -O2 -Wall -Iruntime tests/test_mod_shaders.c runtime/nvn/vulkan/mod_shaders.c runtime/log.c -o $(O)/settings-test/test-mod-shaders$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/settings-test/test-mod-shaders$(if $(filter windows,$(PLATFORM)),.exe) tests/mod-shaders
 
+
+.PHONY: test-probe-worker
+test-probe-worker:
+	@mkdir -p $(O)/settings-test/probe-worker
+	$(CC) -O2 -Wall -pthread -Iruntime/nvn/vulkan tests/test_probe_worker.c runtime/nvn/vulkan/probe_worker.c -o $(O)/settings-test/probe-worker/test-probe-worker$(if $(filter windows,$(PLATFORM)),.exe)
+	cd $(O)/settings-test/probe-worker && ./test-probe-worker$(if $(filter windows,$(PLATFORM)),.exe)
 
 # Host-only test of the cheats folder being read again: no game dump or generated code required.
 .PHONY: test-cheats

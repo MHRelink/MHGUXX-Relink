@@ -9882,6 +9882,12 @@ static RmSetting *scene_switch, *scene_param[RM_SCENE_PARAMS];
 static pthread_mutex_t scene_config_lock = PTHREAD_MUTEX_INITIALIZER;
 static float scene_values[RM_SCENE_PARAMS];
 static atomic_bool filter_enabled;
+static atomic_uint scene_bake_revision;
+static atomic_int scene_bake_state;
+unsigned rm_scene_bake_revision(void) { return atomic_load(&scene_bake_revision); }
+void rm_scene_bake_refresh(void) { atomic_fetch_add(&scene_bake_revision,1); }
+int rm_scene_bake_status(void) { return atomic_load(&scene_bake_state); }
+void rm_scene_bake_report(int status) { atomic_store(&scene_bake_state,status); }
 static atomic_int nr_status;
 int rm_scene_nr_status(void) { return atomic_load(&nr_status); }
 void rm_scene_nr_report(int status) { atomic_store(&nr_status, status); }

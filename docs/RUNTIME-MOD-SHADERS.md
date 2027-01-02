@@ -182,3 +182,76 @@ To retest the live switch, enter a scene with the opt-in filter and visible
 alpha-blended geometry, then toggle the scene switch off and back on in F1.
 The off interval should have no opaque split lines. While on, an opaque split
 should have a matching early filter draw for the same frame and attachment pair.
+
+## Optional scene environment v1
+
+A filter owner can provide scene.environment.glsl. The host prepends its
+helpers to half, mix and the optional scene.probes.glsl. Lua reports this
+feature through rm.scene_environment_version(). No existing scene push
+constant changes. The host defines RELINK_ENVIRONMENT, provides a linearly
+filtered sceneProbes sampler at binding 4, and a std140 block env at binding
+5. All fields are vec4, in the following order.
+
+- right, down, forward hold world axes of view space in xyz, and the
+  world's camera x, y, z coordinates in their respective w components.
+- stage contains kind (0 unknown, 1 quest, 2 town), map or town, area,
+  and quest night flag. Values are sampled with the GU camera.
+- delta contains camera movement in 128-unit world cells and history validity.
+- light contains scene_35 through scene_38. light.w becomes zero when
+  the cache is unavailable. material.xyz carries scene_39 through scene_41.
+- key contains the world-space key direction before normalization and scene_42.
+- lens carries inverse focal lengths and the projected UV jitter offset.
+
+The optional probe stage writes a 512 by 192 RGBA16F image using the
+ordinary relink_filter entry point before normals. inputImage and sceneDepth
+are opaque scene color and depth. sceneProbes reads the previous atlas
+during this stage, and its new output during half and mix. Do not sample
+history with invalid delta.w. The stage runs for composite, indirect light
+and shadow views with a known location, active environment and nonzero
+probe strength when the corresponding effect is in use.
+
+An optional <id>.frag.env.glsl runs after the original fragment code.
+Declare the same std140 layout explicitly at set 1 binding 24. Material
+delta.xy is framebuffer size and material.w the left split boundary.
+Inactive material draws get a zero block. Preserve stock alpha, guard the
+effect on light.x and handle the split. Explicit stage edits take priority.
+
+### Asynchronous map probes (Scene FX 10)
+
+Environment interface version 2 keeps the same first nine vec4s. A filter
+can opt in with an #ifdef RELINK_BAKED_PROBES guard in scene.environment.glsl.
+Binding 6 is then a filtered sampler3D named sceneBaked in the probe, half
+and mix stages. Material hooks continue to use the prefix only. The added
+fields in env follow lens.
+
+- baked.xyz is the world-space center of cell zero and baked.w is the
+  isotropic spacing. The lattice spans 64 x 32 x 64 cells in world XYZ.
+- bakeCtrl.x is the effective fade times scene_44. Do not read the texture
+  or divide by the spacing when this value is zero. bakeCtrl.y fades in
+  the rest of the volume after the first local computation.
+- bakeCenter.xyz is the first preview's center in grid coordinates. The
+  preview reaches 12 cells horizontally and 6 vertically in either direction.
+
+Use (grid.xzy + 0.5) / 64 for indirect RGB and sky visibility. Add 0.5 to
+the third texture coordinate for the blocked direction moment and validity.
+Reject samples outside the lattice. Divide interpolated texels by nonzero
+validity before remapping the moment's RGB from [0,1] to [-1,1]. This is
+low-frequency, single-bounce terrain shading. The live atlas remains separate.
+
+The worker follows the mounted main stage ARC and uses a versioned cache in
+cache/light-reconstruction. It never runs Vulkan commands. Only the recording
+thread uploads a completed snapshot, reusing a 1 MiB RGBA8 3D image. Changing
+the location discards pending results. scene_43 enables baking and scene_44
+controls the blend. Both require scene_35. For opted-in filters, scene_45
+values 1 and 2 request debug scene.q.x values 8 and 9, with ray query, post
+and NR skipped. Check the presence of rm.scene_bake_status before opting in
+from Lua. Status codes are 0 idle, 1 working, 2 local ready, 3 baked, 4 hit,
+5 memory only, -1 missing and -2 failed. rm.scene_bake_refresh requests a
+fresh bake for the active area. Failed requests leave live lighting available.
+
+Optional integration tests use a local, extracted copy of the game. Compile
+tests/test_probe_bake.c with runtime/nvn/vulkan/probe_bake.c, include the
+Vulkan source directory and link zlib. Run with ROMFS CACHE KIND MAP AREA NIGHT.
+Run make test-probe-worker to check preview publication, cancellation,
+refresh and shutdown using a controlled CPU job. This test needs no game data
+and runs in an isolated build directory.

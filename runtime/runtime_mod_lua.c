@@ -306,6 +306,9 @@ static int l_setting(lua_State *L, int kind) {
     lua_pushinteger(L, slot + 1);
     return 1;
 }
+static int l_scene_environment_version(lua_State *L) { lua_pushinteger(L, 2); return 1; }
+static int l_scene_bake_status(lua_State *L) { lua_pushinteger(L,rm_scene_bake_status()); return 1; }
+static int l_scene_bake_refresh(lua_State *L) { (void)L; rm_scene_bake_refresh(); return 0; }
 static int l_scene_nr_status(lua_State *L) { lua_pushinteger(L, rm_scene_nr_status()); return 1; }
 static int l_reset_settings(lua_State *L) { rm_host_reset_settings(lua_mod(L)); return 0; }
 static int l_setting_bool(lua_State *L) { return l_setting(L, RM_SET_BOOL); }
@@ -3102,6 +3105,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"config_get_text", l_config_get_text},
         {"config_get_float", l_config_get_float},
         {"reset_settings", l_reset_settings},
+        {"scene_bake_status", l_scene_bake_status},
+        {"scene_bake_refresh", l_scene_bake_refresh},
+        {"scene_environment_version", l_scene_environment_version},
 #ifdef MHGU_SCENE_NR_033
         {"scene_nr_status", l_scene_nr_status},
 #endif

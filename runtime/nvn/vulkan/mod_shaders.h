@@ -5,7 +5,7 @@
 
 typedef struct {
     const char *owner, *source;
-    bool after;
+    bool after, environment;
 } RmShader;
 
 // Load once on the game thread, before guest rendering starts. Shader workers
@@ -19,5 +19,6 @@ char *rm_shader_wrap(const char *stock, const RmShader *edit);
 typedef struct {
     const char *owner, *half, *mix, *normal, *post;
     bool opaque;
+    const char *environment, *probes;
 } RmSceneFilter;
 const RmSceneFilter *rm_scene_filter(void);

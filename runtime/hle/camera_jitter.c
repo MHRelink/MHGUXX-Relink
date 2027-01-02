@@ -144,6 +144,32 @@ static void lookat_at(Cpu *c, uint32_t fn) {
     pthread_mutex_unlock(&g_lock);
 }
 
+// Same GU 1.4.0 fields as gu-bindings scene::runtime and presence.c.
+// Only copy scalar values here. Never pass guest pointers to the renderer.
+static bool scene_object(uint32_t a) {
+    return a >= 0x08000000u && a < 0xf0000000u && !(a & 3);
+}
+static void camera_location(CamRecord *r) {
+    uint32_t gc = LD32(0x1a8ca48u);
+    if (!scene_object(gc)) return;
+    uint32_t mode = LD32(gc + 28);
+    if (mode == 5 || mode == 6 || mode == 8) {
+        uint32_t manager = LD32(0x1a8ad90u);
+        if (!scene_object(manager)) return;
+        uint32_t desc = LD32(manager + 164);
+        if (!scene_object(desc) || !LD32(desc + 8)) return;
+        unsigned stage = LD8(desc + 16);
+        if (stage >= 200 || !(stage % 100)) return;
+        r->scene_kind = 1;
+        r->scene_location = stage;
+        r->scene_area = LD8(gc + 73);
+    } else if (mode >= 2 && mode <= 4 && LD8(gc + 76) < 8) {
+        r->scene_kind = 2;
+        r->scene_location = LD8(gc + 76);
+        r->scene_area = LD8(gc + 77);
+    }
+}
+
 static void projection_at(Cpu *c, uint32_t fn) {
     uint32_t out = c->r[0], cam = c->r[1];
     fnhook_call_original(c, fn);
@@ -171,6 +197,7 @@ static void projection_at(Cpu *c, uint32_t fn) {
     r->target_distance = sqrtf(dx*dx + dy*dy + dz*dz);
     r->fovy = m[5] > 0 ? 2.0f * atanf(1.0f / m[5]) : 1.0f;
     r->cam = cam;
+    camera_location(r);
     uint64_t seq = g_seq;
     r->gpu8 = m[8] - 2.0f * jx / (float)g_rw;
     r->gpu9 = m[9] + 2.0f * jy / (float)g_rh;

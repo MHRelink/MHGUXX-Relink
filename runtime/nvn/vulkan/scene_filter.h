@@ -20,7 +20,54 @@ typedef struct {
     uint32_t w, h;
 } SceneTarget;
 
+// std140 binding 5 for scene filters, set 1 binding 24 for material hooks.
+// Keep all colour choices and light transport in the Runtime Mod.
+typedef struct {
+    float right[4], down[4], forward[4]; // xyz basis, w camera's world x, y, z respectively
+    float stage[4];    // kind, map/town, area, night
+    float delta[4];    // movement in world cells, previous cache valid
+    float light[4];    // scene_35..38
+    float material[4]; // scene_39..41, material split in framebuffer pixels
+    float key[4];      // world x,y,z of main light, scene_42
+    float lens[4];     // projection scales, jitter uv
+    float baked[4], bake_ctrl[4], bake_center[4]; // volume origin/spacing, blend weights, initial subset
+} SceneEnvironment;
+_Static_assert(sizeof(SceneEnvironment) == 12 * 16, "std140 scene environment");
+
+static void scene_environment_init(SceneEnvironment *env, const CamRecord *cam, const float *s) {
+    for (int i = 0; i < 3; ++i) {
+        const float *axis = &cam->view[4*i];
+        env->right[i] = axis[0];
+        env->down[i] = -axis[1];
+        env->forward[i] = -axis[2];
+        float eye = -(axis[0]*cam->view[12] + axis[1]*cam->view[13] + axis[2]*cam->view[14]);
+        if (i == 0) env->right[3] = eye;
+        else if (i == 1) env->down[3] = eye;
+        else env->forward[3] = eye;
+    }
+    env->stage[0] = cam->scene_kind;
+    env->stage[1] = cam->scene_location % 100;
+    env->stage[2] = cam->scene_area;
+    env->stage[3] = cam->scene_location >= 100;
+    memcpy(env->light, s+35, sizeof env->light);
+    memcpy(env->material, s+39, 3*sizeof(float));
+    float a = fmodf(s[21], 360.f) * (3.14159265f / 180.f);
+    env->key[0] = 0.80f*cosf(a) + 0.49f*sinf(a);
+    env->key[1] = 0.75f + (s[16] == 1 ? 0.31f : s[16] == 2 ? -0.36f : 0.f);
+    env->key[2] = 0.80f*sinf(a) - 0.49f*cosf(a);
+    env->key[3] = s[42];
+    env->lens[0] = 1.f / cam->proj[0];
+    env->lens[1] = 1.f / cam->proj[5];
+    env->lens[2] = -0.5f*cam->gpu8;
+    env->lens[3] = 0.5f*cam->gpu9;
+}
+
 static struct {
+    bool environment, baking;
+    VkPipeline probe;
+    SceneTarget cache[2];
+    unsigned front;
+    VkDescriptorBufferInfo context;
     bool failed;
     VkDescriptorSetLayout ds;
     VkPipelineLayout layout;
@@ -31,11 +78,14 @@ static struct {
     bool read_color;
 } sf;
 
+#include "scene_baked.h"
 #include "scene_ray_query.h"
 
 static VkPipeline scene_filter_pipeline(VkRenderPass rp, const char *src, bool composite, bool rt) {
     const RmSceneFilter *rule = rm_scene_filter();
     bool post = src == rule->post;
+    bool probe = src == rule->probes;
+    bool env = sf.environment && !post && src != rule->normal;
     bool read_color = composite && !post && sf.read_color;
     static const char version[] = "#version 450\n";
     static const char query[] =
@@ -52,25 +102,35 @@ static VkPipeline scene_filter_pipeline(VkRenderPass rp, const char *src, bool c
         "layout(location=0) out vec4 result;\n"
         "#line 1 1\n";
     static const char suffix[] = "\nvoid main() { result = relink_filter(ivec2(gl_FragCoord.xy)); }\n";
-    size_t n = sizeof version + sizeof query + sizeof original + sizeof normal + sizeof prefix + strlen(src) + sizeof suffix;
+    static const char weather[] =
+        "#define RELINK_ENVIRONMENT 1\n"
+        "layout(set=0,binding=4) uniform sampler2D sceneProbes;\n"
+        "layout(std140,set=0,binding=5) uniform Environment { vec4 right,down,forward,stage,delta,light,material,key,lens,baked,bakeCtrl,bakeCenter; } env;\n";
+    static const char volume[] =
+        "#define RELINK_BAKED_PROBES 1\n"
+        "layout(set=0,binding=6) uniform sampler3D sceneBaked;\n";
+    size_t n = sizeof volume + sizeof weather + (env ? strlen(rule->environment) : 0) + 32 + sizeof version + sizeof query + sizeof original + sizeof normal + sizeof prefix + strlen(src) + sizeof suffix;
     char *glsl = malloc(n);
     if (!glsl) return VK_NULL_HANDLE;
-    snprintf(glsl, n, "%s%s%s%s%s%s", rt ? "#version 460\n" : version, rt ? query : read_color ? original : "",
-             sf.normal ? normal : "", prefix, src, suffix);
+    snprintf(glsl, n, "%s%s%s%s%s%s%s%s%s%s", rt ? "#version 460\n" : version, rt ? query : read_color ? original : "",
+             sf.normal && !probe ? normal : "", prefix, env ? weather : "", env && sf.baking ? volume : "", env ? rule->environment : "",
+             "\n#line 1 2\n", src, suffix);
     size_t words;
-    const char *name = post ? "scene.post" : composite ? "scene.mix" : src == rule->normal ? "scene.normal" : "scene.half";
+    const char *name = probe ? "scene.probes" : post ? "scene.post" : composite ? "scene.mix" : src == rule->normal ? "scene.normal" : "scene.half";
     uint32_t *spv = vk_glsl_to_spirv(glsl, STAGE_FRAGMENT, name, &words);
     free(glsl);
     if (!spv) return VK_NULL_HANDLE;
-    VkBindingInfo b[5];
-    int count = vk_reflect(spv, words, b, 5);
-    if (count < 0 || count > 4) { free(spv); return VK_NULL_HANDLE; }
+    VkBindingInfo b[8];
+    int count = vk_reflect(spv, words, b, 8);
+    if (count < 0 || count > 7) { free(spv); return VK_NULL_HANDLE; }
     unsigned used = 0;
     for (int i = 0; i < count; ++i) {
         bool accel = rt && b[i].binding == 2 && b[i].type == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+        bool extra = env && (((b[i].binding == 4 || (sf.baking && b[i].binding == 6)) && b[i].type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) ||
+                             (b[i].binding == 5 && b[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER));
         bool sampler = (b[i].binding <= (read_color ? 2u : 1u) ||
-                        (sf.normal && b[i].binding == 3)) && b[i].type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        if (b[i].set || (!accel && !sampler) ||
+                        (sf.normal && !probe && b[i].binding == 3)) && b[i].type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        if (b[i].set || (!extra && !accel && !sampler) ||
             (used & (1u << b[i].binding))) {
             free(spv);
             return VK_NULL_HANDLE;
@@ -93,14 +153,19 @@ static bool scene_filter_init(const RmSceneFilter *rule) {
     vkGetPhysicalDeviceFormatProperties(g_vk.phys, half_format, &props);
     VkFormatFeatureFlags features = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
     if ((props.optimalTilingFeatures & features) != features) return false;
+    sf.environment = rule->environment != NULL;
+    sf.baking = sf.environment && strstr(rule->environment, "RELINK_BAKED_PROBES");
     sf.read_color = strstr(rule->mix, "sceneColor") != NULL;
     VkDescriptorSetLayoutBinding bindings[] = {
         {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
-        {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL}};
+        {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {5, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL}};
     VkDescriptorSetLayoutCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-        .bindingCount = rule->normal ? 4 : (sf.read_color ? 3 : 2), .pBindings = bindings};
+        .bindingCount = sf.baking ? 7 : sf.environment ? 6 : rule->normal ? 4 : (sf.read_color ? 3 : 2), .pBindings = bindings};
     if (vkCreateDescriptorSetLayout(g_vk.dev, &di, NULL, &sf.ds) != VK_SUCCESS) return false;
     VkPushConstantRange pc = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(SceneConstants)};
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
@@ -110,6 +175,11 @@ static bool scene_filter_init(const RmSceneFilter *rule) {
     if (rule->normal) {
         sf.normal = scene_filter_pipeline(sf.half_rp, rule->normal, false, false);
         if (!sf.normal) return false;
+    }
+    if (sf.environment && rule->probes &&
+        (props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) {
+        sf.probe = scene_filter_pipeline(sf.half_rp, rule->probes, false, false);
+        if (!sf.probe) LOG("[shader-mod] scene probes unavailable, using direct environment only\n");
     }
     sf.half = scene_filter_pipeline(sf.half_rp, rule->half, false, false);
     return sf.half != VK_NULL_HANDLE;
@@ -147,7 +217,7 @@ static void scene_filter_pass(VkRenderPass rp, VkPipeline pipe, VkImageView in, 
     VkDescriptorSet set = vk_alloc_set(rt ? srq.ds : sf.ds);
     VkDescriptorImageInfo images[] = {{vk_default_sampler(in == sf.snapshot.view), in, VK_IMAGE_LAYOUT_GENERAL},
                                       {vk_default_sampler(false), depth, VK_IMAGE_LAYOUT_GENERAL}};
-    VkWriteDescriptorSet wr[4];
+    VkWriteDescriptorSet wr[7];
     unsigned count = 2;
     for (unsigned i = 0; i < 2; i++)
         wr[i] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = i,
@@ -163,9 +233,28 @@ static void scene_filter_pass(VkRenderPass rp, VkPipeline pipe, VkImageView in, 
         .dstSet = set, .dstBinding = 2, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
         .pImageInfo = &snapshot};
     VkDescriptorImageInfo normal = {vk_default_sampler(false), sf.normals.view, VK_IMAGE_LAYOUT_GENERAL};
-    if (sf.normal && pipe != sf.normal) wr[count++] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+    if (sf.normal && pipe != sf.normal && pipe != sf.probe) wr[count++] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
         .dstSet = set, .dstBinding = 3, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
         .pImageInfo = &normal};
+    VkDescriptorImageInfo cache = {0}, volume = {0};
+    if (sf.environment && pipe != sf.normal) {
+        bool ready = sf.probe && sf.cache[1].view;
+        cache = (VkDescriptorImageInfo){vk_default_sampler(ready),
+            ready ? sf.cache[sf.front].view : in, VK_IMAGE_LAYOUT_GENERAL};
+        wr[count++] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = set, .dstBinding = 4, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            .pImageInfo = &cache};
+        wr[count++] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = set, .dstBinding = 5, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+            .pBufferInfo = &sf.context};
+        if (sf.baking) {
+            volume = (VkDescriptorImageInfo){vk_default_sampler(true),
+                baked.view ? baked.view : vk_dummy_view(TEXTYPE_3D), VK_IMAGE_LAYOUT_GENERAL};
+            wr[count++] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet = set, .dstBinding = 6, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                .pImageInfo = &volume};
+        }
+    }
     vkUpdateDescriptorSets(g_vk.dev, count, wr, 0, NULL);
     VkRect2D scissor = {{0,0}, {w,h}};
     VkViewport vp = {0,0,(float)w,(float)h,0,1};
@@ -194,6 +283,57 @@ static void scene_filter_copy(VkImage image, uint32_t w, uint32_t h) {
 #ifdef MHGU_SCENE_NR_033
 #include "scene_nr.h"
 #endif
+
+// Two compact RGBA16F atlases. The shader reprojects texels by integral
+// world-cell offsets, so changes in view direction never scroll the cache.
+static void scene_environment_update(const SceneConstants *args, const CamRecord *cam, const float *s,
+                                     VkImageView color, VkImageView depth) {
+    static float previous[3];
+    static unsigned last_stage = UINT32_MAX;
+    static uint64_t last_update = UINT64_MAX;
+    SceneEnvironment env = {0};
+    scene_environment_init(&env, cam, s);
+    unsigned stage = cam->scene_kind << 16 | cam->scene_location << 8 | cam->scene_area;
+    bool changed = stage != last_stage;
+    bool use_cache = (env.key[3] > 0 && s[4] != 1) || (s[0] > 0 && s[4] != 7);
+    bool run = sf.probe && use_cache && env.light[0] > 0 && env.light[3] > 0 && cam->scene_kind &&
+               (s[4] == 0 || s[4] == 1 || s[4] == 3 || s[4] == 7);
+    if (run && !sf.cache[1].view) {
+        for (unsigned i = 0; i < 2; ++i)
+            if (!scene_filter_target_size(&sf.cache[i], half_format, 512, 192, false)) {
+                LOG("[shader-mod] scene probe allocation failed, using direct environment only\n");
+                vkDestroyPipeline(g_vk.dev, sf.probe, NULL);
+                sf.probe = VK_NULL_HANDLE;
+                run = false;
+                break;
+            }
+    }
+    float eye[] = {env.right[3], env.down[3], env.forward[3]};
+    env.delta[3] = run && !changed && last_update != UINT64_MAX && g_present_count == last_update + 1;
+    for (unsigned i = 0; i < 3; ++i) {
+        float cell = floorf(eye[i] / 128.f);
+        env.delta[i] = cell - previous[i];
+        if (!isfinite(cell) || fabsf(env.delta[i]) >= 20) env.delta[3] = 0;
+        if (!isfinite(cell)) run = false;
+        previous[i] = cell;
+    }
+    if (!run) env.light[3] = 0.f;
+    if (sf.baking) scene_baked_update(&env, stage, s);
+    VkSpan data = vk_transient_copy(&env, sizeof env, 256);
+    sf.context = (VkDescriptorBufferInfo){data.buf, data.off, sizeof env};
+    if (run) {
+        SceneTarget *out = &sf.cache[sf.front ^ 1];
+        // vk_render_pass orders previous attachment writes and fragment
+        // samples in both external dependencies. No transfer or compute here.
+        scene_filter_pass(sf.half_rp, sf.probe, color, depth, out->view, out->w, out->h, args);
+        sf.front ^= 1;
+    }
+    if (changed || (run && last_update == UINT64_MAX))
+        LOG("[shader-mod] environment kind=%u map=%u area=%u night=%u probes=%d mode=%g\n",
+            cam->scene_kind, cam->scene_location%100, cam->scene_area, cam->scene_location>=100, run, s[35]);
+    last_update = run ? g_present_count : UINT64_MAX;
+    last_stage = stage;
+}
 
 static bool scene_filter_draw(VkFormat fmt, VkImage image, VkImageView color, VkImageView depth, uint32_t w, uint32_t h) {
     static uint64_t last = UINT64_MAX;
@@ -225,6 +365,12 @@ static bool scene_filter_draw(VkFormat fmt, VkImage image, VkImageView color, Vk
     args.sun[3] = settings[25] > 0.5f ? 2.0f : settings[22];
     // Preflight all pipelines and targets before touching scene colour.
     if (!sf.half && !scene_filter_init(rule)) goto failed;
+    // Lua choices allow eight entries. Keep the two optional volume views
+    // separate from the existing eight scene modes, and skip unused stages.
+    if (sf.baking && settings[43] > 0 && settings[44] > 0 && settings[35] > 0 && settings[45] > 0) {
+        args.values[4] = settings[4] = settings[45] == 1 ? 8 : 9;
+        args.values[7] = settings[26] = 0;
+    }
     VkRenderPass rp = vk_render_pass(&fmt, 1, VK_FORMAT_UNDEFINED, 1);
     unsigned i = 0;
     while (i < 4 && sf.mix_rp[i] && sf.mix_rp[i] != rp) i++;
@@ -270,6 +416,7 @@ static bool scene_filter_draw(VkFormat fmt, VkImage image, VkImageView color, Vk
         srq.active = rt;
         LOG("[shader-mod] scene ray query %s\n", rt ? "active (depth mesh BLAS + TLAS)" : "off");
     }
+    if (sf.environment) scene_environment_update(&args, &cam, settings, color, depth);
     // Keep the original texels for full-res material detail, including on the split comparison.
     SceneTarget *half = &sf.irradiance;
     // Reuse phase-local slots to stay within the portable 128-byte push limit.

@@ -3102,7 +3102,7 @@ static void save_mod_shader_id(const char *src, uint64_t id, int stage, const ch
 }
 
 static bool shader_bindings_compatible(const uint32_t *stock, size_t stock_words,
-                                       const uint32_t *edited, size_t edited_words) {
+                                       const uint32_t *edited, size_t edited_words, bool environment) {
     VkBindingInfo expected[MAX_BIND], actual[MAX_BIND];
     int expected_count = vk_reflect(stock, stock_words, expected, MAX_BIND);
     int actual_count = vk_reflect(edited, edited_words, actual, MAX_BIND);
@@ -3110,6 +3110,9 @@ static bool shader_bindings_compatible(const uint32_t *stock, size_t stock_words
     for (int i = 0; i < actual_count; i++) {
         for (int j = 0; j < i; j++)
             if (actual[i].set == actual[j].set && actual[i].binding == actual[j].binding) return false;
+        // Opt-in material stages have exactly one additional read-only block.
+        if (environment && actual[i].set == 1 && actual[i].binding == 24 &&
+            actual[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) continue;
         int j = 0;
         while (j < expected_count && (actual[i].set != expected[j].set ||
                actual[i].binding != expected[j].binding || actual[i].type != expected[j].type)) ++j;
@@ -3136,7 +3139,7 @@ static uint32_t *compile_modded_shader(const char *stock, int stage, unsigned hd
         vk_glsl_to_spirv(hdr_source ? hdr_source : source, stage, edit->owner, &edited_words) : NULL;
     free(hdr_source);
     free(source);
-    bool accepted = recompiled && shader_bindings_compatible(base, *words, recompiled, edited_words);
+    bool accepted = recompiled && shader_bindings_compatible(base, *words, recompiled, edited_words, edit->environment);
     LOG("[shader-mod] %s %016llx.%s %s\n", edit->owner, (unsigned long long)id,
         shader_stage_name(stage), accepted ? "applied" : "rejected, using stock stage");
     if (!accepted) {
@@ -4937,6 +4940,33 @@ static VkDescriptorSet stage_set(int nbinds, const VkBindingInfo *binds, VkDescr
             w[n].pBufferInfo = &bi[n];
         } else if (b->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER && b->binding == 18) {  // rscale: after the textures (below)
             rs_write = n;
+        } else if (set == 1 && b->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER && b->binding == 24) {
+            // Lighting parameters for opt-in GU material stages. A neutral block
+            // keeps disabled filters, menu passes and multisampled frames intact.
+            static uint64_t last_frame = UINT64_MAX;
+            static SceneEnvironment material;
+            SceneEnvironment env = {0};
+            if (!sf.failed && pass_samples == 1 && scene_depth_view && filter_pass && st.ds[0] &&
+                !vk_exiting() && rm_render_scene_enabled()) {
+                // Scene and UI snapshots are taken once, not per patch of grass.
+                if (last_frame != g_present_count) {
+                    float s[RM_SCENE_PARAMS];
+                    CamRecord cam;
+                    material = (SceneEnvironment){0};
+                    if (rm_render_scene_options(s) && s[35] > 0 && (s[4] == 0 || s[4] == 3) &&
+                        camjit_latest(&cam) && g_present_count <= cam.present + 1 &&
+                        cam.proj[0] > 0 && cam.proj[5] > 0 && cam.near > 0 && cam.far > cam.near) {
+                        scene_environment_init(&material, &cam, s);
+                        material.material[3] = s[4] == 3 ? (float)(pass_w/2) : 0;
+                        material.delta[0] = (float)pass_w;
+                        material.delta[1] = (float)pass_h;
+                    }
+                    last_frame = g_present_count;
+                }
+                env = material;
+            }
+            bi[n] = ubo_span(vk_transient_copy(&env, sizeof env, 256), sizeof env);
+            w[n].pBufferInfo = &bi[n];
         } else if (b->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER && b->binding == HDR_PARAMS_BINDING) {  // (hdr.c)
             float hp[HDR_NPARAMS];
             vk_hdr_params(hp);

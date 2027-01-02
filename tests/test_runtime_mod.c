@@ -1870,6 +1870,13 @@ static void test_scene_filter_settings(void) {
         "rm.setting_float{id='scene_29',default=0.25,min=0.05,max=0.8,step=0.025}\n"
         "rm.setting_choice{id='scene_30',choices={'off','on','split'},default='off'}\n"
         "rm.setting_float{id='scene_34',default=0.5,min=0,max=1,step=0.05}\n"
+        "assert(rm.scene_environment_version()==2)\n"
+        "assert(rm.scene_bake_status()==0) rm.scene_bake_refresh()\n"
+        "rm.setting_bool{id='scene_43',default=true}\n"
+        "rm.setting_choice{id='scene_45',choices={'normal','sky','bounce'},default='bounce'}\n"
+        "rm.setting_float{id='scene_44',default=0.75,min=0,max=1,step=0.05}\n"
+        "rm.setting_choice{id='scene_35',choices={'off','auto','day','night'},default='auto'}\n"
+        "rm.setting_float{id='scene_42',default=0.5,min=0,max=1,step=0.05}\n"
         "rm.setting_action{id='restore',fn=function() rm.reset_settings() end}\n");
     start(ids, 2);
     float p[RM_SCENE_PARAMS];
@@ -1881,6 +1888,14 @@ static void test_scene_filter_settings(void) {
     CHECK(p[20] == 0.75f && p[21] == -45.f);
     CHECK(p[26] == 0 && p[27] == 600 && p[28] == 1 && p[29] == 0.25f);
     CHECK(p[30] == 0 && p[31] == 0 && p[34] == 0.5f);
+    CHECK(p[45] == 2);
+    CHECK(p[43] == 1 && p[44] == 0.75f && rm_scene_bake_revision() > 0);
+    rm_scene_bake_report(4);
+    CHECK(rm_scene_bake_status()==4);
+    rm_scene_bake_report(0);
+    CHECK(p[35] == 1 && p[36] == 0 && p[42] == 0.5f);
+    rm_ui_set_choice("rm.filter-controls.scene_35", 3);
+    rm_ui_set_float("rm.filter-controls.scene_42", 0.75);
     rm_ui_set_choice("rm.filter-controls.scene_30", 2);
     rm_ui_set_float("rm.filter-controls.scene_34", 0.75);
     rm_ui_set_float("rm.filter-controls.scene_23", 0.5);
@@ -1900,6 +1915,7 @@ static void test_scene_filter_settings(void) {
     CHECK(rm_render_scene_options(p) && p[0] == 2.5f && p[7] == 0 && p[15] == 0 && p[21] == 35.f && p[22] == 1);
     CHECK(p[23] == 0.5f && p[24] == 1.5f && p[25] == 1);
     CHECK(p[30] == 2 && p[34] == 0.75f);
+    CHECK(p[35] == 3 && p[42] == 0.75f);
     rm_scene_nr_report(-1);
     CHECK(rm_scene_nr_status() == -1);
     rm_scene_nr_report(0);
