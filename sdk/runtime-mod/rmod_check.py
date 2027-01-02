@@ -78,7 +78,7 @@ KNOWN_API = {
     "input_released", "input_sticks", "input_touch", "keybind_get", "keybind_mod", "keybind_rows", "keybind_set",
     "net_accept", "net_close", "net_recv", "net_recvfrom", "net_resolve", "net_send", "net_sendto",
     "net_tcp_connect", "net_tcp_listen", "net_udp_open", "quest_party", "net_ldn_status", "net_ldn_open", "net_ldn_send", "net_ldn_sendto", "net_ldn_recv", "net_ldn_close", "proxy_create", "proxy_ready", "proxy_model", "proxy_draw", "proxy_destroy", "call_point", "shader_override", "shader_patch", "shader_clear", "touch_button_add", "touch_button_set", "touch_button_remove", "touch_button_state", "touch_points", "touch_events", "nvn_draw", "nvn_draws", "pcm_v1",
-    "register_monsters_v2", "scene_atlas_v1", "scene_submit_v1", "setting_locale", "ui_panel_focus",
+    "register_monsters_v2", "scene_atlas_v1", "scene_submit_v1", "scene_bake_status", "scene_environment_version", "scene_bake_refresh", "setting_locale", "ui_panel_focus",
     "monster_observation_v1", "monster_cue_v1", "monster_spatial_v1",
     "monster_action_v1", "monster_action_state_v1", "monster_trace_v1", "monster_world_v1", "monster_combat_v1", "monster_pose_v1",
     "OBS_PREVIOUS", "OBS_MOTION_END", "OBS_LIMIT", "OBS_REPLACED", "OBS_LOOP", "OBS_RELEASE",
