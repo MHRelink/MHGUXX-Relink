@@ -1,0 +1,1074 @@
+{
+  "base": {
+    "format": "mhguxx-rm-compat",
+    "schema": 2,
+    "launcher": "1.1-preview",
+    "platform": "windows",
+    "game": "1.4.0",
+    "api": 1,
+    "native_abi": 18,
+    "hook_stats": false,
+    "host": {
+      "api": 1,
+      "native_abi": 18,
+      "abi_min": 13,
+      "abi_max": 18,
+      "platform": "windows",
+      "game": "1.4.0",
+      "effects": true,
+      "capabilities": [
+        {
+          "id": 1,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 2,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 3,
+          "supported": 0,
+          "version": 0,
+          "flags": 0
+        },
+        {
+          "id": 4,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 5,
+          "supported": 1,
+          "version": 1,
+          "flags": 1
+        },
+        {
+          "id": 6,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        }
+      ]
+    },
+    "modules": [
+      {
+        "id": "v17-probe",
+        "version": "1.0.0",
+        "kind": "native",
+        "state": "loaded",
+        "batch": "none",
+        "order": 1,
+        "hooks_disabled": false,
+        "native_abi": 17,
+        "declared_abi": {
+          "min": 17,
+          "max": 17
+        },
+        "actual_abi": 17,
+        "capabilities": {
+          "required": [],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 0
+        }
+      },
+      {
+        "id": "v18-probe",
+        "version": "1.0.0",
+        "kind": "native",
+        "state": "loaded",
+        "batch": "none",
+        "order": 2,
+        "hooks_disabled": false,
+        "native_abi": 18,
+        "declared_abi": {
+          "min": 18,
+          "max": 18
+        },
+        "actual_abi": 18,
+        "capabilities": {
+          "required": [
+            {
+              "id": 1,
+              "min": 1
+            },
+            {
+              "id": 2,
+              "min": 1
+            }
+          ],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 0
+        }
+      },
+      {
+        "id": "v2-owner",
+        "version": "1.0.0",
+        "kind": "lua",
+        "state": "loaded",
+        "batch": "none",
+        "order": 3,
+        "hooks_disabled": false,
+        "declared_abi": null,
+        "actual_abi": null,
+        "capabilities": {
+          "required": [],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 1
+        }
+      }
+    ],
+    "registrations": [],
+    "claims": [
+      {
+        "owner": "v2-owner",
+        "type": "item",
+        "id": 29185
+      }
+    ],
+    "conflicts": [],
+    "hook_order": [],
+    "identity": {
+      "mapping_version": 1,
+      "digest": "sha256:c86b70ed621f6c237d830749eee35dfd",
+      "implemented": true,
+      "entries": [
+        {
+          "owner": "v2-owner",
+          "kind": "item",
+          "id": 29185,
+          "key": "v2-owner/item/scale",
+          "status": "active",
+          "aliases": [
+            "v2-owner:scale"
+          ],
+          "legacy_ids": [],
+          "content_hash": "sha256:0b8150456bca2060d7f667c4792850bd"
+        }
+      ],
+      "conflicts": [],
+      "unresolved": []
+    },
+    "resources": {
+      "effects_owners": [],
+      "guest_blocks": 0,
+      "ldn_sockets": [],
+      "claims": 1,
+      "instances": 0,
+      "stage_hooks": 2,
+      "content_batches": 0
+    },
+    "formats": {
+      "content": 1,
+      "wid": 2
+    },
+    "handshake": {
+      "enabled": true,
+      "protocol": 1,
+      "instance": "0x0000000000000000",
+      "peers": [],
+      "stats": {
+        "hello_tx": 0,
+        "hello_rx": 0,
+        "drops": 0,
+        "malformed": 0
+      }
+    }
+  },
+  "restart": {
+    "format": "mhguxx-rm-compat",
+    "schema": 2,
+    "launcher": "1.1-preview",
+    "platform": "windows",
+    "game": "1.4.0",
+    "api": 1,
+    "native_abi": 18,
+    "hook_stats": false,
+    "host": {
+      "api": 1,
+      "native_abi": 18,
+      "abi_min": 13,
+      "abi_max": 18,
+      "platform": "windows",
+      "game": "1.4.0",
+      "effects": true,
+      "capabilities": [
+        {
+          "id": 1,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 2,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 3,
+          "supported": 0,
+          "version": 0,
+          "flags": 0
+        },
+        {
+          "id": 4,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 5,
+          "supported": 1,
+          "version": 1,
+          "flags": 1
+        },
+        {
+          "id": 6,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        }
+      ]
+    },
+    "modules": [
+      {
+        "id": "v17-probe",
+        "version": "1.0.0",
+        "kind": "native",
+        "state": "loaded",
+        "batch": "none",
+        "order": 1,
+        "hooks_disabled": false,
+        "native_abi": 17,
+        "declared_abi": {
+          "min": 17,
+          "max": 17
+        },
+        "actual_abi": 17,
+        "capabilities": {
+          "required": [],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 0
+        }
+      },
+      {
+        "id": "v18-probe",
+        "version": "1.0.0",
+        "kind": "native",
+        "state": "loaded",
+        "batch": "none",
+        "order": 2,
+        "hooks_disabled": false,
+        "native_abi": 18,
+        "declared_abi": {
+          "min": 18,
+          "max": 18
+        },
+        "actual_abi": 18,
+        "capabilities": {
+          "required": [
+            {
+              "id": 1,
+              "min": 1
+            },
+            {
+              "id": 2,
+              "min": 1
+            }
+          ],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 0
+        }
+      },
+      {
+        "id": "v2-owner",
+        "version": "1.0.0",
+        "kind": "lua",
+        "state": "loaded",
+        "batch": "none",
+        "order": 3,
+        "hooks_disabled": false,
+        "declared_abi": null,
+        "actual_abi": null,
+        "capabilities": {
+          "required": [],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 1
+        }
+      }
+    ],
+    "registrations": [],
+    "claims": [
+      {
+        "owner": "v2-owner",
+        "type": "item",
+        "id": 29185
+      }
+    ],
+    "conflicts": [],
+    "hook_order": [],
+    "identity": {
+      "mapping_version": 1,
+      "digest": "sha256:c86b70ed621f6c237d830749eee35dfd",
+      "implemented": true,
+      "entries": [
+        {
+          "owner": "v2-owner",
+          "kind": "item",
+          "id": 29185,
+          "key": "v2-owner/item/scale",
+          "status": "active",
+          "aliases": [
+            "v2-owner:scale"
+          ],
+          "legacy_ids": [],
+          "content_hash": "sha256:0b8150456bca2060d7f667c4792850bd"
+        }
+      ],
+      "conflicts": [],
+      "unresolved": []
+    },
+    "resources": {
+      "effects_owners": [],
+      "guest_blocks": 0,
+      "ldn_sockets": [],
+      "claims": 1,
+      "instances": 0,
+      "stage_hooks": 2,
+      "content_batches": 0
+    },
+    "formats": {
+      "content": 1,
+      "wid": 2
+    },
+    "handshake": {
+      "enabled": true,
+      "protocol": 1,
+      "instance": "0x0000000000000000",
+      "peers": [],
+      "stats": {
+        "hello_tx": 0,
+        "hello_rx": 0,
+        "drops": 0,
+        "malformed": 0
+      }
+    }
+  },
+  "conflict": {
+    "format": "mhguxx-rm-compat",
+    "schema": 2,
+    "launcher": "1.1-preview",
+    "platform": "windows",
+    "game": "1.4.0",
+    "api": 1,
+    "native_abi": 18,
+    "hook_stats": false,
+    "host": {
+      "api": 1,
+      "native_abi": 18,
+      "abi_min": 13,
+      "abi_max": 18,
+      "platform": "windows",
+      "game": "1.4.0",
+      "effects": true,
+      "capabilities": [
+        {
+          "id": 1,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 2,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 3,
+          "supported": 0,
+          "version": 0,
+          "flags": 0
+        },
+        {
+          "id": 4,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 5,
+          "supported": 1,
+          "version": 1,
+          "flags": 1
+        },
+        {
+          "id": 6,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        }
+      ]
+    },
+    "modules": [
+      {
+        "id": "v17-probe",
+        "version": "1.0.0",
+        "kind": "native",
+        "state": "loaded",
+        "batch": "none",
+        "order": 1,
+        "hooks_disabled": false,
+        "native_abi": 17,
+        "declared_abi": {
+          "min": 17,
+          "max": 17
+        },
+        "actual_abi": 17,
+        "capabilities": {
+          "required": [],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 0
+        }
+      },
+      {
+        "id": "v18-probe",
+        "version": "1.0.0",
+        "kind": "native",
+        "state": "loaded",
+        "batch": "none",
+        "order": 2,
+        "hooks_disabled": false,
+        "native_abi": 18,
+        "declared_abi": {
+          "min": 18,
+          "max": 18
+        },
+        "actual_abi": 18,
+        "capabilities": {
+          "required": [
+            {
+              "id": 1,
+              "min": 1
+            },
+            {
+              "id": 2,
+              "min": 1
+            }
+          ],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 0
+        }
+      },
+      {
+        "id": "v2-owner",
+        "version": "1.0.0",
+        "kind": "lua",
+        "state": "loaded",
+        "batch": "none",
+        "order": 3,
+        "hooks_disabled": false,
+        "declared_abi": null,
+        "actual_abi": null,
+        "capabilities": {
+          "required": [],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 1
+        }
+      }
+    ],
+    "registrations": [],
+    "claims": [
+      {
+        "owner": "v2-owner",
+        "type": "item",
+        "id": 29185
+      }
+    ],
+    "conflicts": [
+      {
+        "kind": "identity",
+        "earlier": "v2-owner",
+        "owner": "v2-owner",
+        "type": "item",
+        "id": 29185,
+        "class": "identity",
+        "key": "v2-owner/item/other",
+        "owners": [
+          "v2-owner"
+        ]
+      }
+    ],
+    "hook_order": [],
+    "identity": {
+      "mapping_version": 1,
+      "digest": "sha256:c86b70ed621f6c237d830749eee35dfd",
+      "implemented": true,
+      "entries": [
+        {
+          "owner": "v2-owner",
+          "kind": "item",
+          "id": 29185,
+          "key": "v2-owner/item/scale",
+          "status": "active",
+          "aliases": [
+            "v2-owner:scale"
+          ],
+          "legacy_ids": [],
+          "content_hash": "sha256:0b8150456bca2060d7f667c4792850bd"
+        }
+      ],
+      "conflicts": [
+        {
+          "class": "identity",
+          "kind": "item",
+          "id": 29185,
+          "key": "v2-owner/item/other",
+          "owners": [
+            "v2-owner"
+          ]
+        }
+      ],
+      "unresolved": []
+    },
+    "resources": {
+      "effects_owners": [],
+      "guest_blocks": 0,
+      "ldn_sockets": [],
+      "claims": 1,
+      "instances": 0,
+      "stage_hooks": 2,
+      "content_batches": 0
+    },
+    "formats": {
+      "content": 1,
+      "wid": 2
+    },
+    "handshake": {
+      "enabled": true,
+      "protocol": 1,
+      "instance": "0x0000000000000000",
+      "peers": [],
+      "stats": {
+        "hello_tx": 0,
+        "hello_rx": 0,
+        "drops": 0,
+        "malformed": 0
+      }
+    }
+  },
+  "reserved": {
+    "format": "mhguxx-rm-compat",
+    "schema": 2,
+    "launcher": "1.1-preview",
+    "platform": "windows",
+    "game": "1.4.0",
+    "api": 1,
+    "native_abi": 18,
+    "hook_stats": false,
+    "host": {
+      "api": 1,
+      "native_abi": 18,
+      "abi_min": 13,
+      "abi_max": 18,
+      "platform": "windows",
+      "game": "1.4.0",
+      "effects": true,
+      "capabilities": [
+        {
+          "id": 1,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 2,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 3,
+          "supported": 0,
+          "version": 0,
+          "flags": 0
+        },
+        {
+          "id": 4,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 5,
+          "supported": 1,
+          "version": 1,
+          "flags": 1
+        },
+        {
+          "id": 6,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        }
+      ]
+    },
+    "modules": [
+      {
+        "id": "v17-probe",
+        "version": "1.0.0",
+        "kind": "native",
+        "state": "loaded",
+        "batch": "none",
+        "order": 1,
+        "hooks_disabled": false,
+        "native_abi": 17,
+        "declared_abi": {
+          "min": 17,
+          "max": 17
+        },
+        "actual_abi": 17,
+        "capabilities": {
+          "required": [],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 0
+        }
+      },
+      {
+        "id": "v18-probe",
+        "version": "1.0.0",
+        "kind": "native",
+        "state": "loaded",
+        "batch": "none",
+        "order": 2,
+        "hooks_disabled": false,
+        "native_abi": 18,
+        "declared_abi": {
+          "min": 18,
+          "max": 18
+        },
+        "actual_abi": 18,
+        "capabilities": {
+          "required": [
+            {
+              "id": 1,
+              "min": 1
+            },
+            {
+              "id": 2,
+              "min": 1
+            }
+          ],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 0
+        }
+      },
+      {
+        "id": "v2-guest",
+        "version": "1.0.0",
+        "kind": "lua",
+        "state": "loaded",
+        "batch": "none",
+        "order": 3,
+        "hooks_disabled": false,
+        "declared_abi": null,
+        "actual_abi": null,
+        "capabilities": {
+          "required": [],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 0
+        }
+      }
+    ],
+    "registrations": [],
+    "claims": [],
+    "conflicts": [
+      {
+        "kind": "content_claim",
+        "earlier": "v2-owner",
+        "owner": "v2-guest",
+        "type": "item",
+        "id": 29185,
+        "reserved": true,
+        "key": "v2-owner/item/scale"
+      }
+    ],
+    "hook_order": [],
+    "identity": {
+      "mapping_version": 1,
+      "digest": "sha256:c86b70ed621f6c237d830749eee35dfd",
+      "implemented": true,
+      "entries": [
+        {
+          "owner": "v2-owner",
+          "kind": "item",
+          "id": 29185,
+          "key": "v2-owner/item/scale",
+          "status": "orphan",
+          "aliases": [
+            "v2-owner:scale"
+          ],
+          "legacy_ids": [],
+          "content_hash": "sha256:0b8150456bca2060d7f667c4792850bd"
+        }
+      ],
+      "conflicts": [
+        {
+          "class": "numeric",
+          "kind": "item",
+          "id": 29185,
+          "owners": [
+            "v2-owner",
+            "v2-guest"
+          ]
+        }
+      ],
+      "unresolved": []
+    },
+    "resources": {
+      "effects_owners": [],
+      "guest_blocks": 0,
+      "ldn_sockets": [],
+      "claims": 0,
+      "instances": 0,
+      "stage_hooks": 2,
+      "content_batches": 0
+    },
+    "formats": {
+      "content": 1,
+      "wid": 2
+    },
+    "handshake": {
+      "enabled": true,
+      "protocol": 1,
+      "instance": "0x0000000000000000",
+      "peers": [],
+      "stats": {
+        "hello_tx": 0,
+        "hello_rx": 0,
+        "drops": 0,
+        "malformed": 0
+      }
+    }
+  },
+  "handshake_off": {
+    "format": "mhguxx-rm-compat",
+    "schema": 2,
+    "launcher": "1.1-preview",
+    "platform": "windows",
+    "game": "1.4.0",
+    "api": 1,
+    "native_abi": 18,
+    "hook_stats": false,
+    "host": {
+      "api": 1,
+      "native_abi": 18,
+      "abi_min": 13,
+      "abi_max": 18,
+      "platform": "windows",
+      "game": "1.4.0",
+      "effects": true,
+      "capabilities": [
+        {
+          "id": 1,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 2,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 3,
+          "supported": 0,
+          "version": 0,
+          "flags": 0
+        },
+        {
+          "id": 4,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        },
+        {
+          "id": 5,
+          "supported": 1,
+          "version": 1,
+          "flags": 1
+        },
+        {
+          "id": 6,
+          "supported": 1,
+          "version": 1,
+          "flags": 0
+        }
+      ]
+    },
+    "modules": [
+      {
+        "id": "v17-probe",
+        "version": "1.0.0",
+        "kind": "native",
+        "state": "loaded",
+        "batch": "none",
+        "order": 1,
+        "hooks_disabled": false,
+        "native_abi": 17,
+        "declared_abi": {
+          "min": 17,
+          "max": 17
+        },
+        "actual_abi": 17,
+        "capabilities": {
+          "required": [],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 0
+        }
+      },
+      {
+        "id": "v18-probe",
+        "version": "1.0.0",
+        "kind": "native",
+        "state": "loaded",
+        "batch": "none",
+        "order": 2,
+        "hooks_disabled": false,
+        "native_abi": 18,
+        "declared_abi": {
+          "min": 18,
+          "max": 18
+        },
+        "actual_abi": 18,
+        "capabilities": {
+          "required": [
+            {
+              "id": 1,
+              "min": 1
+            },
+            {
+              "id": 2,
+              "min": 1
+            }
+          ],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 0
+        }
+      },
+      {
+        "id": "v2-owner",
+        "version": "1.0.0",
+        "kind": "lua",
+        "state": "loaded",
+        "batch": "none",
+        "order": 3,
+        "hooks_disabled": false,
+        "declared_abi": null,
+        "actual_abi": null,
+        "capabilities": {
+          "required": [],
+          "optional": [],
+          "missing": []
+        },
+        "registration": {
+          "batch": "none",
+          "accepted": 0,
+          "rejected": 0,
+          "rc": 0
+        },
+        "identity": {
+          "claims": 1
+        }
+      }
+    ],
+    "registrations": [],
+    "claims": [
+      {
+        "owner": "v2-owner",
+        "type": "item",
+        "id": 29185
+      }
+    ],
+    "conflicts": [],
+    "hook_order": [],
+    "identity": {
+      "mapping_version": 1,
+      "digest": "sha256:c86b70ed621f6c237d830749eee35dfd",
+      "implemented": true,
+      "entries": [
+        {
+          "owner": "v2-owner",
+          "kind": "item",
+          "id": 29185,
+          "key": "v2-owner/item/scale",
+          "status": "active",
+          "aliases": [
+            "v2-owner:scale"
+          ],
+          "legacy_ids": [],
+          "content_hash": "sha256:0b8150456bca2060d7f667c4792850bd"
+        }
+      ],
+      "conflicts": [],
+      "unresolved": []
+    },
+    "resources": {
+      "effects_owners": [],
+      "guest_blocks": 0,
+      "ldn_sockets": [],
+      "claims": 1,
+      "instances": 0,
+      "stage_hooks": 2,
+      "content_batches": 0
+    },
+    "formats": {
+      "content": 1,
+      "wid": 2
+    },
+    "handshake": {
+      "enabled": false,
+      "protocol": 1,
+      "instance": "0x0000000000000000",
+      "peers": [],
+      "stats": {
+        "hello_tx": 0,
+        "hello_rx": 0,
+        "drops": 0,
+        "malformed": 0
+      }
+    }
+  }
+}

@@ -53,6 +53,8 @@ V18 不是维护者闭门项目：设计、实现、离线测试、平台实机�
 
 > 想做但不在表里的（例如新 SDK 能力、`map` 72 槽另开 issue、其它 U30/U31 细节）请先在 issue #85 描述场景和验证方法，避免撞车与 ABI 漂移。
 
+> **W13/V2 Windows x64 原生补验（2027-01-02）**：Windows x64 隔离构建（master `a233ccde`，正版 1.4.0）已验证 2 native + 1 Lua 三模组 `compatibility.json` schema 2 全字段、身份映射 v1 重启沿用且五轮逐字节不变、同 ID 改绑 identity 冲突、移除 owner 后他人申请预留号 `reserved=true`/orphan、`MHGU_RM_HANDSHAKE=0` 时 `enabled=false`/`peers=[]`/无 HELLO、五轮正常退出 `shutdown(stage=4)`；五份报告 `rmod_compat.py --strict` 与映射 `rmod_identity.py validate` 全过。初始化前/关闭后 `null` 仍仅离线覆盖；Android/OHOS、双实例与真实 LDN 对端未实机。详见[证据](evidence/2027-01-02-windows-v18-v2.md)。
+
 ### 2.1 待实机验证清单（维护者已实现，等待认领）
 
 **离线/假宿主/模型测试通过 ≠ 实机通过。** 以下都是维护者已合入但**尚未在真实游戏/全部目标平台实机验证**的交付，现按 **V1–V11** 派发认领；认领时在 issue #85 写 `W13 + V编号 + 你有的平台` 即可，可以只领一条或拆成子项。实机验证建议同时覆盖：Windows x64、Android ARM64、OHOS 中你有的平台；至少一种真实游戏流程，并把证据放 `docs/evidence/`。

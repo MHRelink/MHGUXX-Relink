@@ -1,0 +1,249 @@
+# W13/V2 Windows x64 isolated runs — sanitized log excerpts
+# Run dir paths replaced with <isolated-run>/<local-path>; per-process handshake instance IDs omitted.
+
+## base
+[11:56:42.999] [config] mhguxx-relink.ini: windowed 1008x567, 3D 1008x566 (shape 1.778, FOV x1.00, HUD 1.778 wide), 60 fps, vsync low latency, MSAA 1x, FXAA on, AF 1x, face buttons by position, controller on in the background
+[11:56:43.959] [gamelib] <isolated-run>\mhgugame.dll (72695 + 28089 functions)
+[11:56:46.495] [rm] lifecycle stage: register
+[11:56:46.500] [rm:v17-probe] V17PROBE init begin
+[11:56:46.500] [rm:v17-probe] V17PROBE init api_version=17 size=992 sizeof_host=1016
+[11:56:46.500] [rm:v17-probe] V17PROBE ready v17/992
+[11:56:46.500] [rm] v17-probe: native ABI v17 (size=992 declared)
+[11:56:46.501] [rm] loaded v17-probe (V17 Probe 1.0.0) kind=native
+[11:56:46.506] [rm:v18-probe] V18PROBE init begin
+[11:56:46.506] [rm:v18-probe] V18PROBE init api_version=18 size=1016 sizeof_host=1016
+[11:56:46.506] [rm:v18-probe] V18PROBE cap id=0x0001 rc=0 supported=1 version=1 flags=0x0
+[11:56:46.506] [rm:v18-probe] V18PROBE cap id=0x0002 rc=0 supported=1 version=1 flags=0x0
+[11:56:46.506] [rm:v18-probe] V18PROBE cap id=0x0003 rc=0 supported=0 version=0 flags=0x0
+[11:56:46.506] [rm:v18-probe] V18PROBE cap id=0x0006 rc=0 supported=1 version=1 flags=0x0
+[11:56:46.506] [rm:v18-probe] V18PROBE cap id=0xffff rc=0 supported=0 version=0 flags=0x0
+[11:56:46.506] [rm:v18-probe] V18PROBE env rc=0 mode=1 flags=0x0
+[11:56:46.506] [rm:v18-probe] V18PROBE lifecycle_register stage=2 rc=0
+[11:56:46.506] [rm:v18-probe] V18PROBE lifecycle_register stage=3 rc=0
+[11:56:46.506] [rm:v18-probe] V18PROBE lifecycle_register stage=4 rc=0
+[11:56:46.506] [rm:v18-probe] V18PROBE init_end ready_v1=0 state_rc=0 state=1 stage_field=1 reason=
+[11:56:46.506] [rm:v18-probe] V18PROBE init return 0
+[11:56:46.506] [rm] v18-probe: native ABI v18 (size=1016 declared)
+[11:56:46.507] [rm] loaded v18-probe (V18 Probe 1.0.0) kind=native
+[11:56:46.515] [rm:v2-owner] v2-owner claim item 29185 => true err=nil
+[11:56:46.521] [rm:v2-owner] v2-owner meta scale => true err=nil
+[11:56:46.521] [rm:v2-owner] v2-owner meta_get => {"logical_key":"scale","id":"v2-owner:scale"}
+[11:56:46.522] [rm] loaded v2-owner (V2 owner 1.0.0) kind=lua backend=lua54 jit=n/a
+[11:56:46.522] [rm] lifecycle stage: setup
+[11:56:46.522] [rm:v18-probe] V18PROBE lifecycle stage=2 ready_v1=0 state_rc=0 state=2 stage_field=2 reason=
+[11:56:46.522] [rm:v2-owner] stage setup ready=false
+[11:56:46.522] [rm] lifecycle stage: ready
+[11:56:46.522] [rm:v18-probe] V18PROBE lifecycle stage=3 ready_v1=1 state_rc=0 state=3 stage_field=3 reason=
+[11:56:46.522] [rm:v2-owner] stage ready ready=true
+[11:56:46.522] [rm] Runtime Mods: 3 loaded, 0 failed (Lua lua54 + native)
+[11:56:46.522] [rm] Runtime Mods summary: 3 loaded, 0 failed, 0 skipped (disabled), 0 advisory
+[11:56:46.522] [rm] handshake: enabled (protocol 1, UDP port 47360, aux=off, instance <omitted>, detail_log=off)
+[11:57:09.688] [quickhunt] in town
+[11:57:10.726] [overlay] forge closed, settings open
+[11:58:14.543] [rm] wrote compatibility.json
+[11:58:17.802] [overlay] forge closed, settings open
+[11:58:20.320] [exit] code 0 (closed normally)
+[11:58:20.338] [rm] exit: gameplay thread parked at frame boundary
+[11:58:20.354] [rm] handshake: stopped
+[11:58:20.354] [rm] lifecycle stage: shutdown
+[11:58:20.354] [rm:v18-probe] V18PROBE lifecycle stage=4 ready_v1=0 state_rc=0 state=2 stage_field=4 reason=
+[11:58:20.354] [rm:v2-owner] stage shutdown ready=false
+[11:58:20.354] [rm:v18-probe] V18PROBE rmod_shutdown
+
+## restart
+[11:58:58.227] [config] mhguxx-relink.ini: windowed 1008x567, 3D 1008x566 (shape 1.778, FOV x1.00, HUD 1.778 wide), 60 fps, vsync low latency, MSAA 1x, FXAA on, AF 1x, face buttons by position, controller on in the background
+[11:58:59.217] [gamelib] <isolated-run>\mhgugame.dll (72695 + 28089 functions)
+[11:59:02.291] [rm] identity: mapping v1: 1 entries (digest sha256:c86b70ed621f6c237d830749eee35dfd)
+[11:59:02.291] [rm] lifecycle stage: register
+[11:59:02.295] [rm:v17-probe] V17PROBE init begin
+[11:59:02.295] [rm:v17-probe] V17PROBE init api_version=17 size=992 sizeof_host=1016
+[11:59:02.295] [rm:v17-probe] V17PROBE ready v17/992
+[11:59:02.296] [rm] v17-probe: native ABI v17 (size=992 declared)
+[11:59:02.296] [rm] loaded v17-probe (V17 Probe 1.0.0) kind=native
+[11:59:02.301] [rm:v18-probe] V18PROBE init begin
+[11:59:02.301] [rm:v18-probe] V18PROBE init api_version=18 size=1016 sizeof_host=1016
+[11:59:02.301] [rm:v18-probe] V18PROBE cap id=0x0001 rc=0 supported=1 version=1 flags=0x0
+[11:59:02.301] [rm:v18-probe] V18PROBE cap id=0x0002 rc=0 supported=1 version=1 flags=0x0
+[11:59:02.301] [rm:v18-probe] V18PROBE cap id=0x0003 rc=0 supported=0 version=0 flags=0x0
+[11:59:02.301] [rm:v18-probe] V18PROBE cap id=0x0006 rc=0 supported=1 version=1 flags=0x0
+[11:59:02.301] [rm:v18-probe] V18PROBE cap id=0xffff rc=0 supported=0 version=0 flags=0x0
+[11:59:02.301] [rm:v18-probe] V18PROBE env rc=0 mode=1 flags=0x0
+[11:59:02.301] [rm:v18-probe] V18PROBE lifecycle_register stage=2 rc=0
+[11:59:02.301] [rm:v18-probe] V18PROBE lifecycle_register stage=3 rc=0
+[11:59:02.301] [rm:v18-probe] V18PROBE lifecycle_register stage=4 rc=0
+[11:59:02.301] [rm:v18-probe] V18PROBE init_end ready_v1=0 state_rc=0 state=1 stage_field=1 reason=
+[11:59:02.301] [rm:v18-probe] V18PROBE init return 0
+[11:59:02.301] [rm] v18-probe: native ABI v18 (size=1016 declared)
+[11:59:02.302] [rm] loaded v18-probe (V18 Probe 1.0.0) kind=native
+[11:59:02.308] [rm:v2-owner] v2-owner claim item 29185 => true err=nil
+[11:59:02.309] [rm:v2-owner] v2-owner meta scale => true err=nil
+[11:59:02.309] [rm:v2-owner] v2-owner meta_get => {"logical_key":"scale","id":"v2-owner:scale"}
+[11:59:02.310] [rm] loaded v2-owner (V2 owner 1.0.0) kind=lua backend=lua54 jit=n/a
+[11:59:02.310] [rm] lifecycle stage: setup
+[11:59:02.310] [rm:v18-probe] V18PROBE lifecycle stage=2 ready_v1=0 state_rc=0 state=2 stage_field=2 reason=
+[11:59:02.310] [rm:v2-owner] stage setup ready=false
+[11:59:02.310] [rm] lifecycle stage: ready
+[11:59:02.310] [rm:v18-probe] V18PROBE lifecycle stage=3 ready_v1=1 state_rc=0 state=3 stage_field=3 reason=
+[11:59:02.310] [rm:v2-owner] stage ready ready=true
+[11:59:02.310] [rm] Runtime Mods: 3 loaded, 0 failed (Lua lua54 + native)
+[11:59:02.310] [rm] Runtime Mods summary: 3 loaded, 0 failed, 0 skipped (disabled), 0 advisory
+[11:59:02.310] [rm] handshake: enabled (protocol 1, UDP port 47360, aux=off, instance <omitted>, detail_log=off)
+[11:59:25.597] [quickhunt] in town
+[11:59:26.672] [overlay] forge closed, settings open
+[11:59:35.270] [rm] wrote compatibility.json
+[11:59:38.777] [overlay] forge closed, settings open
+[11:59:41.589] [exit] code 0 (closed normally)
+[11:59:41.603] [rm] exit: gameplay thread parked at frame boundary
+[11:59:41.625] [rm] handshake: stopped
+[11:59:41.625] [rm] lifecycle stage: shutdown
+[11:59:41.626] [rm:v18-probe] V18PROBE lifecycle stage=4 ready_v1=0 state_rc=0 state=2 stage_field=4 reason=
+[11:59:41.626] [rm:v2-owner] stage shutdown ready=false
+[11:59:41.626] [rm:v18-probe] V18PROBE rmod_shutdown
+
+## conflict
+[11:59:53.670] [config] mhguxx-relink.ini: windowed 1008x567, 3D 1008x566 (shape 1.778, FOV x1.00, HUD 1.778 wide), 60 fps, vsync low latency, MSAA 1x, FXAA on, AF 1x, face buttons by position, controller on in the background
+[11:59:54.601] [gamelib] <isolated-run>\mhgugame.dll (72695 + 28089 functions)
+[11:59:57.506] [rm] identity: mapping v1: 1 entries (digest sha256:c86b70ed621f6c237d830749eee35dfd)
+[11:59:57.506] [rm] lifecycle stage: register
+[11:59:57.511] [rm:v17-probe] V17PROBE init begin
+[11:59:57.512] [rm:v17-probe] V17PROBE init api_version=17 size=992 sizeof_host=1016
+[11:59:57.512] [rm:v17-probe] V17PROBE ready v17/992
+[11:59:57.512] [rm] v17-probe: native ABI v17 (size=992 declared)
+[11:59:57.512] [rm] loaded v17-probe (V17 Probe 1.0.0) kind=native
+[11:59:57.517] [rm:v18-probe] V18PROBE init begin
+[11:59:57.517] [rm:v18-probe] V18PROBE init api_version=18 size=1016 sizeof_host=1016
+[11:59:57.517] [rm:v18-probe] V18PROBE cap id=0x0001 rc=0 supported=1 version=1 flags=0x0
+[11:59:57.517] [rm:v18-probe] V18PROBE cap id=0x0002 rc=0 supported=1 version=1 flags=0x0
+[11:59:57.517] [rm:v18-probe] V18PROBE cap id=0x0003 rc=0 supported=0 version=0 flags=0x0
+[11:59:57.517] [rm:v18-probe] V18PROBE cap id=0x0006 rc=0 supported=1 version=1 flags=0x0
+[11:59:57.517] [rm:v18-probe] V18PROBE cap id=0xffff rc=0 supported=0 version=0 flags=0x0
+[11:59:57.517] [rm:v18-probe] V18PROBE env rc=0 mode=1 flags=0x0
+[11:59:57.517] [rm:v18-probe] V18PROBE lifecycle_register stage=2 rc=0
+[11:59:57.517] [rm:v18-probe] V18PROBE lifecycle_register stage=3 rc=0
+[11:59:57.517] [rm:v18-probe] V18PROBE lifecycle_register stage=4 rc=0
+[11:59:57.517] [rm:v18-probe] V18PROBE init_end ready_v1=0 state_rc=0 state=1 stage_field=1 reason=
+[11:59:57.517] [rm:v18-probe] V18PROBE init return 0
+[11:59:57.517] [rm] v18-probe: native ABI v18 (size=1016 declared)
+[11:59:57.518] [rm] loaded v18-probe (V18 Probe 1.0.0) kind=native
+[11:59:57.525] [rm:v2-owner] v2-owner claim item 29185 => true err=nil
+[11:59:57.525] [rm:v2-owner] v2-owner meta scale => true err=nil
+[11:59:57.525] [rm] conflict: identity conflict: content item 0x7201 is mapped to key v2-owner/item/scale by owner v2-owner; v2-owner cannot bind key v2-owner/item/other
+[11:59:57.525] [rm] identity conflict: content item 0x7201 is mapped to key v2-owner/item/scale (owner v2-owner); cannot bind key v2-owner/item/other
+[11:59:57.525] [rm:v2-owner] identity test nil identity conflict: content item 0x7201 is mapped to key v2-owner/item/scale (owner v2-owner); cannot bind key v2-owner/item/other
+[11:59:57.526] [rm] loaded v2-owner (V2 owner 1.0.0) kind=lua backend=lua54 jit=n/a
+[11:59:57.526] [rm] lifecycle stage: setup
+[11:59:57.526] [rm:v18-probe] V18PROBE lifecycle stage=2 ready_v1=0 state_rc=0 state=2 stage_field=2 reason=
+[11:59:57.526] [rm] lifecycle stage: ready
+[11:59:57.526] [rm:v18-probe] V18PROBE lifecycle stage=3 ready_v1=1 state_rc=0 state=3 stage_field=3 reason=
+[11:59:57.526] [rm] Runtime Mods: 3 loaded, 0 failed (Lua lua54 + native)
+[11:59:57.526] [rm] Runtime Mods summary: 3 loaded, 0 failed, 0 skipped (disabled), 0 advisory
+[11:59:57.526] [rm] handshake: enabled (protocol 1, UDP port 47360, aux=off, instance <omitted>, detail_log=off)
+[12:00:20.766] [quickhunt] in town
+[12:00:21.648] [overlay] forge closed, settings open
+[12:00:30.192] [rm] wrote compatibility.json
+[12:00:33.652] [overlay] forge closed, settings open
+[12:00:36.500] [exit] code 0 (closed normally)
+[12:00:36.515] [rm] exit: gameplay thread parked at frame boundary
+[12:00:36.540] [rm] handshake: stopped
+[12:00:36.540] [rm] lifecycle stage: shutdown
+[12:00:36.540] [rm:v18-probe] V18PROBE lifecycle stage=4 ready_v1=0 state_rc=0 state=2 stage_field=4 reason=
+[12:00:36.540] [rm:v2-owner] stage shutdown ready=false
+[12:00:36.540] [rm:v18-probe] V18PROBE rmod_shutdown
+
+## reserved
+[12:00:56.415] [config] mhguxx-relink.ini: windowed 1008x567, 3D 1008x566 (shape 1.778, FOV x1.00, HUD 1.778 wide), 60 fps, vsync low latency, MSAA 1x, FXAA on, AF 1x, face buttons by position, controller on in the background
+[12:00:57.350] [gamelib] <isolated-run>\mhgugame.dll (72695 + 28089 functions)
+[12:01:00.236] [rm] identity: mapping v1: 1 entries (digest sha256:c86b70ed621f6c237d830749eee35dfd)
+[12:01:00.236] [rm] lifecycle stage: register
+[12:01:00.242] [rm:v17-probe] V17PROBE init begin
+[12:01:00.242] [rm:v17-probe] V17PROBE init api_version=17 size=992 sizeof_host=1016
+[12:01:00.242] [rm:v17-probe] V17PROBE ready v17/992
+[12:01:00.242] [rm] v17-probe: native ABI v17 (size=992 declared)
+[12:01:00.243] [rm] loaded v17-probe (V17 Probe 1.0.0) kind=native
+[12:01:00.249] [rm:v18-probe] V18PROBE init begin
+[12:01:00.249] [rm:v18-probe] V18PROBE init api_version=18 size=1016 sizeof_host=1016
+[12:01:00.249] [rm:v18-probe] V18PROBE cap id=0x0001 rc=0 supported=1 version=1 flags=0x0
+[12:01:00.249] [rm:v18-probe] V18PROBE cap id=0x0002 rc=0 supported=1 version=1 flags=0x0
+[12:01:00.249] [rm:v18-probe] V18PROBE cap id=0x0003 rc=0 supported=0 version=0 flags=0x0
+[12:01:00.249] [rm:v18-probe] V18PROBE cap id=0x0006 rc=0 supported=1 version=1 flags=0x0
+[12:01:00.249] [rm:v18-probe] V18PROBE cap id=0xffff rc=0 supported=0 version=0 flags=0x0
+[12:01:00.249] [rm:v18-probe] V18PROBE env rc=0 mode=1 flags=0x0
+[12:01:00.249] [rm:v18-probe] V18PROBE lifecycle_register stage=2 rc=0
+[12:01:00.249] [rm:v18-probe] V18PROBE lifecycle_register stage=3 rc=0
+[12:01:00.249] [rm:v18-probe] V18PROBE lifecycle_register stage=4 rc=0
+[12:01:00.249] [rm:v18-probe] V18PROBE init_end ready_v1=0 state_rc=0 state=1 stage_field=1 reason=
+[12:01:00.249] [rm:v18-probe] V18PROBE init return 0
+[12:01:00.249] [rm] v18-probe: native ABI v18 (size=1016 declared)
+[12:01:00.250] [rm] loaded v18-probe (V18 Probe 1.0.0) kind=native
+[12:01:00.256] [rm] conflict: content claim conflict (reserved by mapping): item 0x7201 owner v2-owner key v2-owner/item/scale; rejected mod v2-guest
+[12:01:00.256] [rm] content id item 0x7201 is reserved by mapping for owner v2-owner (key v2-owner/item/scale)
+[12:01:00.256] [rm:v2-guest] reservation nil content id item 0x7201 is reserved by mapping for owner v2-owner (key v2-owner/item/scale)
+[12:01:00.257] [rm] loaded v2-guest (V2 guest 1.0.0) kind=lua backend=lua54 jit=n/a
+[12:01:00.257] [rm] lifecycle stage: setup
+[12:01:00.257] [rm:v18-probe] V18PROBE lifecycle stage=2 ready_v1=0 state_rc=0 state=2 stage_field=2 reason=
+[12:01:00.257] [rm] lifecycle stage: ready
+[12:01:00.257] [rm:v18-probe] V18PROBE lifecycle stage=3 ready_v1=1 state_rc=0 state=3 stage_field=3 reason=
+[12:01:00.257] [rm] Runtime Mods: 3 loaded, 0 failed (Lua lua54 + native)
+[12:01:00.257] [rm] Runtime Mods summary: 3 loaded, 0 failed, 0 skipped (disabled), 0 advisory
+[12:01:00.257] [rm] handshake: enabled (protocol 1, UDP port 47360, aux=off, instance <omitted>, detail_log=off)
+[12:01:23.558] [quickhunt] in town
+[12:01:24.571] [overlay] forge closed, settings open
+[12:01:33.123] [rm] wrote compatibility.json
+[12:01:36.394] [overlay] forge closed, settings open
+[12:01:39.218] [exit] code 0 (closed normally)
+[12:01:39.233] [rm] exit: gameplay thread parked at frame boundary
+[12:01:39.249] [rm] handshake: stopped
+[12:01:39.249] [rm] lifecycle stage: shutdown
+[12:01:39.249] [rm:v18-probe] V18PROBE lifecycle stage=4 ready_v1=0 state_rc=0 state=2 stage_field=4 reason=
+[12:01:39.249] [rm:v2-guest] stage shutdown ready=false
+[12:01:39.249] [rm:v18-probe] V18PROBE rmod_shutdown
+
+## handshake_off
+[12:03:58.465] [config] mhguxx-relink.ini: windowed 1008x567, 3D 1008x566 (shape 1.778, FOV x1.00, HUD 1.778 wide), 60 fps, vsync low latency, MSAA 1x, FXAA on, AF 1x, face buttons by position, controller on in the background
+[12:03:59.483] [gamelib] <isolated-run>\mhgugame.dll (72695 + 28089 functions)
+[12:04:03.237] [rm] identity: mapping v1: 1 entries (digest sha256:c86b70ed621f6c237d830749eee35dfd)
+[12:04:03.237] [rm] lifecycle stage: register
+[12:04:03.242] [rm:v17-probe] V17PROBE init begin
+[12:04:03.242] [rm:v17-probe] V17PROBE init api_version=17 size=992 sizeof_host=1016
+[12:04:03.242] [rm:v17-probe] V17PROBE ready v17/992
+[12:04:03.242] [rm] v17-probe: native ABI v17 (size=992 declared)
+[12:04:03.243] [rm] loaded v17-probe (V17 Probe 1.0.0) kind=native
+[12:04:03.248] [rm:v18-probe] V18PROBE init begin
+[12:04:03.248] [rm:v18-probe] V18PROBE init api_version=18 size=1016 sizeof_host=1016
+[12:04:03.248] [rm:v18-probe] V18PROBE cap id=0x0001 rc=0 supported=1 version=1 flags=0x0
+[12:04:03.248] [rm:v18-probe] V18PROBE cap id=0x0002 rc=0 supported=1 version=1 flags=0x0
+[12:04:03.248] [rm:v18-probe] V18PROBE cap id=0x0003 rc=0 supported=0 version=0 flags=0x0
+[12:04:03.248] [rm:v18-probe] V18PROBE cap id=0x0006 rc=0 supported=1 version=1 flags=0x0
+[12:04:03.248] [rm:v18-probe] V18PROBE cap id=0xffff rc=0 supported=0 version=0 flags=0x0
+[12:04:03.248] [rm:v18-probe] V18PROBE env rc=0 mode=1 flags=0x0
+[12:04:03.248] [rm:v18-probe] V18PROBE lifecycle_register stage=2 rc=0
+[12:04:03.248] [rm:v18-probe] V18PROBE lifecycle_register stage=3 rc=0
+[12:04:03.248] [rm:v18-probe] V18PROBE lifecycle_register stage=4 rc=0
+[12:04:03.248] [rm:v18-probe] V18PROBE init_end ready_v1=0 state_rc=0 state=1 stage_field=1 reason=
+[12:04:03.248] [rm:v18-probe] V18PROBE init return 0
+[12:04:03.248] [rm] v18-probe: native ABI v18 (size=1016 declared)
+[12:04:03.249] [rm] loaded v18-probe (V18 Probe 1.0.0) kind=native
+[12:04:03.258] [rm:v2-owner] v2-owner claim item 29185 => true err=nil
+[12:04:03.258] [rm:v2-owner] v2-owner meta scale => true err=nil
+[12:04:03.258] [rm:v2-owner] v2-owner meta_get => {"logical_key":"scale","id":"v2-owner:scale"}
+[12:04:03.258] [rm] loaded v2-owner (V2 owner 1.0.0) kind=lua backend=lua54 jit=n/a
+[12:04:03.258] [rm] lifecycle stage: setup
+[12:04:03.258] [rm:v18-probe] V18PROBE lifecycle stage=2 ready_v1=0 state_rc=0 state=2 stage_field=2 reason=
+[12:04:03.258] [rm:v2-owner] stage setup ready=false
+[12:04:03.258] [rm] lifecycle stage: ready
+[12:04:03.258] [rm:v18-probe] V18PROBE lifecycle stage=3 ready_v1=1 state_rc=0 state=3 stage_field=3 reason=
+[12:04:03.258] [rm:v2-owner] stage ready ready=true
+[12:04:03.258] [rm] Runtime Mods: 3 loaded, 0 failed (Lua lua54 + native)
+[12:04:03.258] [rm] Runtime Mods summary: 3 loaded, 0 failed, 0 skipped (disabled), 0 advisory
+[12:04:03.258] [rm] handshake: disabled (MHGU_RM_HANDSHAKE=0); no HELLO sent
+[12:04:26.697] [quickhunt] in town
+[12:04:27.605] [overlay] forge closed, settings open
+[12:04:36.160] [rm] wrote compatibility.json
+[12:04:39.625] [overlay] forge closed, settings open
+[12:04:42.422] [exit] code 0 (closed normally)
+[12:04:42.438] [rm] exit: gameplay thread parked at frame boundary
+[12:04:42.459] [rm] handshake: stopped
+[12:04:42.459] [rm] lifecycle stage: shutdown
+[12:04:42.459] [rm:v18-probe] V18PROBE lifecycle stage=4 ready_v1=0 state_rc=0 state=2 stage_field=4 reason=
+[12:04:42.459] [rm:v2-owner] stage shutdown ready=false
+[12:04:42.459] [rm:v18-probe] V18PROBE rmod_shutdown
