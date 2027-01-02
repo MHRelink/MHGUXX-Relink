@@ -18,6 +18,10 @@ bool chat_active(void);
 void chat_position(float *left, float *bottom);
 void chat_set_box(float x0, float y0, float x1, float y1);
 bool chat_in_box(float x, float y);
+// Normalized viewport rects of the Send / Cancel buttons beside the compose box (for touch / mouse clicks).
+// chat_hit_action returns 1 for Send, -1 for Cancel, 0 for neither.
+void chat_set_actions(float sx0, float sy0, float sx1, float sy1, float cx0, float cy0, float cx1, float cy1);
+int chat_hit_action(float x, float y);
 void chat_move(float dx, float dy);
 void chat_save_position(void);
 void chat_tick(struct Cpu *c);                 // game thread, each frame (its input polling): send what was typed

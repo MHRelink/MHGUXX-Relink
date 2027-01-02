@@ -186,6 +186,7 @@ static const TestDef defs_wide[TOUCH_CTL_COUNT] = {
     {"right_stick_toggle", TC, 0.050f, 0.900f, 0.075f, false},
     {"dpad_toggle", TC, -0.050f, 0.900f, 0.075f, false},
     {"lock", TR, 0.200f, 0.500f, 0.048f, false},
+    {"chat", TL, 0.165f, 0.075f, 0.070f, false},
 };
 static const TestDef defs_narrow[TOUCH_CTL_COUNT] = {
     {"stick_l", TL, 0.205f, 0.735f, 0.300f, false}, {"stick_r", TR, 0.500f, 0.735f, 0.240f, false},
@@ -204,6 +205,7 @@ static const TestDef defs_narrow[TOUCH_CTL_COUNT] = {
     {"right_stick_toggle", TC, 0.1033f, 0.900f, 0.070f, false},
     {"dpad_toggle", TC, 0.0283f, 0.900f, 0.070f, false},
     {"lock", TR, 0.200f, 0.500f, 0.048f, false},
+    {"chat", TL, 0.165f, 0.075f, 0.070f, false},
 };
 
 static const TestDef *test_defs(float aspect) { return aspect >= 1.60f ? defs_wide : defs_narrow; }
@@ -303,6 +305,7 @@ static void test_registry_and_names(void) {
     CHECK(!strcmp(touch_control_name(TOUCH_CTL_RSTICK_TOGGLE), "right_stick_toggle"), "right_stick_toggle at its enum");
     CHECK(!strcmp(touch_control_name(TOUCH_CTL_DPAD_TOGGLE), "dpad_toggle"), "dpad_toggle at its enum");
     CHECK(!strcmp(touch_control_name(TOUCH_CTL_LOCK), "lock"), "lock at its enum");
+    CHECK(!strcmp(touch_control_name(TOUCH_CTL_CHAT), "chat"), "chat at its enum");
 }
 
 // The defaults must not overlap each other (height units) and their circles must stay inside the window.
@@ -1028,6 +1031,11 @@ static void test_buttons_and_taps(void) {
     tap_ctl(42, TOUCH_CTL_ANVIL);
     CHECK(frame_zero(&s, -1, false) == TOUCH_WANT_FORGE, "ANVIL tap -> TOUCH_WANT_FORGE");
     CHECK(frame_zero(&s, -1, false) == 0, "TOUCH_WANT_FORGE once");
+
+    // CHAT
+    tap_ctl(420, TOUCH_CTL_CHAT);
+    CHECK(frame_zero(&s, -1, false) == TOUCH_WANT_CHAT, "CHAT tap -> TOUCH_WANT_CHAT");
+    CHECK(frame_zero(&s, -1, false) == 0, "TOUCH_WANT_CHAT once");
 
     // Several taps before the next touch_input: all bits returned together
     tap_ctl(43, TOUCH_CTL_HOME);
@@ -2021,7 +2029,8 @@ static void test_toggle_mode(void) {
           "sticks are hold-only");
     CHECK(!touch_control_can_toggle(TOUCH_CTL_DPAD) && !touch_control_can_toggle(TOUCH_CTL_AUTORUN),
           "D-pad and auto-run are hold-only");
-    CHECK(!touch_control_can_toggle(TOUCH_CTL_HOME) && !touch_control_can_toggle(TOUCH_CTL_LOCK),
+    CHECK(!touch_control_can_toggle(TOUCH_CTL_HOME) && !touch_control_can_toggle(TOUCH_CTL_LOCK) &&
+              !touch_control_can_toggle(TOUCH_CTL_CHAT),
           "tap controls are hold-only");
     CHECK(!touch_control_toggle_mode(TOUCH_CTL_A), "A is hold mode by default");
 

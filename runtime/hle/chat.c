@@ -34,7 +34,12 @@
 #define MSG_NAME       0xau
 
 static atomic_bool g_composing;
-static float g_left = .016f, g_bottom = .74f, g_box[4];  // (above the game's chat window, bottom left)
+#if defined(__ANDROID__) || defined(__OHOS__)
+// On mobile, place the compose box in the upper third so the half-screen soft keyboard does not cover it.
+static float g_left = .04f, g_bottom = .28f, g_box[4], g_send_box[4], g_cancel_box[4];
+#else
+static float g_left = .016f, g_bottom = .74f, g_box[4], g_send_box[4], g_cancel_box[4];  // (above the game's chat window, bottom left)
+#endif
 static bool g_loaded;
 #define POSITION_FILE "chat_box.txt"  // (beside mhguxx-relink.ini)
 
@@ -54,6 +59,19 @@ void chat_position(float *left, float *bottom) {
 void chat_set_box(float x0, float y0, float x1, float y1) { g_box[0] = x0, g_box[1] = y0, g_box[2] = x1, g_box[3] = y1; }
 
 bool chat_in_box(float x, float y) { return x >= g_box[0] && x <= g_box[2] && y >= g_box[1] && y <= g_box[3]; }
+
+void chat_set_actions(float sx0, float sy0, float sx1, float sy1, float cx0, float cy0, float cx1, float cy1) {
+    g_send_box[0] = sx0, g_send_box[1] = sy0, g_send_box[2] = sx1, g_send_box[3] = sy1;
+    g_cancel_box[0] = cx0, g_cancel_box[1] = cy0, g_cancel_box[2] = cx1, g_cancel_box[3] = cy1;
+}
+
+int chat_hit_action(float x, float y) {
+    if (g_send_box[2] > g_send_box[0] && x >= g_send_box[0] && x <= g_send_box[2] && y >= g_send_box[1] && y <= g_send_box[3])
+        return 1;
+    if (g_cancel_box[2] > g_cancel_box[0] && x >= g_cancel_box[0] && x <= g_cancel_box[2] && y >= g_cancel_box[1] && y <= g_cancel_box[3])
+        return -1;
+    return 0;
+}
 
 void chat_move(float dx, float dy) {
     float w = g_box[2] - g_box[0], h = g_box[3] - g_box[1];
