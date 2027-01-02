@@ -1153,8 +1153,20 @@ static bool chat_mouse(const SDL_Event *e) {
     if (w <= 0 || h <= 0) return false;
     switch (e->type) {
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if (e->button.button == SDL_BUTTON_LEFT && chat_in_box(e->button.x / w, e->button.y / h))
-            dragging = true, last_x = e->button.x, last_y = e->button.y;
+        if (e->button.button == SDL_BUTTON_LEFT) {
+            float nx = e->button.x / w, ny = e->button.y / h;
+            int act = chat_hit_action(nx, ny);
+            if (act == 1) {
+                textinput_key(TI_ENTER);
+                return true;
+            }
+            if (act == -1) {
+                textinput_key(TI_CANCEL);
+                return true;
+            }
+            if (chat_in_box(nx, ny))
+                dragging = true, last_x = e->button.x, last_y = e->button.y;
+        }
         return true;
     case SDL_EVENT_MOUSE_MOTION:
         if (dragging) {
@@ -2595,7 +2607,8 @@ void host_input_update(void) {
             lock_on_toggle();
             lock_on_pulse_native();
         }
-        if (want & (TOUCH_WANT_MENU | TOUCH_WANT_FORGE)) {
+        if (want & TOUCH_WANT_CHAT) chat_open();
+        if (want & (TOUCH_WANT_MENU | TOUCH_WANT_FORGE | TOUCH_WANT_CHAT)) {
             touch_fingers_reset();
 #if defined(__ANDROID__) || defined(__OHOS__)
             touch_route_reset();

@@ -202,6 +202,33 @@ void draw_padlock(ImDrawList *dl, float cx, float cy, float s, bool closed, ImU3
     dl->AddLine(P(0.0f, 0.3f), P(0.0f, 0.52f), deep, 0.08f * s);
 }
 
+// A speech-bubble glyph for the touch Chat button, drawn over the active style's stick-base disc.
+void draw_chat_glyph(ImDrawList *dl, float cx, float cy, float r, float alpha) {
+    const float a = std::clamp(alpha, 0.0f, 1.0f);
+    if (a <= 0.0f || r <= 1.0f) return;
+    const float bw = r * 0.54f, bh = r * 0.36f, by = cy - r * 0.06f;
+    const float rounding = std::max(3.0f, r * 0.16f);
+    const float sh = std::max(1.0f, r * 0.04f);
+    const ImU32 shadow = IM_COL32(20, 14, 10, (int)(190 * a));
+    const ImU32 fg = IM_COL32(244, 232, 200, (int)(245 * a));
+    const ImU32 dot = IM_COL32(36, 26, 18, (int)(230 * a));
+    // Drop shadow
+    dl->AddRectFilled(ImVec2(cx - bw + sh, by - bh + sh), ImVec2(cx + bw + sh, by + bh + sh), shadow, rounding);
+    dl->AddTriangleFilled(ImVec2(cx - bw * 0.42f + sh, by + bh - 1.0f + sh),
+                          ImVec2(cx - bw * 0.05f + sh, by + bh - 1.0f + sh),
+                          ImVec2(cx - bw * 0.56f + sh, by + bh + r * 0.24f + sh), shadow);
+    // Bubble body + tail
+    dl->AddRectFilled(ImVec2(cx - bw, by - bh), ImVec2(cx + bw, by + bh), fg, rounding);
+    dl->AddTriangleFilled(ImVec2(cx - bw * 0.42f, by + bh - 1.0f),
+                          ImVec2(cx - bw * 0.05f, by + bh - 1.0f),
+                          ImVec2(cx - bw * 0.56f, by + bh + r * 0.24f), fg);
+    // Three typing dots inside
+    const float dr = std::max(1.5f, r * 0.075f), dx = bw * 0.46f;
+    dl->AddCircleFilled(ImVec2(cx - dx, by), dr, dot, 10);
+    dl->AddCircleFilled(ImVec2(cx, by), dr, dot, 10);
+    dl->AddCircleFilled(ImVec2(cx + dx, by), dr, dot, 10);
+}
+
 // One control at (cx, cy) with radius r (half the icon's square), in display pixels. pressed: the live state; knob
 // offset: the live stick offset (0 for the editor's preview).
 void draw_control(ImDrawList *dl, int ctl, float cx, float cy, float r, int style, float alpha,
@@ -219,6 +246,8 @@ void draw_control(ImDrawList *dl, int ctl, float cx, float cy, float r, int styl
         draw_combo_label(dl, ctl, cx, cy, r, alpha);
     } else if (ctl == TOUCH_CTL_RSTICK_TOGGLE || ctl == TOUCH_CTL_DPAD_TOGGLE) {
         draw_toggle(dl, ctl, cx, cy, half, style, alpha);
+    } else if (ctl == TOUCH_CTL_CHAT) {
+        draw_chat_glyph(dl, cx, cy, half, alpha);
     }
 }
 
@@ -316,6 +345,7 @@ const char *control_label(int ctl) {
     case TOUCH_CTL_RSTICK_TOGGLE: return ed_tr("Right stick toggle");
     case TOUCH_CTL_DPAD_TOGGLE: return ed_tr("D-pad toggle");
     case TOUCH_CTL_LOCK: return ed_tr("Lock large monster");
+    case TOUCH_CTL_CHAT: return ed_tr("Chat");
     default: return "?";
     }
 }

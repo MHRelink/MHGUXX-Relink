@@ -42,6 +42,7 @@ typedef enum {
     TOUCH_CTL_RSTICK_TOGGLE,  // tap: show / hide the on-screen right stick (hidden at start, like the old layout)
     TOUCH_CTL_DPAD_TOGGLE,    // tap: show / hide the D-pad (hidden at start)
     TOUCH_CTL_LOCK,           // tap: toggle the monster lock-on (shown in quests while [Controls] LockOn is on)
+    TOUCH_CTL_CHAT,           // tap: open typed in-game chat (same as "/" on PC; brings up the mobile IME)
     TOUCH_CTL_COUNT
 } TouchControl;
 
@@ -53,6 +54,7 @@ typedef enum {
 #define TOUCH_WANT_SCREENSHOT 2u
 #define TOUCH_WANT_FORGE      4u
 #define TOUCH_WANT_LOCK       8u
+#define TOUCH_WANT_CHAT       16u
 
 typedef struct {
     float x, y;   // centre in window fractions; may extend past the edges

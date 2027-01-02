@@ -45,7 +45,7 @@
 static const char *const s_ctl_names[TOUCH_CTL_COUNT] = {
     "stick_l", "stick_r", "a", "b", "x", "y", "xa", "l", "r", "zl", "zr", "plus", "minus", "dpad", "l3", "r3",
     "autorun", "home", "capture", "anvil",
-    "combo1", "combo2", "combo3", "combo4", "combo5", "combo6", "right_stick_toggle", "dpad_toggle", "lock",
+    "combo1", "combo2", "combo3", "combo4", "combo5", "combo6", "right_stick_toggle", "dpad_toggle", "lock", "chat",
 };
 
 // touch.txt keys of the HUD parts' manual offsets, indexed by HUD_TOUCH_* (runtime/hud_touch.h).
@@ -112,6 +112,8 @@ static const TouchDefault s_defaults_wide[TOUCH_CTL_COUNT] = {
     {ANCHOR_CENTER, -0.050f, 0.900f, 0.075f, false},
     // monster lock-on button (in quests while LockOn is on): 0.20 height units from the right edge, mid height
     {ANCHOR_RIGHT, 0.200f, 0.500f, 0.048f, false},
+    // in-game chat button: beside home at top-left (tap opens typed chat + system soft keyboard)
+    {ANCHOR_LEFT, 0.165f, 0.075f, 0.070f, false},
 };
 static const TouchDefault s_defaults_narrow[TOUCH_CTL_COUNT] = {
     // stick_l, stick_r
@@ -151,6 +153,7 @@ static const TouchDefault s_defaults_narrow[TOUCH_CTL_COUNT] = {
     {ANCHOR_CENTER, 0.1033f, 0.900f, 0.070f, false},
     {ANCHOR_CENTER, 0.0283f, 0.900f, 0.070f, false},
     {ANCHOR_RIGHT, 0.200f, 0.500f, 0.048f, false},
+    {ANCHOR_LEFT, 0.165f, 0.075f, 0.070f, false},
 };
 
 static const TouchDefault *default_table(float aspect) {
@@ -841,6 +844,7 @@ void touch_finger_up(int finger) {
             case TOUCH_CTL_RSTICK_TOGGLE: touch_set_show(TOUCH_CTL_STICK_R, !s_show_rstick); break;
             case TOUCH_CTL_DPAD_TOGGLE: touch_set_show(TOUCH_CTL_DPAD, !s_show_dpad); break;
             case TOUCH_CTL_LOCK: s_wants |= TOUCH_WANT_LOCK; break;
+            case TOUCH_CTL_CHAT: s_wants |= TOUCH_WANT_CHAT; break;
             case TOUCH_CTL_HOME: s_wants |= TOUCH_WANT_MENU; break;
             case TOUCH_CTL_CAPTURE: s_wants |= TOUCH_WANT_SCREENSHOT; break;
             case TOUCH_CTL_ANVIL: s_wants |= TOUCH_WANT_FORGE; break;

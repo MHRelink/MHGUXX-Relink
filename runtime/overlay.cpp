@@ -1348,6 +1348,40 @@ static void draw_chat(const char *line, uint64_t now, float scale) {
     }
     ImU32 ink = theme == THEME_GOLD ? IM_COL32(242, 216, 170, 255) : IM_COL32(244, 247, 252, 255);
     dl->AddText(font, size, ImVec2(p0.x + bar + pad, p0.y + pad), ink, text.c_str(), nullptr, wrap);
+    // Touch/mouse action pills (Send / Cancel) to the right of the compose box so mobile users are never stuck
+    // if their soft keyboard lacks an Enter/Send key or they want to dismiss the box cleanly.
+    const char *send_lbl = "OK";
+    const char *cancel_lbl = settings_text(settings_panel_language(), "Cancel");
+    float btn_fs = size * 0.88f, gap = 6 * scale, bpad = 10 * scale;
+    ImVec2 s_ts = font->CalcTextSizeA(btn_fs, FLT_MAX, 0.0f, send_lbl);
+    ImVec2 c_ts = font->CalcTextSizeA(btn_fs, FLT_MAX, 0.0f, cancel_lbl);
+    float bh = std::max(h, btn_fs + 2 * pad);
+    float sw = std::max(s_ts.x + 2 * bpad, 52 * scale);
+    float cw = std::max(c_ts.x + 2 * bpad, 52 * scale);
+    float by0 = bottom - bh, by1 = bottom;
+    // Place beside the box if there is room, otherwise directly below it.
+    float sx0 = p1.x + gap, sy0 = by0;
+    if (sx0 + sw + gap + cw > vp->WorkPos.x + vp->WorkSize.x - gap) {
+        sx0 = p0.x;
+        sy0 = bottom + gap;
+        by0 = sy0;
+        by1 = sy0 + bh;
+    }
+    ImVec2 sp0(sx0, by0), sp1(sx0 + sw, by1);
+    ImVec2 cp0(sp1.x + gap, by0), cp1(sp1.x + gap + cw, by1);
+    ImU32 send_bg = theme == THEME_GOLD ? IM_COL32(168, 122, 48, 240)
+                  : theme == THEME_HUNTER ? IM_COL32(66, 124, 46, 240) : IM_COL32(42, 118, 168, 240);
+    ImU32 cancel_bg = theme == THEME_GOLD ? IM_COL32(68, 46, 34, 236)
+                    : theme == THEME_HUNTER ? IM_COL32(110, 32, 28, 236) : IM_COL32(40, 48, 62, 236);
+    float br = theme == THEME_HUNTER ? 0.0f : 6 * scale;
+    dl->AddRectFilled(sp0, sp1, send_bg, br);
+    dl->AddRectFilled(cp0, cp1, cancel_bg, br);
+    dl->AddText(font, btn_fs, ImVec2(sp0.x + (sw - s_ts.x) * 0.5f, sp0.y + (bh - s_ts.y) * 0.5f), ink, send_lbl);
+    dl->AddText(font, btn_fs, ImVec2(cp0.x + (cw - c_ts.x) * 0.5f, cp0.y + (bh - c_ts.y) * 0.5f), ink, cancel_lbl);
+    chat_set_actions((sp0.x - vp->WorkPos.x) / vp->WorkSize.x, (sp0.y - vp->WorkPos.y) / vp->WorkSize.y,
+                     (sp1.x - vp->WorkPos.x) / vp->WorkSize.x, (sp1.y - vp->WorkPos.y) / vp->WorkSize.y,
+                     (cp0.x - vp->WorkPos.x) / vp->WorkSize.x, (cp0.y - vp->WorkPos.y) / vp->WorkSize.y,
+                     (cp1.x - vp->WorkPos.x) / vp->WorkSize.x, (cp1.y - vp->WorkPos.y) / vp->WorkSize.y);
 }
 
 // The battery's charge, "87%" ("87% +" while charging); false when there is no battery to tell of (a desktop PC). Asked

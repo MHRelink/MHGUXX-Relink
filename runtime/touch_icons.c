@@ -228,6 +228,7 @@ bool touch_icon_for_control(int ctl, const TouchIconState *state, char *out, siz
     case TOUCH_CTL_RSTICK_TOGGLE: return set_icon_name(out, size, "stick-base");  // (the HUD overlays the knob/slash)
     case TOUCH_CTL_DPAD_TOGGLE: return set_icon_name(out, size, "dpad");
     case TOUCH_CTL_LOCK: return set_icon_name(out, size, "lock");  // (the HUD uses lock / lock-on for the state)
+    case TOUCH_CTL_CHAT: return set_icon_name(out, size, "stick-base");  // (the HUD draws a speech bubble over this base)
     case TOUCH_CTL_COMBO1:
     case TOUCH_CTL_COMBO2:
     case TOUCH_CTL_COMBO3:

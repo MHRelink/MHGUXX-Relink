@@ -132,7 +132,7 @@ static void test_control_rules(void) {
         { TOUCH_CTL_HOME, "home" }, { TOUCH_CTL_CAPTURE, "capture" }, { TOUCH_CTL_ANVIL, "anvil" },
         { TOUCH_CTL_COMBO1, "stick-base" }, { TOUCH_CTL_COMBO6, "stick-base" },
         { TOUCH_CTL_RSTICK_TOGGLE, "stick-base" }, { TOUCH_CTL_DPAD_TOGGLE, "dpad" },
-        { TOUCH_CTL_LOCK, "lock" },
+        { TOUCH_CTL_LOCK, "lock" }, { TOUCH_CTL_CHAT, "stick-base" },
     };
     char want[64];
 
