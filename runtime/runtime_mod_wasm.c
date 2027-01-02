@@ -10,6 +10,7 @@
 #include "runtime_mod_internal.h"
 #include "touch_track.h"
 #include "runtime_mod_wasm.h"
+#include "runtime_mod_effects.h"
 
 #ifdef RM_USE_WAMR
 #include "wasm_export.h"
@@ -25,11 +26,15 @@ typedef struct {
     wasm_exec_env_t env;
     uint8_t *raw;  // WASM loader keeps pointers into the input buffer (export names): keep until unload
     RmMod *owner;
+    uint32_t camera_offset;
+    uint32_t fx_offset;
+    wasm_function_inst_t fx_complete;
     pthread_t init_thread;
     uint64_t gen;
 } RmWasm;
 
 static __thread RmWasm *g_wasm;  // the wasm module whose import/callback is running (game thread)
+static void fx_init(RmWasm *w);
 static __thread const RmHudFrame *g_hud;
 static __thread RmErrorCapture *g_registration_error;
 static uint64_t g_wasm_gen;
@@ -2443,6 +2448,37 @@ static int wasm_enter(RmWasm *w, wasm_exec_env_t env, wasm_function_inst_t fn,
     return ok;
 }
 
+// Optional () -> i32 export. Keep only the offset across guest calls and
+// memory.grow. Old hosts need no matching import to load the same module.
+static void wasm_camera_init(RmWasm *w) {
+    wasm_function_inst_t fn = wasm_runtime_lookup_function(w->inst, "rmod_camera_v1");
+    if (!fn || wasm_func_get_param_count(fn, w->inst) ||
+        wasm_func_get_result_count(fn, w->inst) != 1) return;
+    wasm_valkind_t type;
+    wasm_func_get_result_types(fn, w->inst, &type);
+    if (type != WASM_I32) return;
+    uint32_t argv[4] = {0};
+    if (!wasm_enter(w, w->env, fn, 0, argv, NULL)) {
+        wasm_runtime_clear_exception(w->inst);
+        return;
+    }
+    if (argv[0] & 7) return;
+    const RmCameraV1 *p = wasm_buffer(w, argv[0], sizeof *p);
+    if (p && p->size == sizeof *p && p->version == 1 && !rm_host_camera_watch(w->owner))
+        w->camera_offset = argv[0];
+}
+
+static void wasm_camera_frame(RmWasm *w) {
+    RmCameraV1 *p = wasm_buffer(w, w->camera_offset, sizeof *p);
+    if (!p || p->size != sizeof *p || p->version != 1) {
+        w->camera_offset = 0;
+        return;
+    }
+    RmCameraV1 copy = {.size = sizeof copy, .version = 1};
+    rm_host_camera_read(w->owner, &copy);
+    memcpy(p, &copy, sizeof copy);
+}
+
 int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
     if (wamr_ensure(err, errsz) != 0) return -1;
     FILE *f = fopen(mod->wasm_path, "rb");
@@ -2482,9 +2518,19 @@ int rm_wasm_init(RmMod *mod, char *err, size_t errsz) {
     return 0;
 }
 
+// Optional manifests can select assets (or opt out) based on persisted
+// settings. Probe once after apply_config, before the first event.
+void rm_wasm_start_services(RmMod *mod) {
+    RmWasm *w = mod->wasm_priv;
+    if (!w) return;
+    fx_init(w);
+    wasm_camera_init(w);
+}
+
 void rm_wasm_close(RmMod *mod) {
     RmWasm *w = (RmWasm *)mod->wasm_priv;
     if (!w) return;
+    rm_script_fx_close(mod);
     if (g_wasm == w) g_wasm = NULL;
     if (w->env) wasm_runtime_destroy_exec_env(w->env);
     if (w->inst) wasm_runtime_deinstantiate(w->inst);
@@ -2543,6 +2589,8 @@ static int wasm_call(RmWasm *w, void *fn, uint32_t arg, uint32_t *ret, char *err
     if (ret) *ret = argv[0];
     return 0;
 }
+
+#include "runtime_mod_wasm_effects.inc"
 
 static void wasm_update(const RmHostApi *api, void *user, float dt) {
     (void)api;
@@ -2612,13 +2660,18 @@ int rm_wasm_call_hud(RmMod *mod, void *fn, const RmHudFrame *frame, char *err, s
 int rm_wasm_call_event(RmMod *mod, void *fn, int kind, char *err, size_t errsz) {
     RmWasm *w = (RmWasm *)mod->wasm_priv;
     if (!w || !fn) { snprintf(err, errsz, "wasm function missing"); return -1; }
-    return wasm_call(w, fn, (uint32_t)kind, NULL, err, errsz);
+    if (kind == 1 && w->camera_offset) wasm_camera_frame(w);
+    int rc = wasm_call(w, fn, (uint32_t)kind, NULL, err, errsz);
+    if (kind != 1 || !w->fx_offset) return rc;
+    if (rc) { fx_trap(w); return rc; }
+    return fx_flush(w, err, errsz);
 }
 
 #else  // !RM_USE_WAMR
 
 int rm_wasm_available(void) { return 0; }
 int rm_wasm_init(RmMod *mod, char *err, size_t errsz) { (void)mod; snprintf(err, errsz, "WASM backend not built on this platform (Linux desktop only for now)"); return -1; }
+void rm_wasm_start_services(RmMod *mod) { (void)mod; }
 void rm_wasm_close(RmMod *mod) { (void)mod; }
 void *rm_wasm_lookup(RmMod *mod, const char *n) { (void)mod; (void)n; return NULL; }
 int rm_wasm_call_hook(RmMod *mod, void *fn, uint32_t c, int p, char *err, size_t n) { (void)mod; (void)fn; (void)c; (void)p; snprintf(err, n, "WASM backend not built"); return -1; }

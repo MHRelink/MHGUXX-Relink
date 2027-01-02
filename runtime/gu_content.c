@@ -531,6 +531,10 @@ static uint32_t apply(Cpu *c, const char *json, uint32_t size) {
     return 0;
 }
 
+static bool r3_target_shortcuts;
+
+bool gu_content_r3_target_active(void) { return r3_target_shortcuts; }
+
 static void app_run(Cpu *c) {
     // Single shot on the initialized game thread, before any resource tables are loaded.
     fnhook_set_outer(APP_RUN, 0);
@@ -542,7 +546,8 @@ static void app_run(Cpu *c) {
     bool mixed = forge_has_legacy_sdk();
     if (pending && !c->r[0] && mixed) {
         guest_call(c, image.compat);  // r0 = 0: preflight only; no public descriptors yet
-        if (c->r[0]) LOG("[gu] SDK service collision; keeping legacy provider\n");
+        if (!c->r[0]) r3_target_shortcuts = true;
+        else LOG("[gu] SDK service collision; keeping legacy provider\n");
     }
     runtime_mods_content_drain(c, pending && !c->r[0] ? apply : NULL);
     // Legacy preflight can also scan quests. If the built-in provider was

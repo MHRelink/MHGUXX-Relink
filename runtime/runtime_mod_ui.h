@@ -25,6 +25,7 @@ enum {
     RM_UI_TEXT = 6,
     RM_UI_FLOAT = 7,
     RM_UI_ORDER = 8,  // adjust by a signed row offset; applies on restart
+    RM_UI_SETTING_GROUP = 9,  // collapsible heading in an individual mod's Settings view
 };
 
 typedef struct RmUiRow {

@@ -184,3 +184,7 @@ or the controller's Cancel move one level back through the cloud pages. On Andro
 `MHGUActivity.openCloud()` through JNI, which starts `CloudActivity` with the current save's `system` file path; the
 activity handles its own UI and returns to the game. The guide, directory conventions, credentials handling and tests
 are in [cloud/README.md](../cloud/README.md).
+
+## Runtime Mod settings groups
+
+In **F1 → Mods → Runtime Mods → a mod → Settings**, a category with a triangle can be opened or closed by clicking, tapping or pressing Confirm. Left closes a focused category and Right opens it. Frequently used settings may appear above the categories. Expand or collapse a category without changing the current settings draft. Mods can declare categories in [`settings_groups.ini`](RUNTIME-MODS-API.md).

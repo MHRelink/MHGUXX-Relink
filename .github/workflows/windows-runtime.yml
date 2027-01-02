@@ -20,6 +20,9 @@ on:
     paths:
       - '.github/workflows/windows-runtime.yml'
       - 'Makefile'
+      - 'third_party/wamr/core/shared/platform/windows/**'
+      - 'scripts/wamr-windows/**'
+      - 'tests/test_wamr_windows.c'
       - 'scripts/ci-effects.sh'
       - 'runtime/effects/**'
       - 'runtime/mod_native_effects.h'

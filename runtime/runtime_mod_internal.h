@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "mod_api.h"
+#include "mod_camera.h"
 #include "mod_native_resources.h"
 #include "mod_ldn_status.h"
 #include "net/ldn_mod.h"
@@ -24,6 +25,7 @@
 typedef struct RmHost RmHost;
 typedef struct RmCall RmCall;
 typedef struct RmMod RmMod;
+typedef struct RmSettingGroups RmSettingGroups;
 
 // permission bits
 enum {
@@ -37,7 +39,7 @@ enum {
 
 struct RmMod {
     RmHost *host;
-    char id[32];
+    char id[64];
     char name[64];
     char version[16];
     char dir[PATH_MAX];
@@ -50,6 +52,7 @@ struct RmMod {
     int timeout_ms;
     uint32_t perms;
     void *lua_priv;
+    struct RmScriptFx *effects;  // private playback client (Lua or WASM only)
     // B layer (kind=native): shared library, optional rmod_shutdown, per-mod RmHostApi copy
     int is_native;
     int is_wasm;
@@ -63,7 +66,9 @@ struct RmMod {
     uint32_t native_abi_min, native_abi_max;  // manifest/export declared range; 0 = unspecified
     uint32_t native_abi_version;               // view actually passed to rmod_init (13 or 17)
     char *locales[8];  // locales/<code>.ini contents, or NULL
+    RmSettingGroups *setting_groups;
     int active, failed;
+    bool camera_watch;
     int error_count;
     int hooks_disabled;
     int rollback_done;
@@ -187,6 +192,7 @@ typedef struct RmSetting {
     RmMod *mod;
     RmSettingSpec spec;
     int page_index;
+    int group;  // settings_groups.ini index plus one, or zero for a top-level row
     int bval, bdef, bsaved;
     long ival, idef, isaved;
     double fval, fdef, fsaved;
@@ -277,6 +283,8 @@ int rm_host_net_ldn_close(RmMod *mod, int handle);
 int rm_host_net_ldn_status(RmMod *mod, RmNetLdnStatusV1 *out);
 bool rm_ldn_quest_state(unsigned *pending);
 int rm_host_quest_party(RmMod *mod, RmQuestPartyV1 *out);
+__attribute__((visibility("hidden"))) int rm_host_camera_watch(RmMod *mod);
+__attribute__((visibility("hidden"))) int rm_host_camera_read(RmMod *mod, RmCameraV1 *out);
 void rm_net_ldn_drop_owner(RmMod *mod);
 int rm_host_save_exists(const char *rel);
 int rm_host_save_tx_begin(void);

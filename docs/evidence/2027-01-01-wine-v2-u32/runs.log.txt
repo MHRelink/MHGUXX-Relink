@@ -1,0 +1,220 @@
+=== base ===
+[11:07:12.003] [rm] lifecycle stage: register
+[11:07:12.004] [rm:hunt-collections] Hunt Collections ready (private Pub menu, ABI 17)
+[11:07:12.004] [rm] loaded hunt-collections (怪猎任务合集 / Hunt Collections 1.3.0) kind=native
+[11:07:12.036] [rm] loaded v2-owner (V2 owner 1.0.0) kind=lua backend=lua54 jit=n/a
+[11:07:12.036] [rm] lifecycle stage: setup
+[11:07:12.036] [rm:v2-owner] setup hunt-collections setup false nil nil
+[11:07:12.036] [rm:v2-owner] setup anjanath-lab setup false nil nil
+[11:07:12.036] [rm:v2-owner] setup v2-owner setup false nil nil
+[11:07:12.036] [rm] Runtime Mods: 3 loaded, 0 failed (Lua lua54 + native)
+[11:07:12.036] [rm] handshake: enabled (protocol 1, UDP port 47360, instance [omitted], detail_log=on)
+[11:07:12.588] [rm] register_content anjanath-lab: registered (rc=0)
+[11:07:12.588] [rm] lifecycle stage: ready
+[11:07:12.588] [rm:v2-owner] ready hunt-collections ready true nil nil
+[11:07:12.588] [rm:v2-owner] ready anjanath-lab ready true nil nil
+[11:07:12.588] [rm:v2-owner] ready v2-owner ready true nil nil
+[11:07:56.301] [quickhunt] in town
+[11:08:23.475] [rm] wrote compatibility.json
+[11:09:01.300] [rm:hunt-collections] route anjanath-lab quest=12000100 species=180 mh.modern stars=3 map=17
+[11:09:01.300] [rm] conflict: AROUND short-circuit at 005bb318 by hunt-collections: remaining handlers/original skipped
+[11:09:36.550] [rm:hunt-collections] Pub native=5 visible=1/1 star rows=1,0
+[11:09:36.550] [rm:hunt-collections] mh.modern cleared=0/1 G=0
+[11:09:59.424] [rm:hunt-collections] Pub native=5 visible=1/1 star rows=1,0
+[11:09:59.424] [rm:hunt-collections] mh.modern cleared=0/1 G=0
+[11:10:07.710] [rm] conflict: AROUND short-circuit at 009838c0 by hunt-collections: remaining handlers/original skipped
+[11:10:08.810] [rm:hunt-collections] open mh.modern total=1 first=12000100
+[11:10:08.810] [rm] conflict: AROUND short-circuit at 00984b6c by hunt-collections: remaining handlers/original skipped
+[11:10:08.810] [rm] conflict: AROUND short-circuit at 0074b994 by hunt-collections: remaining handlers/original skipped
+[11:10:28.586] [exit] code 0 (closed normally)
+[11:10:28.587] [rm] handshake: stopped
+[11:10:28.587] [rm] lifecycle stage: shutdown
+[11:10:28.587] [rm:v2-owner] shutdown hunt-collections setup false nil nil
+[11:10:28.587] [rm:v2-owner] shutdown anjanath-lab setup false nil nil
+[11:10:28.587] [rm:v2-owner] shutdown v2-owner setup false nil nil
+
+=== reverse ===
+[11:10:41.693] [rm] lifecycle stage: register
+[11:10:41.716] [rm:hunt-collections] Hunt Collections ready (private Pub menu, ABI 17)
+[11:10:41.716] [rm] loaded hunt-collections (怪猎任务合集 / Hunt Collections 1.3.0) kind=native
+[11:10:41.716] [rm] loaded v2-owner (V2 owner 1.0.0) kind=lua backend=lua54 jit=n/a
+[11:10:41.716] [rm] lifecycle stage: setup
+[11:10:41.716] [rm:v2-owner] setup hunt-collections setup false nil nil
+[11:10:41.716] [rm:v2-owner] setup anjanath-lab setup false nil nil
+[11:10:41.716] [rm:v2-owner] setup v2-owner setup false nil nil
+[11:10:41.716] [rm] Runtime Mods: 3 loaded, 0 failed (Lua lua54 + native)
+[11:10:41.716] [rm] handshake: disabled (MHGU_RM_HANDSHAKE=0); no HELLO sent
+[11:10:42.192] [rm] register_content anjanath-lab: registered (rc=0)
+[11:10:42.192] [rm] lifecycle stage: ready
+[11:10:42.192] [rm:v2-owner] ready hunt-collections ready true nil nil
+[11:10:42.192] [rm:v2-owner] ready anjanath-lab ready true nil nil
+[11:10:42.192] [rm:v2-owner] ready v2-owner ready true nil nil
+[11:11:02.035] [quickhunt] in town
+[11:11:04.457] [rm] wrote compatibility.json
+[11:11:14.170] [rm:hunt-collections] route anjanath-lab quest=12000100 species=180 mh.modern stars=3 map=17
+[11:11:14.170] [rm] conflict: AROUND short-circuit at 005bb318 by hunt-collections: remaining handlers/original skipped
+[11:11:20.816] [rm:hunt-collections] Pub native=5 visible=1/1 star rows=1,0
+[11:11:20.816] [rm:hunt-collections] mh.modern cleared=0/1 G=0
+[11:11:25.696] [rm] conflict: AROUND short-circuit at 009838c0 by hunt-collections: remaining handlers/original skipped
+[11:11:26.796] [rm:hunt-collections] open mh.modern total=1 first=12000100
+[11:11:26.796] [rm] conflict: AROUND short-circuit at 00984b6c by hunt-collections: remaining handlers/original skipped
+[11:11:26.796] [rm] conflict: AROUND short-circuit at 0074b994 by hunt-collections: remaining handlers/original skipped
+[11:11:38.966] [hpscale] quest 12000100, 1 hunter(s): monster 0, HP x0.82 (row 24) x 1.00 = x0.820
+[11:12:11.177] [quickhunt] killed monster [omitted]: HP now 1
+[11:14:08.246] [rm:hunt-collections] Pub native=5 visible=1/1 star rows=1,0
+[11:14:08.246] [rm:hunt-collections] mh.modern cleared=1/1 G=0
+[11:15:15.796] [exit] code 0 (closed normally)
+[11:15:15.799] [rm] handshake: stopped
+[11:15:15.799] [rm] lifecycle stage: shutdown
+[11:15:15.799] [rm:v2-owner] shutdown hunt-collections setup false nil nil
+[11:15:15.799] [rm:v2-owner] shutdown anjanath-lab setup false nil nil
+[11:15:15.799] [rm:v2-owner] shutdown v2-owner setup false nil nil
+
+=== conflict ===
+[11:11:42.085] [rm] lifecycle stage: register
+[11:11:42.086] [rm:hunt-collections] Hunt Collections ready (private Pub menu, ABI 17)
+[11:11:42.086] [rm] loaded hunt-collections (怪猎任务合集 / Hunt Collections 1.3.0) kind=native
+[11:11:42.107] [rm] conflict: identity conflict: content item 0x7201 is mapped to key v2-owner/item/scale by owner v2-owner; v2-owner cannot bind key v2-owner/item/other
+[11:11:42.107] [rm:v2-owner] identity test nil identity conflict: content item 0x7201 is mapped to key v2-owner/item/scale (owner v2-owner); cannot bind key v2-owner/item/other
+[11:11:42.107] [rm] loaded v2-owner (V2 owner 1.0.0) kind=lua backend=lua54 jit=n/a
+[11:11:42.107] [rm] lifecycle stage: setup
+[11:11:42.107] [rm:v2-owner] setup hunt-collections setup false nil nil
+[11:11:42.107] [rm:v2-owner] setup anjanath-lab setup false nil nil
+[11:11:42.107] [rm:v2-owner] setup v2-owner setup false nil nil
+[11:11:42.107] [rm] Runtime Mods: 3 loaded, 0 failed (Lua lua54 + native)
+[11:11:42.107] [rm] handshake: enabled (protocol 1, UDP port 47360, instance [omitted], detail_log=on)
+[11:11:42.587] [rm] register_content anjanath-lab: registered (rc=0)
+[11:11:42.587] [rm] lifecycle stage: ready
+[11:11:42.587] [rm:v2-owner] ready hunt-collections ready true nil nil
+[11:11:42.587] [rm:v2-owner] ready anjanath-lab ready true nil nil
+[11:11:42.587] [rm:v2-owner] ready v2-owner ready true nil nil
+[11:12:13.923] [quickhunt] in town
+[11:12:16.393] [rm] wrote compatibility.json
+[11:12:26.005] [rm:hunt-collections] route anjanath-lab quest=12000100 species=180 mh.modern stars=3 map=17
+[11:12:26.005] [rm] conflict: AROUND short-circuit at 005bb318 by hunt-collections: remaining handlers/original skipped
+[11:12:32.182] [rm:hunt-collections] Pub native=5 visible=1/1 star rows=1,0
+[11:12:32.182] [rm:hunt-collections] mh.modern cleared=0/1 G=0
+[11:12:42.262] [exit] code 0 (closed normally)
+[11:12:42.262] [rm] handshake: stopped
+[11:12:42.262] [rm] lifecycle stage: shutdown
+[11:12:42.262] [rm:v2-owner] shutdown hunt-collections setup false nil nil
+[11:12:42.262] [rm:v2-owner] shutdown anjanath-lab setup false nil nil
+[11:12:42.262] [rm:v2-owner] shutdown v2-owner setup false nil nil
+
+=== off ===
+[11:13:11.257] [rm] lifecycle stage: register
+[11:13:11.257] [rm:hunt-collections] Hunt Collections ready (private Pub menu, ABI 17)
+[11:13:11.257] [rm] loaded hunt-collections (怪猎任务合集 / Hunt Collections 1.3.0) kind=native
+[11:13:11.257] [rm] conflict: content claim conflict (reserved by mapping): item 0x7201 owner v2-owner key v2-owner/item/scale; rejected mod v2-guest
+[11:13:11.257] [rm:v2-guest] reservation nil content id item 0x7201 is reserved by mapping for owner v2-owner (key v2-owner/item/scale)
+[11:13:11.257] [rm] loaded v2-guest (V2 guest 1.0.0) kind=lua backend=lua54 jit=n/a
+[11:13:11.257] [rm] lifecycle stage: setup
+[11:13:11.257] [rm:v2-guest] setup hunt-collections setup false nil nil
+[11:13:11.257] [rm:v2-guest] setup anjanath-lab disabled false nil nil
+[11:13:11.257] [rm:v2-guest] setup v2-guest setup false nil nil
+[11:13:11.257] [rm] lifecycle stage: ready
+[11:13:11.257] [rm:v2-guest] ready hunt-collections ready true nil nil
+[11:13:11.257] [rm:v2-guest] ready anjanath-lab disabled false nil nil
+[11:13:11.257] [rm:v2-guest] ready v2-guest ready true nil nil
+[11:13:11.257] [rm] Runtime Mods: 2 loaded, 0 failed (Lua lua54 + native)
+[11:13:11.258] [rm] handshake: enabled (protocol 1, UDP port 47360, instance [omitted], detail_log=on)
+[11:13:37.827] [quickhunt] in town
+[11:13:40.232] [rm] wrote compatibility.json
+[11:14:08.699] [exit] code 0 (closed normally)
+[11:14:08.699] [rm] handshake: stopped
+[11:14:08.699] [rm] lifecycle stage: shutdown
+[11:14:08.700] [rm:v2-guest] shutdown hunt-collections setup false nil nil
+[11:14:08.700] [rm:v2-guest] shutdown anjanath-lab disabled false nil nil
+[11:14:08.700] [rm:v2-guest] shutdown v2-guest setup false nil nil
+
+=== batch ===
+[11:12:08.277] [rm] lifecycle stage: register
+[11:12:08.277] [rm:hunt-collections] Hunt Collections ready (private Pub menu, ABI 17)
+[11:12:08.277] [rm] loaded hunt-collections (怪猎任务合集 / Hunt Collections 1.3.0) kind=native
+[11:12:08.304] [rm] loaded v2-owner (V2 owner 1.0.0) kind=lua backend=lua54 jit=n/a
+[11:12:08.304] [rm] lifecycle stage: setup
+[11:12:08.304] [rm:v2-owner] setup hunt-collections setup false nil nil
+[11:12:08.304] [rm:v2-owner] setup anjanath-lab setup false nil nil
+[11:12:08.304] [rm:v2-owner] setup v2-owner setup false nil nil
+[11:12:08.304] [rm] Runtime Mods: 3 loaded, 0 failed (Lua lua54 + native)
+[11:12:08.304] [rm] handshake: enabled (protocol 1, UDP port 47360, instance [omitted], detail_log=on)
+[11:12:08.789] [rm] register_content anjanath-lab: rejected (rc=2) species 0: invalid RM hooks or missing capability
+[11:12:08.789] [rm] lifecycle stage: ready
+[11:12:08.789] [rm:v2-owner] ready hunt-collections ready true nil nil
+[11:12:08.789] [rm:v2-owner] ready anjanath-lab failed false nil nil
+[11:12:08.789] [rm:v2-owner] ready v2-owner ready true nil nil
+[11:12:39.834] [quickhunt] in town
+[11:12:42.238] [rm] wrote compatibility.json
+[11:12:58.327] [rm:hunt-collections] route anjanath-lab quest=12000100 species=180 mh.modern stars=3 map=17
+[11:13:10.116] [exit] code 0 (closed normally)
+[11:13:10.117] [rm] handshake: stopped
+[11:13:10.117] [rm] lifecycle stage: shutdown
+[11:13:10.117] [rm:v2-owner] shutdown hunt-collections setup false nil nil
+[11:13:10.117] [rm:v2-owner] shutdown anjanath-lab failed false nil nil
+[11:13:10.117] [rm:v2-owner] shutdown v2-owner setup false nil nil
+
+=== map ===
+[11:12:43.627] [rm] lifecycle stage: register
+[11:12:43.628] [rm:hunt-collections] Hunt Collections ready (private Pub menu, ABI 17)
+[11:12:43.628] [rm] loaded hunt-collections (怪猎任务合集 / Hunt Collections 1.3.0) kind=native
+[11:12:43.652] [rm] loaded v2-owner (V2 owner 1.0.0) kind=lua backend=lua54 jit=n/a
+[11:12:43.652] [rm] lifecycle stage: setup
+[11:12:43.652] [rm:v2-owner] setup hunt-collections setup false nil nil
+[11:12:43.652] [rm:v2-owner] setup anjanath-lab setup false nil nil
+[11:12:43.652] [rm:v2-owner] setup v2-owner setup false nil nil
+[11:12:43.652] [rm] Runtime Mods: 3 loaded, 0 failed (Lua lua54 + native)
+[11:12:43.652] [rm] handshake: enabled (protocol 1, UDP port 47360, instance [omitted], detail_log=on)
+[11:12:44.142] [rm] register_content anjanath-lab: registered (rc=0)
+[11:12:44.142] [rm] lifecycle stage: ready
+[11:12:44.142] [rm:v2-owner] ready hunt-collections ready true nil nil
+[11:12:44.142] [rm:v2-owner] ready anjanath-lab ready true nil nil
+[11:12:44.142] [rm:v2-owner] ready v2-owner ready true nil nil
+[11:13:13.827] [quickhunt] in town
+[11:13:16.332] [rm] wrote compatibility.json
+[11:13:26.010] [rm:hunt-collections] route anjanath-lab quest=12000100 species=180 mh.modern stars=3 map=78
+[11:13:26.010] [rm] conflict: AROUND short-circuit at 005bb318 by hunt-collections: remaining handlers/original skipped
+[11:13:50.090] [exit] code 0 (closed normally)
+[11:13:50.091] [rm] handshake: stopped
+[11:13:50.091] [rm] lifecycle stage: shutdown
+[11:13:50.091] [rm:v2-owner] shutdown hunt-collections setup false nil nil
+[11:13:50.091] [rm:v2-owner] shutdown anjanath-lab setup false nil nil
+[11:13:50.091] [rm:v2-owner] shutdown v2-owner setup false nil nil
+
+=== mixed ===
+[11:13:51.380] [rm] lifecycle stage: register
+[11:13:51.404] [rm:hunt-collections] Hunt Collections ready (private Pub menu, ABI 17)
+[11:13:51.404] [rm] loaded hunt-collections (怪猎任务合集 / Hunt Collections 1.3.0) kind=native
+[11:13:51.404] [rm] loaded azure-rathalos (Azure Rathalos 0.4.0) kind=native
+[11:13:51.404] [rm] loaded v2-owner (V2 owner 1.0.0) kind=lua backend=lua54 jit=n/a
+[11:13:51.404] [rm] lifecycle stage: setup
+[11:13:51.404] [rm:v2-owner] setup hunt-collections setup false nil nil
+[11:13:51.404] [rm:v2-owner] setup anjanath-lab setup false nil nil
+[11:13:51.404] [rm:v2-owner] setup azure-rathalos setup false nil nil
+[11:13:51.404] [rm:v2-owner] setup v2-owner setup false nil nil
+[11:13:51.404] [rm] Runtime Mods: 4 loaded, 0 failed (Lua lua54 + native)
+[11:13:51.404] [rm] handshake: enabled (protocol 1, UDP port 47360, instance [omitted], detail_log=on)
+[11:13:51.898] [rm] register_content anjanath-lab: rejected (rc=2) species 0: invalid RM hooks or missing capability
+[11:13:51.899] [rm] register_content azure-rathalos: registered (rc=0)
+[11:13:51.899] [rm] lifecycle stage: ready
+[11:13:51.899] [rm:v2-owner] ready hunt-collections ready true nil nil
+[11:13:51.899] [rm:v2-owner] ready anjanath-lab failed false nil nil
+[11:13:51.899] [rm:v2-owner] ready azure-rathalos ready true nil nil
+[11:13:51.899] [rm:v2-owner] ready v2-owner ready true nil nil
+[11:14:11.705] [quickhunt] in town
+[11:14:14.075] [rm] wrote compatibility.json
+[11:14:20.664] [rm:hunt-collections] route anjanath-lab quest=12000100 species=180 mh.modern stars=3 map=17
+[11:14:20.666] [rm:hunt-collections] route azure-rathalos quest=12000258 species=258 mh.legacy stars=3 map=17
+[11:14:20.666] [rm] conflict: AROUND short-circuit at 005bb318 by hunt-collections: remaining handlers/original skipped
+[11:14:40.855] [rm:hunt-collections] Pub native=5 visible=1/2 star rows=0,1
+[11:14:40.855] [rm:hunt-collections] mh.legacy cleared=0/1 G=1
+[11:14:50.877] [rm] conflict: AROUND short-circuit at 009838c0 by hunt-collections: remaining handlers/original skipped
+[11:14:51.511] [rm:hunt-collections] open mh.legacy total=1 first=12000258
+[11:14:51.511] [rm] conflict: AROUND short-circuit at 00984b6c by hunt-collections: remaining handlers/original skipped
+[11:14:51.511] [rm] conflict: AROUND short-circuit at 0074b994 by hunt-collections: remaining handlers/original skipped
+[11:15:15.793] [exit] code 0 (closed normally)
+[11:15:15.793] [rm] handshake: stopped
+[11:15:15.793] [rm] lifecycle stage: shutdown
+[11:15:15.793] [rm:v2-owner] shutdown hunt-collections setup false nil nil
+[11:15:15.793] [rm:v2-owner] shutdown anjanath-lab failed false nil nil
+[11:15:15.793] [rm:v2-owner] shutdown azure-rathalos setup false nil nil
+[11:15:15.793] [rm:v2-owner] shutdown v2-owner setup false nil nil

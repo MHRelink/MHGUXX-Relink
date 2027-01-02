@@ -20,7 +20,8 @@ typedef struct RmGameplay {
     RmHitDetailV1 dmg_detail, apply_detail;
     struct { RmHitDetailV1 detail; uint32_t attack, owner, target, attack_number, motion_value, attack_kind, attack_type, shooter;
              uint32_t seq, instance, contact_tick; int used; } hit_tracks[8];  // used: 0 free, 1 pending, 2 consumed
-    int nhit_tracks, hit_track_next, hit_track_seq;
+    int nhit_tracks, hit_track_next;
+    uint32_t hit_track_seq;
     struct { RmHitDetailV1 detail; uint32_t enemy, part, damage, kind; uint32_t attack, owner, attack_number, motion_value, attack_kind;
              uint32_t attack_type, shooter, instance, contact_tick, pending_id; int attr, used; } pending_hits[16];
     int npending, pending_next, pending_seq;
@@ -39,6 +40,7 @@ typedef struct RmGameplay {
     int dmg_attacker_slot, dmg_is_local;
 } RmGameplay;
 static RmGameplay G;
+static __thread uint32_t t_contact_seq; // innermost live game.hit on this thread, zero outside
 
 // Keep pending hit / damage-stage snapshot arguments in sync when terminal args change.
 void rm_gameplay_sync_call(uint32_t addr, const uint32_t args[4]) {
@@ -69,14 +71,19 @@ static void hit_player_match(uint32_t owner, int *slot, int *is_local) {
 }
 
 
+static void contact_position(RmHitDetailV1 *d, uint32_t at) {
+    d->flags &= ~RM_HIT_POSITION;
+    memcpy(d->world_pos, G2H(at + 32), sizeof d->world_pos);
+    for (int i = 0; i < 3; i++)
+        if (!(d->world_pos[i] >= -1000000 && d->world_pos[i] <= 1000000)) return;
+    d->flags |= RM_HIT_POSITION;
+}
+
 // 170968 argument seven is the live hurt descriptor. Capture here, never
 // dereference the attack or its owner later at the HP settlement point.
 static RmHitDetailV1 contact_detail(uint32_t at, uint32_t enemy, uint32_t sp) {
     RmHitDetailV1 d = {.size = sizeof d, .version = 1};
-    memcpy(d.world_pos, G2H(at + 32), sizeof d.world_pos);
-    d.flags = RM_HIT_POSITION;
-    for (int i = 0; i < 3; i++)
-        if (!(d.world_pos[i] >= -1000000 && d.world_pos[i] <= 1000000)) d.flags = 0;
+    contact_position(&d, at);
     uint32_t owner = LD32(at + 12);
     int slot, local;
     hit_player_match(owner, &slot, &local);
@@ -210,6 +217,15 @@ static uint32_t inst_cnt_next(uint32_t inst) {
 }
 
 
+int rm_gameplay_hook_save(uint32_t addr, uint32_t *previous) {
+    if (addr != G.track_hit_addr) return 0;
+    *previous = t_contact_seq;
+    t_contact_seq = 0;
+    return 1;
+}
+
+void rm_gameplay_hook_restore(uint32_t previous) { t_contact_seq = previous; }
+
 void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr, uint32_t sp) {
     // P5: track context before any early return (works even when no mod hooks the point itself)
     if (addr) {
@@ -230,7 +246,8 @@ void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr, uint32_t sp) 
                 G.hit_tracks[i].attack_kind = LD8(at + 0x6d);
                 G.hit_tracks[i].attack_type = LD8(at + 0x3a);
                 G.hit_tracks[i].shooter = LD32(at + 0x70);
-                G.hit_tracks[i].seq = ++G.hit_track_seq;
+                if (!++G.hit_track_seq) ++G.hit_track_seq;
+                G.hit_tracks[i].seq = t_contact_seq = G.hit_track_seq;
                 G.hit_tracks[i].contact_tick = G.logic_tick;
                 // instance: new when the attack pointer or its number (+0x34, the per-swing attack number) changes
                 if (!G.attack_seq || at != G.last_attack_ptr || num != G.last_attack_num) {
@@ -261,7 +278,19 @@ void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr, uint32_t sp) 
             G.dmg_attacker_slot = -1; G.dmg_is_local = 0;
             G.dmg_detail = (RmHitDetailV1){.size = sizeof G.dmg_detail, .version = 1};
             if (match >= 0) {
-                if (!extra) G.dmg_detail = G.hit_tracks[match].detail;
+                if (!extra) {
+                    G.dmg_detail = G.hit_tracks[match].detail;
+                    // GU fills the impact inside game.hit. Re-sample only at
+                    // nested damage for this exact contact, never from a
+                    // previous packet retained for delayed attribution.
+                    if (t_contact_seq && t_contact_seq == G.hit_tracks[match].seq) {
+                        uint32_t at = G.hit_tracks[match].attack;
+                        if (kernel_mapped(at, 0x78) && LD32(at + 12) == G.hit_tracks[match].owner &&
+                            LD16(at + 0x34) == G.hit_tracks[match].attack_number)
+                            contact_position(&G.dmg_detail, at);
+                        else G.dmg_detail.flags &= ~RM_HIT_POSITION;
+                    }
+                }
                 G.hit_tracks[match].used = 2;
                 G.dmg_attr = extra ? 2 : 1;
                 G.dmg_contact_tick = G.hit_tracks[match].contact_tick;
@@ -394,7 +423,7 @@ int rm_gameplay_event_names(uint32_t addr, int apply_pending, const char **out, 
     return -1;
 }
 
-void rm_gameplay_reset(void) { memset(&G, 0, sizeof G); }
+void rm_gameplay_reset(void) { memset(&G, 0, sizeof G); t_contact_seq = 0; }
 
 // Register the MHGU 1.4.0 named points with the generic L0 point table (base 0x200000; offsets from main text).
 void rm_gameplay_init(void) {

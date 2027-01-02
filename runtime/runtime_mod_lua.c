@@ -16,6 +16,7 @@
 #include "runtime_mod_internal.h"
 #include "touch_track.h"
 #include "runtime_mod_lua.h"
+#include "runtime_render_hooks.h"
 
 #ifdef RM_USE_LUAJIT
 #include <luajit.h>
@@ -52,6 +53,7 @@ typedef struct {
     RmBudget budgets[8];
     int bdepth;
     int jit_on;
+    int fx_register;
     int monster_ref, update_ref, hud_ref, hook_ref;
     const RmHudFrame *hud;
     RmMonsterHookV1 *hook;
@@ -304,6 +306,7 @@ static int l_setting(lua_State *L, int kind) {
     lua_pushinteger(L, slot + 1);
     return 1;
 }
+static int l_scene_nr_status(lua_State *L) { lua_pushinteger(L, rm_scene_nr_status()); return 1; }
 static int l_reset_settings(lua_State *L) { rm_host_reset_settings(lua_mod(L)); return 0; }
 static int l_setting_bool(lua_State *L) { return l_setting(L, RM_SET_BOOL); }
 static int l_setting_int(lua_State *L) { return l_setting(L, RM_SET_INT); }
@@ -2042,6 +2045,25 @@ static double number_field(lua_State *L, int t, const char *k, int integer) {
     lua_setfield(L, -2, #a); \
 } while (0)
 #define FIELD(x, k) do { lua_pushnumber(L, (x)->k); lua_setfield(L, -2, #k); } while (0)
+static int l_camera_watch(lua_State *L) {
+    if (rm_host_camera_watch(lua_mod(L))) return api_err(L, "camera_watch: registration only");
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int l_camera(lua_State *L) {
+    RmCameraV1 s = {.size = sizeof s, .version = 1};
+    int rc = rm_host_camera_read(lua_mod(L), &s);
+    if (rc < 0) return api_err(L, "camera: register with camera_watch first");
+    if (rc > 0) { lua_pushnil(L); return 1; }
+    const RmCameraV1 *v = &s;
+    lua_createtable(L, 0, 12);
+    FIELD(v, size); FIELD(v, version); FIELD(v, sequence); FIELD(v, present);
+    VECTOR(view); VECTOR(proj); VECTOR(eye); VECTOR(forward); VECTOR(up);
+    FIELD(v, near_z); FIELD(v, far_z); FIELD(v, fovy);
+    return 1;
+}
+
 static int l_guest_arena_stats(lua_State *L) {
     RmGuestArenaStats s = {.size = sizeof s, .version = 1};
     if (rm_host_guest_arena_stats(&s)) return api_err(L, "guest_arena_stats unavailable");
@@ -2171,6 +2193,7 @@ static int l_monster_world_v1(lua_State *L) {
         lua_createtable(L, 0, 8);
         FIELD(e, kind); FIELD(e, hunter); FIELD(e, part); FIELD(e, amount);
         FIELD(e, hitzone); FIELD(e, serial); FIELD(e, reaction);
+        if (e->kind == RM_EVENT_PROJECTILE_HIT) { FIELD(e, source_row); }
         if (e->kind == RM_EVENT_REPLICA) { FIELD(e, slot); FIELD(e, phase); FIELD(e, state); }
         PUSH_VECTOR(e->position); lua_setfield(L, -2, "position"); lua_rawseti(L, -2, i+1);
     }
@@ -2371,6 +2394,11 @@ static int l_monster_action_v1(lua_State *L) {
         float_array(L, 1, "rotation", a.data.grip.rotation, 4);
         float_array(L, 1, "offset", a.data.grip.offset, 3);
         a.data.grip.weight = FLOAT_FIELD(1, weight);
+    } else if (a.kind == RM_ACTION_GRIP_TRACK || a.kind == RM_ACTION_REACTION_TRACK) {
+        a.data.grip_track.track = UINT_FIELD(1, track);
+        a.data.grip_track.sample = FLOAT_FIELD(1, sample);
+        a.data.grip_track.yaw = FLOAT_FIELD(1, yaw);
+        a.data.grip_track.weight = FLOAT_FIELD(1, weight);
     } else if (a.kind == RM_ACTION_AIR_STEP) {
         a.data.air.dy = FLOAT_FIELD(1, dy);
         a.data.air.probe = FLOAT_FIELD(1, probe);
@@ -3060,6 +3088,8 @@ static int l_stage_hook_remove(lua_State *L) {
 
 // ----------------------------------------------------------------------------- sandbox setup
 
+#include "runtime_mod_lua_effects.inc"
+
 static void open_libs(lua_State *L, const char *mod_dir) {
     (void)mod_dir;
     static const luaL_Reg rm_funcs[] = {
@@ -3072,6 +3102,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"config_get_text", l_config_get_text},
         {"config_get_float", l_config_get_float},
         {"reset_settings", l_reset_settings},
+#ifdef MHGU_SCENE_NR_033
+        {"scene_nr_status", l_scene_nr_status},
+#endif
         {"setting_bool", l_setting_bool},
         {"setting_int", l_setting_int},
         {"setting_choice", l_setting_choice},
@@ -3190,6 +3223,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         {"net_close", l_net_close},
         {"net_resolve", l_net_resolve},
         {"quest_party", l_quest_party},
+        {"camera_watch", l_camera_watch}, {"camera", l_camera},
         {"net_ldn_status", l_net_ldn_status},
         {"net_ldn_open", l_net_ldn_open},
         {"net_ldn_send", l_net_ldn_send},
@@ -3266,6 +3300,7 @@ static void open_libs(lua_State *L, const char *mod_dir) {
         lua_pushcfunction(L, r->func);
         lua_setfield(L, -2, r->name);
     }
+    fx_lib(L);
     lua_pushinteger(L, RM_HOOK_BEFORE);
     lua_setfield(L, -2, "BEFORE");
     lua_pushinteger(L, RM_HOOK_AROUND);
@@ -3352,7 +3387,9 @@ static void open_libs(lua_State *L, const char *mod_dir) {
     CONSTANT(ACTION_REACTION_GUARD); CONSTANT(GUARD_FLINCH); CONSTANT(GUARD_SECONDARY);
     CONSTANT(COMBAT_GUARDED); CONSTANT(COMBAT_REACTION);
     lua_pushinteger(L, RM_POSE_CAMERA_V1); lua_setfield(L, -2, "POSE_CAMERA");
-    CONSTANT(ACTION_GRIP_JOINT); CONSTANT(HUNTER_SLAMMED);
+    CONSTANT(ACTION_GRIP_JOINT); CONSTANT(ACTION_GRIP_TRACK); CONSTANT(HUNTER_SLAMMED);
+    CONSTANT(ACTION_REACTION_TRACK); CONSTANT(HUNTER_SOLO); CONSTANT(HUNTER_REACTION_READY);
+    CONSTANT(HUNTER_REACTION_ACTIVE); CONSTANT(HUNTER_STRUGGLE); CONSTANT(HUNTER_COLD_IMMUNE); CONSTANT(HUNTER_HOT_DRINK);
     CONSTANT(ACTION_AIR_STEP); CONSTANT(MONSTER_IN_FLIGHT); CONSTANT(MONSTER_LANDED);
     CONSTANT(ACTION_SLOTS); CONSTANT(ACTION_LIMIT); CONSTANT(ACTION_OVERRIDE);
     CONSTANT(ACTION_PIERCE); CONSTANT(ACTION_IGNORE_TERRAIN);
@@ -3465,7 +3502,9 @@ int rm_lua_init(RmMod *mod, char *err, size_t err_size) {
         return -1;
     }
     budget_push(mod);
+    p->fx_register = 1;
     st = lua_pcall(L, 0, 0, 0);
+    p->fx_register = 0;
     budget_pop(mod);
     if (st != LUA_OK) {
         const char *msg = lua_tostring(L, -1);
@@ -3480,6 +3519,7 @@ int rm_lua_init(RmMod *mod, char *err, size_t err_size) {
 void rm_lua_close(RmMod *mod) {
     RmModLua *p = (RmModLua *)mod->lua_priv;
     if (!p) return;
+    rm_script_fx_close(mod);
     if (p->L) lua_close(p->L);
     free(p);
     mod->lua_priv = NULL;

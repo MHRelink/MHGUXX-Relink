@@ -283,6 +283,7 @@ typedef struct {
     uint8_t game_slot;            // the game's player slot its messages say it has, + 1 (0: not known; see aux_from)
     bool claim_refused;           // it said it is a slot another link holds (aux_from)
     uint64_t mods_free_at;        // its mod lists: when the rate bucket is full again (aux_from)
+    uint64_t hs_free_at;          // its RM handshake F_AUX 0xF0 rate bucket (aux_from)
     bool aux_dropped;             // (for the log: one of its messages was dropped)
     uint8_t account[8], mac[6];   // from its hello (account all zeros: an older build)
 } Link;
@@ -970,6 +971,35 @@ int ldn_players(uint32_t *ips, char (*names)[33], int max) {
     pthread_mutex_unlock(&L.mu);
     return n;
 }
+// Best-effort peer IPv4 for a hub player slot (0..3), never returning our own IP; 0 when unknown/ambiguous.
+// On a station, slot 0 is the hub host (node 0 in NetworkInfo). On the host, direct/LAN stations carry game_slot
+// (slot + 1) once identified. Crossplay/station-to-station slots return 0 so callers fall back cleanly.
+uint32_t ldn_slot_ip(int slot) {
+    if (slot < 0 || slot > 3) return 0;
+    uint32_t ip = 0;
+    pthread_mutex_lock(&L.mu);
+    if (ldn_net_up()) {
+        if (L.state == ST_STATION_CONNECTED && slot == 0) {
+            const uint8_t *nd = node_at(L.info, 0);
+            uint32_t cand = nd[NODE_CONNECTED] ? rd32(nd + NODE_IP) : 0;
+            if (!cand && L.up.alive) cand = L.up.ip;
+            if (cand && cand != L.own_ip) ip = cand;
+        } else if (L.state == ST_AP_CREATED && !L.ryu && !L.room) {
+            int matches = 0;
+            uint32_t cand = 0;
+            for (int i = 1; i < MAX_NODES; i++) {
+                if (!node_at(L.info, i)[NODE_CONNECTED] || !L.nodes[i].alive) continue;
+                if (L.nodes[i].game_slot == (uint8_t)(slot + 1)) {
+                    cand = rd32(node_at(L.info, i) + NODE_IP);
+                    matches++;
+                }
+            }
+            if (matches == 1 && cand && cand != L.own_ip) ip = cand;
+        }
+    }
+    pthread_mutex_unlock(&L.mu);
+    return ip;
+}
 // Is ip a connected peer in our current network? The NetworkInfo node table is authoritative in every transport
 // (a direct/LAN hub fills it when a station joins, a station gets the host's table in its welcome, Ryujinx lobbies
 // come from the server and a room hub syncs it on every membership change); the live links are a fallback while the
@@ -1054,10 +1084,11 @@ static void ryu_xmit(const VPacket *p, const void *data, uint32_t len) {
 void ldn_send(const VPacket *p, const void *data, uint32_t len) {
     // XTH's B-entry quarantine: while a joining player's game boots the host's quest locally, its native protocol
     // is withheld so it cannot disturb the live quest; only the sidecar ports (47321/47322) keep talking.
+    uint16_t hs_port = handshake_udp_port();
     if (quest_B_entry_blocks_native() &&
         !(p->proto == VPROTO_UDP && ((p->src_port == 47321 && p->dst_port == 47321) ||
                                      (p->src_port == 47322 && p->dst_port == 47322) ||
-                                     (p->src_port == RM_HANDSHAKE_UDP_PORT && p->dst_port == RM_HANDSHAKE_UDP_PORT))))
+                                     (p->src_port == hs_port && p->dst_port == hs_port))))
         return;
     if (L.ryu || L.room) { if (ldn_net_up()) ryu_xmit(p, data, len); return; }
     if (L.state == ST_AP_CREATED) { gap_note(&gap_tx, NULL, -1); host_route(0, p, data, len); return; }
@@ -1330,6 +1361,7 @@ static void *station_thread(void *arg) {
             friends_aux_received(buf, (uint32_t)n);
             mods_aux_received(buf, (uint32_t)n);
             voice_aux_received(buf, (uint32_t)n);
+            handshake_aux_received(buf, (uint32_t)n);
             for (int i = 1; i < MAX_NODES; i++)
                 if (i != slot && L.nodes[i].alive) link_send(&L.nodes[i], F_AUX, buf, (uint32_t)n, NULL, 0);
         }
@@ -3492,6 +3524,7 @@ static void *uplink_thread(void *arg) {
             friends_aux_received(buf, (uint32_t)n);
             mods_aux_received(buf, (uint32_t)n);
             voice_aux_received(buf, (uint32_t)n);
+            handshake_aux_received(buf, (uint32_t)n);
         }
     }
     L.uth_run = false;
@@ -4383,6 +4416,15 @@ static bool aux_from(Link *l, int self, const uint8_t *m, int n) {
         if (l->mods_free_at < now) l->mods_free_at = now;
         ok = l->mods_free_at + 1000000000ull <= now + 3000000000ull;
         if (ok) l->mods_free_at += 1000000000ull;
+    }
+    else if (m[0] == 0xF0u) {  // RM handshake F_AUX (W3): 8-byte envelope + frozen RMHS frame, own IP only, 8/s + 16 burst
+        uint64_t now = plat_now_ns();
+        ok = n >= 20 && n <= 1032 && m[1] == 1 && m[2] == 0 && m[3] == 0 && rd32(m + 4) == l->ip;
+        if (ok) {
+            if (l->hs_free_at < now) l->hs_free_at = now;
+            ok = l->hs_free_at + 125000000ull <= now + 2000000000ull;
+            if (ok) l->hs_free_at += 125000000ull;
+        }
     }
     else if (s > 3) ok = false;
     else if (s >= 0) {

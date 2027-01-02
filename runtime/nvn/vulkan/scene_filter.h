@@ -191,6 +191,10 @@ static void scene_filter_copy(VkImage image, uint32_t w, uint32_t h) {
     vk_full_barrier(cb);
 }
 
+#ifdef MHGU_SCENE_NR_033
+#include "scene_nr.h"
+#endif
+
 static bool scene_filter_draw(VkFormat fmt, VkImage image, VkImageView color, VkImageView depth, uint32_t w, uint32_t h) {
     static uint64_t last = UINT64_MAX;
     const RmSceneFilter *rule = rm_scene_filter();
@@ -279,10 +283,20 @@ static bool scene_filter_draw(VkFormat fmt, VkImage image, VkImageView color, Vk
     if (sf.read_color) scene_filter_copy(image, w, h);
     if (sf.normal) args.values[8] = settings[24];
     scene_filter_pass(rp, sf.mix[i], half->view, depth, color, w, h, &args);
+    bool nr_split = false;
+#ifdef MHGU_SCENE_NR_033
+    // NR receives scene RGB and depth, never the overlay. Focus blur follows reconstruction.
+    if (sf.read_color && settings[30] > 0 && settings[31] > 0 && settings[4] == 0 &&
+        settings[25] == 0 && settings[22] == 0 && !strcmp(rule->owner, "diffuse-gi")) {
+        bool drawn = scene_nr_draw(image, color, depth, w, h, &cam, settings, rp, i, &args);
+        nr_split = drawn && settings[30] == 2;
+    }
+#endif
     if (post) {
         SceneConstants final = args;
         memcpy(final.values, settings + 26, 4 * sizeof(float));
         final.values[8] = cam.target_distance;
+        if (nr_split) final.sun[3] = 2;  // keep depth-of-field taps on the correct side
         scene_filter_copy(image, w, h);
         scene_filter_pass(rp, sf.post[i], sf.snapshot.view, depth, color, w, h, &final);
     }

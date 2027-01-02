@@ -90,7 +90,8 @@ class BundledFontsTest(unittest.TestCase):
         catalog = (ROOT / "runtime/settings_locale.h").read_text(encoding="utf-8")
         tables = ["runtime/settings_locale_ja.h", "runtime/settings_locale_fr.h", "runtime/settings_locale_de.h",
                   "runtime/settings_locale_ru.h", "runtime/settings_locale_zh_hant.h",
-                  "runtime/settings_locale_zh_meme.h", "runtime/settings_locale_th.h"]
+                  "runtime/settings_locale_zh_meme.h", "runtime/settings_locale_zh_classical.h",
+                  "runtime/settings_locale_th.h"]
         texts = [catalog] + [(ROOT / t).read_text(encoding="utf-8") for t in tables]
         used = {ord(c) for text in texts for c in text if ord(c) > 0xFF}
         missing = sorted(c for c in used if c not in have)

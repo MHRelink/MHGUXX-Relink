@@ -16,14 +16,18 @@ ANDROID  := $(filter android,$(PLATFORM))
 OHOS     := $(filter ohos ohos-x86_64,$(PLATFORM))
 ABI      ?= arm64-v8a
 
-# Optional Windows renderer. Keep both objects and executables separate across toggles.
+# Optional Effekseer Vulkan renderer (Windows x64 UCRT64 / Linux / Android). Keep objects and executables separate across toggles.
 EFFEKSEER ?= 0
 ifeq ($(EFFEKSEER),1)
-ifneq ($(PLATFORM),windows)
-$(error EFFEKSEER=1 currently requires Windows x64 UCRT64)
-endif
+ifneq ($(filter windows linux,$(PLATFORM)),)
 O ?= obj-efk
 B ?= build-efk
+else ifeq ($(PLATFORM),android)
+O ?= obj-android-efk/$(ABI)
+B ?= build-android-efk
+else
+$(error EFFEKSEER=1 requires Windows x64 UCRT64, Linux, or Android)
+endif
 else ifneq ($(EFFEKSEER),0)
 $(error EFFEKSEER must be 0 or 1)
 endif
@@ -86,7 +90,7 @@ endif
 RT_HDRS += $(RM_LUA_HDRS)
 
 # Phase 2 WASM backend: WAMR 2.3.0 (vendored third_party/wamr; asmjit vendored for offline build).
-# Linux desktop: fast-jit + interp; Android: interp-only (fast-jit is x86-64 only); OHOS/Windows: stub.
+# Linux desktop: fast-jit + interp; Android: interp-only (fast-jit is x86-64 only); Windows: interp + AOT.
 RM_WASM ?= $(if $(filter linux android windows,$(PLATFORM)),1,0)
 ifeq ($(RM_WASM),1)
   WAMR_ROOT    := third_party/wamr
@@ -428,8 +432,11 @@ test-sdk-helpers:
 	$(O)/sdk-helpers/monster-attack-trace-test
 	$(CC) -std=c11 -O1 -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/precise-roll/test.c -o $(O)/sdk-helpers/precise-roll-test
 	$(O)/sdk-helpers/precise-roll-test
+	$(CC) -std=c11 -O1 -Wall -Wextra -Werror -Iruntime sdk/runtime-mod/examples/native-v18/test.c -o $(O)/sdk-helpers/native-v18-test
+	$(O)/sdk-helpers/native-v18-test
 	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/monster-attack-trace/trace.c -o $(O)/sdk-helpers/trace.so
 	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime -Isdk/runtime-mod/lib sdk/runtime-mod/examples/precise-roll/example.c -o $(O)/sdk-helpers/roll.so
+	$(CC) -std=c11 -O2 -shared -fPIC -Wall -Wextra -Werror -Iruntime sdk/runtime-mod/examples/native-v18/native.c -o $(O)/sdk-helpers/native-v18.so
 
 # Host-only checks of the B4-min handshake protocol core (runtime/mod_handshake.c): frozen wire format, offline
 # dependency evaluation and peer/answer cache state machine. Pure C99, no runtime harness, no network or game files.
@@ -543,6 +550,12 @@ test-engine-modules: $(LIB_STAMPS)
 
 # Runtime Mods (Phase 1: Lua host core, F1 bridge, hooks, events, limits). Host-only: test stubs replace the
 # dispatch/overlay/game symbols; Lua backend is the current RM_LUA (desktop Linux: LuaJIT; RM_LUA=lua54 also runs).
+.PHONY: test-runtime-exit
+test-runtime-exit:
+	@mkdir -p $(O)/runtime-mod-test
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Werror -Iruntime tests/test_runtime_mod_exit.c -pthread -o $(O)/runtime-mod-test/test-runtime-exit$(if $(filter windows,$(PLATFORM)),.exe)
+	$(O)/runtime-mod-test/test-runtime-exit$(if $(filter windows,$(PLATFORM)),.exe)
+
 .PHONY: test-runtime-pcm
 test-runtime-pcm:
 	@mkdir -p $(O)/runtime-mod-test
@@ -553,9 +566,17 @@ test-runtime-pcm:
 # a 1024-row buffer on the stack, exceeding MinGW's default 2 MiB reserve.
 ifeq ($(PLATFORM),windows)
 test-runtime-mod: private RTFLAGS += -Wl,--stack,8388608
+ifeq ($(RM_WASM),1)
+.PHONY: test-wamr-windows
+test-wamr-windows: $(WAMR_LIB)
+	@mkdir -p $(O)/runtime-mod-test
+	$(CC) -std=gnu11 -O2 $(WAMR_INC) tests/test_wamr_windows.c $(WAMR_LIB) -lstdc++ -lws2_32 -lbcrypt -lm -pthread -o $(O)/runtime-mod-test/test-wamr-windows.exe
+	$(O)/runtime-mod-test/test-wamr-windows.exe
+test-runtime-mod: test-wamr-windows
+endif
 endif
 .PHONY: test-runtime-mod
-test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o
+test-runtime-mod: test-runtime-pcm test-runtime-exit $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o
 	@rm -rf $(O)/runtime-mod-test/mods && mkdir -p $(O)/runtime-mod-test/mods/native-test $(O)/runtime-mod-test/mods/native-p4 $(O)/runtime-mod-test/mods/native-weapon $(O)/runtime-mod-test/mods/native-hit $(O)/runtime-mod-test/mods/native-content $(O)/runtime-mod-test/mods/v18
 	@for mode in 13 17 113 117 118 18 218 318 418 119; do \
 	    case $$mode in \
@@ -586,6 +607,8 @@ test-runtime-mod: test-runtime-pcm $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) 
 	$(CC) -O2 -g -fPIC -shared -Iruntime -DV18_FAIL_INIT=1 tests/native_v18_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/v18/v18-fail.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -DV18_CONTENT=1 tests/native_v18_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/v18/v18-content.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_p4_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/native-p4/native-p4-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
+	@mkdir -p $(O)/runtime-mod-test/mods/camera-native
+	$(CC) -O2 -fPIC -shared -Iruntime -Isdk/runtime-mod tests/camera_mod.c $(if $(filter windows,$(PLATFORM)),,-ldl) -o $(O)/runtime-mod-test/mods/camera-native/probe.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime -Isdk/runtime-mod/lib tests/native_weapon_mod.c -o $(O)/runtime-mod-test/mods/native-weapon/native-weapon-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	$(CC) -O2 -g -fPIC -shared -Iruntime tests/native_hit_mod.c -o $(O)/runtime-mod-test/mods/native-hit/native-hit-mod.$(if $(filter windows,$(PLATFORM)),dll,so)
 	@mkdir -p $(O)/runtime-mod-test/mods/forge-content-c $(O)/runtime-mod-test/mods/rm-native $(O)/runtime-mod-test/mods/rm-wasm
@@ -598,6 +621,11 @@ ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/style_module_mod.c -o $(O)/runtime-mod-test/mods/forge-content-c/style.wasm
 	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/controller_mod.c -o $(O)/runtime-mod-test/mods/rm-wasm/controller.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-ldn
+	@mkdir -p $(O)/runtime-mod-test/mods/camera-wasm
+	@for variant in NORMAL BAD_SIGNATURE BAD_BUFFER TRAP CONFIG; do \
+		$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -DTEST_$$variant \
+		    tests/camera_mod.c -o $(O)/runtime-mod-test/mods/camera-wasm/$$variant.wasm || exit 1; \
+	done
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_ldn_mod.c -o $(O)/runtime-mod-test/mods/wasm-ldn/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-monster
 	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_monster_mod.c -o $(O)/runtime-mod-test/mods/wasm-monster/mod.wasm
@@ -606,6 +634,12 @@ ifeq ($(RM_WASM),1)
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-patch
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init tests/wasm_patch_mod.c -o $(O)/runtime-mod-test/mods/wasm-patch/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-v18
+	@mkdir -p $(O)/runtime-mod-test/mods/wasm-effects
+	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry tests/wasm_effects_mod.c -o $(O)/runtime-mod-test/mods/wasm-effects/mod.wasm
+	@for i in 1 2 3 4; do \
+	    $(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -DFX_NEGATIVE=$$i \
+	        tests/wasm_effects_mod.c -o $(O)/runtime-mod-test/mods/wasm-effects/bad$$i.wasm || exit 1; \
+	done
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_frame tests/wasm_v18_mod.c -o $(O)/runtime-mod-test/mods/wasm-v18/mod.wasm
 	@mkdir -p $(O)/runtime-mod-test/mods/wasm-p4 $(O)/runtime-mod-test/mods/wasm-weapon $(O)/runtime-mod-test/mods/wasm-hit
 	$(CC) --target=wasm32 -O2 -nostdlib -Iruntime -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_frame -Wl,--export=wasm_hud -Wl,--export=wasm_page tests/wasm_p4_mod.c -o $(O)/runtime-mod-test/mods/wasm-p4/mod.wasm
@@ -615,7 +649,8 @@ ifeq ($(RM_WASM),1)
 	$(CC) --target=wasm32 -O2 -nostdlib -Isdk/runtime-mod/wasm -Wl,--no-entry -Wl,--export=rmod_init -Wl,--export=on_settle -Iruntime tests/wasm_hit_mod.c -o $(O)/runtime-mod-test/mods/wasm-hit/mod.wasm
 	@if [ -n "$(WAMRC)" ] && [ -x "$(WAMRC)" ]; then mkdir -p $(O)/runtime-mod-test/mods/wasm-aot && cp $(O)/runtime-mod-test/mods/wasm-test/mod.wasm $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm && "$(WAMRC)" -o $(O)/runtime-mod-test/mods/wasm-aot/mod.aot $(O)/runtime-mod-test/mods/wasm-aot/mod.wasm >/dev/null; echo "wasm-aot built with $(WAMRC)"; else echo "WAMRC not found: AOT test skipped"; fi
 endif
-	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/effects/owner_bridge.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/mod_handshake_host.c runtime/mod_handshake_deps.c runtime/mod_handshake.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o $(if $(filter 1,$(RM_WASM)),-lstdc++) $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread $(if $(filter windows,$(PLATFORM)),,-rdynamic) -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
+	$(CXX) -std=c++17 -O2 -Wall -Wextra $(RM_WASM_DEF) -Iruntime -c tests/test_wasm_effects.cpp -o $(O)/runtime-mod-test/script-effects.o
+	$(CC) $(RTFLAGS) $(RM_LUA_DEF) $(RM_LUA_INC) $(RM_WASM_DEF) $(WAMR_INC) -Iruntime tests/test_runtime_mod.c runtime/effects/owner_bridge.c runtime/runtime_mod.c runtime/runtime_mod_pcm.c runtime/runtime_mod_gameplay.c runtime/runtime_mod_lua.c runtime/runtime_mod_wasm.c runtime/runtime_mod_ui.c runtime/runtime_mod_net.c runtime/runtime_mod_proxy.c runtime/mod_handshake_host.c runtime/mod_handshake_deps.c runtime/mod_handshake.c runtime/touch_buttons.c runtime/touch_track.c runtime/log.c $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha256.o $(O)/runtime-mod-test/script-effects.o -lstdc++ $(if $(filter windows,$(PLATFORM)),-lws2_32 -lbcrypt,-ldl) -lm -pthread $(if $(filter windows,$(PLATFORM)),,-rdynamic) -o $(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe)
 	$(O)/runtime-mod-test/test-runtime-mod$(if $(filter windows,$(PLATFORM)),.exe) $(O)/runtime-mod-test/mods
 
 # Hook-chain latency benchmark (host-only stubs; Lua + native chains). Not a Forge hook benchmark.
@@ -641,18 +676,25 @@ bench-runtime-mod: $(LIB_STAMPS) $(RM_LUA_OBJS) $(RM_WASM_OBJS) $(O)/updater/sha
 test-rmod-compat:
 	python3 tests/test_rmod_compat.py
 
+# Offline identity mapping CLI checks (docs/RUNTIME-MODS-ABI-V18-IDENTITY.md).
+.PHONY: test-rmod-identity
+test-rmod-identity:
+	python3 tests/test_rmod_identity.py
+
 # Runtime Mods SDK checks: examples pass rmod_check, the bash/unit tests pass, and the SDK mod_api.h copy matches.
 .PHONY: test-rmod-sdk
 test-rmod-sdk:
 	@cmp -s runtime/mod_api.h sdk/runtime-mod/mod_api.h || { echo "sdk/runtime-mod/mod_api.h differs from runtime/mod_api.h"; exit 1; }
 	python3 tests/test_rmod_check.py
+	python3 tests/test_rmod_grip.py
 	python3 tests/test_rmod_pack.py
 	python3 tests/test_rmod_new.py
 	python3 tests/test_rmod_audit.py
 	python3 tests/test_rmod_list.py
 	$(MAKE) test-rmod-compat
+	$(MAKE) test-rmod-identity
 	python3 tests/test_hit_settle_csv.py
-	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/ui-font sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel sdk/runtime-mod/examples/forge-bridge
+	python3 sdk/runtime-mod/rmod_check.py sdk/runtime-mod/examples/ui-font sdk/runtime-mod/examples/hello-f1 sdk/runtime-mod/examples/hit-logger sdk/runtime-mod/examples/hit-settle-log sdk/runtime-mod/examples/lua-hit-fx sdk/runtime-mod/examples/dep-lib sdk/runtime-mod/examples/dep-user sdk/runtime-mod/examples/ui-panel sdk/runtime-mod/examples/ui-image sdk/runtime-mod/examples/mod-weapon sdk/runtime-mod/examples/hud-panel sdk/runtime-mod/examples/f1-page sdk/runtime-mod/examples/game-events sdk/runtime-mod/examples/wasm-rust sdk/runtime-mod/examples/p2-panel sdk/runtime-mod/examples/forge-bridge
 
 # All Phase-1 Runtime Mods checks (backend is RM_LUA; run once normally and once with RM_LUA=lua54 for Lua 5.4).
 .PHONY: ci
@@ -812,7 +854,7 @@ $(WAMR_LIB): $(WAMR_ROOT)/product-mini/platforms/android/CMakeLists.txt $(WAMR_R
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
 else ifeq ($(PLATFORM),windows)
 # Windows: minimal CMake project over WAMR's windows platform (interp + AOT; no Fast-JIT/WASI/libc).
-$(WAMR_LIB): $(WAMR_ROOT)/core/shared/platform/windows/shared_platform.cmake scripts/wamr-windows/CMakeLists.txt
+$(WAMR_LIB): $(WAMR_ROOT)/core/shared/platform/windows/shared_platform.cmake $(WAMR_ROOT)/core/shared/platform/windows/platform_internal.h scripts/wamr-windows/CMakeLists.txt
 	@mkdir -p $(WAMR_BUILD)
 	cmake -S scripts/wamr-windows -B $(WAMR_BUILD) -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=$(CC) -DCMAKE_CXX_COMPILER=$(CXX) -DWAMR_ROOT_DIR=$(abspath $(WAMR_ROOT)) > $(O)/wamr-cmake.log 2>&1 || { tail -30 $(O)/wamr-cmake.log; exit 1; }
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
@@ -823,13 +865,16 @@ $(WAMR_LIB): $(WAMR_ROOT)/product-mini/platforms/linux/CMakeLists.txt $(WAMR_ROO
 	cmake --build $(WAMR_BUILD) --target vmlib -j8 > $(O)/wamr-build.log 2>&1 || { tail -30 $(O)/wamr-build.log; exit 1; }
 endif
 $(O)/rt/runtime_mod_wasm.o: $(WAMR_LIB)
+$(O)/rt/runtime_mod_wasm.o: runtime/runtime_mod_wasm_effects.inc
 $(O)/rt/runtime_mod_wasm.o: RTFLAGS += $(RM_WASM_DEF) $(WAMR_INC)
 endif
 
 # Runtime Mods Lua objects and backend switch stamp (switching RM_LUA rebuilds runtime_mod_lua.o)
 $(O)/rm_lua.id: FORCE
 	@mkdir -p $(O); if [ "$$(cat $@ 2>/dev/null)" != '$(RM_LUA)' ]; then echo '$(RM_LUA)' > $@; rm -f $(O)/rt/runtime_mod_lua.o; fi
-$(O)/rt/runtime_mod_lua.o: $(O)/rm_lua.id
+$(O)/rt/runtime_mod.o $(O)/rt/runtime_mod_lua.o $(O)/rt/runtime_mod_wasm.o: runtime/runtime_mod_effects.h sdk/runtime-mod/wasm/rmod_wasm_effects.h
+$(O)/rt/runtime_mod.o: runtime/runtime_mod_effects.inc runtime/effects/api.h runtime/camera_jitter.h
+$(O)/rt/runtime_mod_lua.o: $(O)/rm_lua.id runtime/runtime_mod_lua_effects.inc
 $(O)/rt/runtime_mod_lua.o: RTFLAGS += $(RM_LUA_DEF) $(RM_LUA_INC)
 ifeq ($(RM_LUA),luajit)
 $(O)/rt/runtime_mod_lua.o: $(O)/luajit/libluajit.a
@@ -889,6 +934,7 @@ $(O)/test-interp.o: runtime/interp.c $(RT_HDRS)
 
 .PHONY: test-gu-content
 test-gu-content: tests/test_gu_content.c $(O)/rt/gu_content.o $(O)/test-interp.o runtime/jit_mem.c runtime/log.c runtime/neon.c runtime/simd_int.c
+	$(GU_CARGO) test $(GU_CARGO_FLAGS) --manifest-path runtime/gu/Cargo.toml --locked --lib --target-dir $(O)/gu
 	$(CC) $(RTFLAGS) $^ -lm -pthread -o $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
 	MHGU_JIT=0 $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
 	MHGU_JIT=1 $(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe)
@@ -898,11 +944,21 @@ test-gu-content: tests/test_gu_content.c $(O)/rt/gu_content.o $(O)/test-interp.o
 	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) invalid
 	$(O)/test-gu-content$(if $(filter windows,$(PLATFORM)),.exe) full
 
+# Experimental 033 Vulkan backend, opt in at build time on Windows only.
+SCENE_NR_ENABLED := $(if $(and $(filter windows,$(PLATFORM)),$(filter 033,$(SCENE_NR))),1,0)
+ifeq ($(SCENE_NR_ENABLED),1)
+RTFLAGS += -DMHGU_SCENE_NR_033
+endif
+$(O)/scene_nr.id: FORCE
+	@mkdir -p $(O); [ "$$(cat $@ 2>/dev/null)" = '$(SCENE_NR_ENABLED)' ] || echo '$(SCENE_NR_ENABLED)' > $@
+$(O)/rt/nvn/vulkan/exec.o $(O)/rt/nvn/vulkan/device.o $(O)/rt/runtime_mod_lua.o: $(O)/scene_nr.id
+$(O)/rt/nvn/vulkan/exec.o: runtime/nvn/vulkan/scene_nr.h
+
 $(O)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(RTFLAGS) -c $< -o $@
 
-$(O)/rt/runtime_mod.o: runtime/runtime_mod_report.inc runtime/runtime_mod_identity.inc $(wildcard runtime/stage/*.h) runtime/stage/native.inc
+$(O)/rt/runtime_mod.o: runtime/runtime_mod_report.inc runtime/runtime_mod_identity.inc runtime/runtime_mod_camera.inc $(wildcard runtime/stage/*.h) runtime/stage/native.inc
 $(O)/rt/forge_imgui.o: runtime/forge_imgui_thunks.inc $(IMGUI)/cimgui.h
 $(O)/rt/forge_imgui.o: RTFLAGS += -DCIMGUI_NO_EXPORT -Wno-unused-variable
 

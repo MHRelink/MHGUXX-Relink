@@ -881,6 +881,8 @@ static FontFile cyrillic_font_find(void) {
 // the glyphs that are drawn. Not when the menus' font has the glyphs already (the release's, a mod's MHGU-CJK.ttf).
 static void language_font_merge(int language) {
     if (!g_ui_font) return;
+    // Traditional (8), Meme (9), and Classical (11) Chinese share the CJK system font fallback with Simplified (2).
+    if (language == 8 || language == 9 || language == 11) language = 2;
     struct Script {
         int language;
         bool *tried;

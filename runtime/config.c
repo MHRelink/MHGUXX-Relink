@@ -51,6 +51,14 @@
 #define FXAA_DEFAULT 1
 #define FXAA_DEFAULT_INI "On"
 #endif
+// [Controls] LockOn: on by default on Android/OHOS (touch play); off on PC so R3 uses the game's native target camera
+#if defined(__ANDROID__) || defined(__OHOS__)
+#define LOCK_ON_DEFAULT 1
+#define LOCK_ON_DEFAULT_INI "On"
+#else
+#define LOCK_ON_DEFAULT 0
+#define LOCK_ON_DEFAULT_INI "Off"
+#endif
 // [Touch] Enable: on by default on Android (phones have no controller); off on PC
 #if defined(__ANDROID__) || defined(__OHOS__)
 #define TOUCH_ENABLE_DEFAULT 1
@@ -167,7 +175,7 @@
     .controller = "Auto",                                                                           \
     .menu_confirm = MENU_CONFIRM_ORIGINAL,                                                          \
     .background_input = 1,                                                                          \
-    .lock_on = 1,                                                                                   \
+    .lock_on = LOCK_ON_DEFAULT,                                                                     \
     .persistent_lock_on = 0,                                                                        \
     .kbm_prompts = 1,                                                                               \
     .combo_window = COMBO_LENIENT,                                                                  \
@@ -639,8 +647,8 @@ static const char DEFAULT_INI[] =
     "; The lock-on, as in the newer games: the target icon, the on-screen lock button or the right stick's click keep\n"
     "; the camera on a large monster; a tap on the target icon while locked takes the next large monster in the area.\n"
     "; Off: the target icon turns the camera to it once, as in the original game\n"
-    "; Default: On\n"
-    "LockOn = On\n"
+    "; Default: On on Android/OHOS, Off on PC\n"
+    "LockOn = " LOCK_ON_DEFAULT_INI "\n"
     "\n"
     "; Keep an enabled lock until it is manually cancelled; while aiming, track the selected monster's body.\n"
     "; Tap the target icon to switch monsters; hold it for half a second or click the right stick to toggle the lock.\n"
@@ -1544,7 +1552,7 @@ const ConfigSetting g_settings[] = {
     {"Voice", "VoiceVolume", SET_INT, F(voice_volume), 0, 0, 100, NULL, NULL, false, ERR_MISC},
     ON_OFF("Application", "ConfirmExit", confirm_exit, false),
     {"Application", "Language", SET_CHOICE, F(language), 0, 0, 0,
-     "English|en,Spanish|es,中文|zh|chinese,한국어|ko|korean,日本語|ja|japanese,Français|fr|french,Deutsch|de|german,Русский|ru|russian,繁體中文|zh-TW|hant|traditionalchinese,梗体中文|meme|zh-meme|memechinese,ไทย|th|thai",
+     "English|en,Spanish|es,中文|zh|chinese,한국어|ko|korean,日本語|ja|japanese,Français|fr|french,Deutsch|de|german,Русский|ru|russian,繁體中文|zh-TW|hant|traditionalchinese,梗体中文|meme|zh-meme|memechinese,ไทย|th|thai,文言文|lzh|wenyan|classical|zh-classical|classicalchinese|极古雅言",
      NULL, false, ERR_LANGUAGE},
     {"Application", "ButtonIcons", SET_CHOICE, F(button_icons), 0, 0, 0, "Xbox,Switch,PlayStation", NULL, false, ERR_ICONS},
     {"Application", "Theme", SET_CHOICE, F(menu_theme), 0, 0, 0, "Gold,Blue,Hunter", NULL, false, ERR_MISC},
@@ -2073,7 +2081,7 @@ void config_load(void) {
     if (!f) {
         // (DEFAULT_INI, with the system's language in place of English when the menu has it)
         static const char *const names[] = {"English", "Spanish", "中文", "한국어", "日本語", "Français", "Deutsch",
-                                            "Русский", "繁體中文", "梗体中文", "ไทย"},
+                                            "Русский", "繁體中文", "梗体中文", "ไทย", "文言文"},
                                line[] = "\nLanguage = English\n";
         g_config.language = system_language();
         const char *at = strstr(DEFAULT_INI, line);

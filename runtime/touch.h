@@ -173,6 +173,7 @@ bool touch_camera_dragging(void);                        // a finger is turning 
 bool touch_autorun_on(void);
 // Control at this point, before menus/HUD and the floating-stick fallback, or -1.
 int touch_control_at(float x, float y, float aspect);
+int touch_control_at_dist2(float x, float y, float aspect, float *out_d2);
 
 #ifdef __cplusplus
 }

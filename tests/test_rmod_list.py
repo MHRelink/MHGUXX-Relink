@@ -369,5 +369,47 @@ class RmodListTest(unittest.TestCase):
         self.assertEqual(run(self.td / "nope").returncode, 2)
 
 
+    def test_v18_metadata_and_utf8_folder_id(self):
+        # V18 native_abi + capabilities metadata exposed in JSON and human output.
+        d_v18 = self.root / "v18-mod"
+        d_v18.mkdir()
+        (d_v18 / "mod.ini").write_text(
+            "[mod]\nid = v18-mod\nname = V18 Mod\nversion = 1.0.0\nkind = lua\napi = 1\ngame = 1.4.0\nlua = main.lua\n"
+            "environment = both\n"
+            "native_abi_min = 18\nnative_abi_max = 18\n"
+            "requires_capabilities = 0x0001@1, 0x0002@1\n"
+            "optional_capabilities = 0x0004@1\n",
+            encoding="utf-8",
+        )
+        (d_v18 / "main.lua").write_text("rm.log('info', 'v18')\n", encoding="utf-8")
+        # Chinese folder name with separate ASCII logical id, disabled via logical id in enabled.txt.
+        d_cn = self.root / "中文文件夹"
+        d_cn.mkdir()
+        (d_cn / "mod.ini").write_text(
+            BASE.format(id="cn-logical", name="中文模组", ver="1.0.0"),
+            encoding="utf-8",
+        )
+        (d_cn / "main.lua").write_text("rm.log('info', 'cn')\n", encoding="utf-8")
+        self.enabled("v18-mod", "# off: cn-logical")
+
+        r = run("--json", self.root)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = json.loads(r.stdout)
+        by = {m["id"]: m for m in data["mods"]}
+        self.assertEqual(by["v18-mod"]["environment"], "both")
+        self.assertEqual(by["cn-logical"]["environment"], "client")
+        self.assertEqual(by["v18-mod"]["native_abi"], {"min": "18", "max": "18"})
+        self.assertEqual(by["v18-mod"]["capabilities"], {"required": ["0x0001@1", "0x0002@1"], "optional": ["0x0004@1"]})
+        self.assertFalse(by["cn-logical"]["enabled"])
+        self.assertEqual(data["order"], ["v18-mod"])
+
+        human = run(self.root)
+        self.assertEqual(human.returncode, 0, human.stderr)
+        self.assertIn("environment: both", human.stdout)
+        self.assertIn("native_abi: 18..18", human.stdout)
+        self.assertIn("requires_capabilities: 0x0001@1, 0x0002@1", human.stdout)
+        self.assertIn("optional_capabilities: 0x0004@1", human.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

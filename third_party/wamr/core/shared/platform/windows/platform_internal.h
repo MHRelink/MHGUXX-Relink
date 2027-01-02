@@ -98,7 +98,13 @@ os_mem_commit(void *ptr, size_t size, int flags);
 void
 os_mem_decommit(void *ptr, size_t size);
 
+/* MinGW's GNU targets can ignore __declspec(thread). The cached stack
+   boundary belongs to the calling thread, including host-created workers. */
+#if defined(__MINGW32__)
+#define os_thread_local_attribute __thread
+#else
 #define os_thread_local_attribute __declspec(thread)
+#endif
 
 #define strncasecmp _strnicmp
 #define strcasecmp _stricmp

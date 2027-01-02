@@ -26,6 +26,11 @@ _Static_assert(sizeof(RmHitDetailV1) == 40, "hit detail v1 ABI");
 _Static_assert(sizeof(RmMonsterWorldV1) == 1356 && offsetof(RmMonsterWorldV1, roster) == 140 &&
                offsetof(RmMonsterWorldV1, events) == 620, "monster world v1");
 _Static_assert(RM_ACTION_CLIP_TERRAIN == 8 && RM_ACTION_JOINT == 16, "monster attack flags");
+_Static_assert(RM_ACTION_GRIP_JOINT == 30 && RM_ACTION_GRIP_TRACK == 31 &&
+               offsetof(RmMonsterActionV1, data.grip_track.track) == 16 &&
+               offsetof(RmMonsterActionV1, data.grip_track.sample) == 20 &&
+               offsetof(RmMonsterActionV1, data.grip_track.yaw) == 24 &&
+               offsetof(RmMonsterActionV1, data.grip_track.weight) == 28, "monster grip track v1");
 _Static_assert(RM_ACTION_HIT_ZONE == 7 && RM_ACTION_BREAK_HP == 8 && RM_ACTION_TRAP_BONUS == 9 &&
                RM_ACTION_FLIGHT == 24 && RM_ACTION_PROBE == 25 && RM_ACTION_TARGET == 26, "monster action IDs");
 _Static_assert(offsetof(RmMonsterActionV1, data.part.value) == 16 &&

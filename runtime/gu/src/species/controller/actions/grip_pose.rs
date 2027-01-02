@@ -1,6 +1,7 @@
 //! A confirmed, continuously guided solo hunter can borrow body rotations.
 //! Override only the inputs to GU's joint hierarchy pass. Leave the native
 //! clock, action, collision root, equipment animation and recovery untouched.
+pub(crate) mod reaction;
 use super::Active;
 use crate::gu::{read, set};
 use alloc::{sync::Arc, vec::Vec};
@@ -11,21 +12,17 @@ use gu_bindings::{
     monster::context::MonsterContext,
     sync::Shared,
 };
+use relink_gu::grip_track::{Bank, Joint, blend, turn, unit};
 
 const GRIP_JOINT: u32 = 30;
+const GRIP_TRACK: u32 = 31;
 type Quat = [f32; 4];
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub(super) struct Joint {
-    rotation: Quat,
-    offset: [f32; 3],
-    weight: f32,
-}
 
 struct Pose {
     owner: u32,
     target: u32,
     action: u16,
+    stationary: Option<reaction::Stationary>,
     joints: Vec<(u32, Joint)>,
     applying: AtomicBool,
 }
@@ -55,6 +52,7 @@ impl Active {
     pub(in crate::species::controller) fn grip_pose(
         &self,
         ctx: &MonsterContext<'_>,
+        tracks: &Bank,
         allowed: bool,
         action: u32,
     ) {
@@ -64,21 +62,41 @@ impl Active {
         let Some(h) = ctx.primary_hunter_actor() else {
             return clear(self.actor);
         };
+        let Some(commands) = self.packet.commands.get(..self.packet.count as usize) else {
+            return clear(self.actor);
+        };
         let mut seen = 0u32;
         let mut joints = Vec::new();
-        for cmd in self.packet.commands.iter().take(self.packet.count as usize) {
+        let mut request = None;
+        for cmd in commands {
+            if cmd.kind == GRIP_TRACK {
+                if cmd.slot != 0 || request.is_some() || !joints.is_empty() {
+                    return clear(self.actor);
+                }
+                request = Some(unsafe { cmd.data.grip_track });
+                continue;
+            }
+            if cmd.kind == GRIP_JOINT && request.is_some() {
+                return clear(self.actor);
+            }
             if cmd.kind != GRIP_JOINT || cmd.slot >= 20 || seen & (1 << cmd.slot) != 0 {
                 continue;
             }
             let q = unsafe { cmd.data.grip };
             if !(q.weight > 0. && q.weight <= 1.)
                 || !q.offset.iter().all(|x| x.abs() <= 240.)
-                || !(0.98..=1.02).contains(&dot(q.rotation, q.rotation))
+                || !unit(q.rotation)
             {
                 continue;
             }
             seen |= 1 << cmd.slot;
             joints.push((cmd.slot, q));
+        }
+        if let Some(request) = request {
+            let Some(pose) = tracks.sample(request) else {
+                return clear(self.actor);
+            };
+            joints = pose;
         }
         if joints.is_empty() {
             return clear(self.actor);
@@ -88,6 +106,7 @@ impl Active {
             owner: self.actor,
             target,
             action: action as u16,
+            stationary: None,
             joints,
             applying: AtomicBool::new(false),
         });
@@ -96,17 +115,6 @@ impl Active {
             TARGET.store(target, Ordering::Release);
         });
     }
-}
-
-fn dot(a: Quat, b: Quat) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
-}
-
-fn blend(a: Quat, b: Quat, w: f32) -> Option<Quat> {
-    let t = if dot(a, b) < 0. { -w } else { w };
-    let q = core::array::from_fn(|i| (1. - w) * a[i] + t * b[i]);
-    let len = libm::sqrtf(dot(q, q));
-    (len.is_finite() && len > 0.0001).then(|| q.map(|x| x / len))
 }
 
 fn scoped(actor: u32, submit: impl FnOnce() -> u32) -> u32 {
@@ -127,7 +135,14 @@ fn scoped(actor: u32, submit: impl FnOnce() -> u32) -> u32 {
     let Some(h) = (unsafe { Hunter::from_raw(actor) }) else {
         return submit();
     };
-    if !h.is_quest() || !unsafe { h.is_alive() } || h.current_action() != (64, pose.action) {
+    if !h.is_quest() || !unsafe { h.is_alive() } {
+        return submit();
+    }
+    if let Some(state) = &pose.stationary {
+        if !state.valid(h) {
+            return submit();
+        }
+    } else if h.current_action() != (64, pose.action) {
         return submit();
     }
     let count = unsafe { read::<u32>(actor, 0x490) };
@@ -142,7 +157,6 @@ fn scoped(actor: u32, submit: impl FnOnce() -> u32) -> u32 {
         return submit();
     }
     let yaw = Angle::from_units(h.character().model_yaw()).radians();
-    let (s, c) = libm::sincosf(-0.5 * yaw);
     let mut saved = Vec::with_capacity(pose.joints.len());
     let mut pelvis = None;
     for &(id, joint) in &pose.joints {
@@ -152,18 +166,15 @@ fn scoped(actor: u32, submit: impl FnOnce() -> u32) -> u32 {
         }
         let at = joints + 160 * slot;
         let old = unsafe { read::<Quat>(at, 96) };
-        let mut q = joint.rotation;
-        if id == 0 {
-            let [x, y, z, w] = q;
-            q = [c * x + s * z, c * y + s * w, c * z - s * x, c * w - s * y];
-        }
+        let (q, target) = if id == 0 && pose.stationary.is_none() {
+            turn(joint.rotation, joint.offset, -yaw)
+        } else {
+            (joint.rotation, joint.offset)
+        };
         let Some(q) = blend(old, q, joint.weight) else {
             continue;
         };
         if id == 0 {
-            let [x, y, z] = joint.offset;
-            let (sn, cs) = libm::sincosf(-yaw);
-            let target = [cs * x + sn * z, y, cs * z - sn * x];
             let pos = unsafe { read::<[f32; 3]>(at, 128) };
             let mixed: [f32; 3] =
                 core::array::from_fn(|i| pos[i] + (target[i] - pos[i]) * joint.weight);

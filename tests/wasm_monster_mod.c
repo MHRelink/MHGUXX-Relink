@@ -112,6 +112,18 @@ RM_EXPORT("rmod_monster_think_v2")
 uint32_t think(RmMonsterExchangeV2 *x) {
     const RmMonsterViewV2 *v = &x->view;
     REQUIRE(x == &exchange && v->size == sizeof *v && v->base.instance == 7 && !x->control.flags);
+    if (v->base.move == 226) {
+        REQUIRE(!rm_monster_world_v1(&world) && world.events[0].source_row == 26);
+        REQUIRE(v->signals == (RM_HUNTER_SOLO | RM_HUNTER_REACTION_READY));
+        RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .kind = RM_ACTION_REACTION_TRACK,
+                               .slot = 1, .data.grip_track = {190, 12.5f, 0, 1}};
+        REQUIRE(rm_monster_action_v1(&a) == -1);
+        a.slot = 0;
+        REQUIRE(!rm_monster_action_v1(&a) && rm_monster_action_v1(&a) == -1);
+        a.kind = RM_ACTION_GRIP_TRACK;
+        REQUIRE(rm_monster_action_v1(&a) == -1);
+        return 123;
+    }
     if (v->base.move == 225) {
         RmMonsterActionV1 a = {.size = sizeof a, .version = 1, .kind = RM_ACTION_TARGET,
                                .data.target = {RM_TARGET_PALICO, 1}};
@@ -179,7 +191,13 @@ uint32_t think(RmMonsterExchangeV2 *x) {
                                  .data.pose = {.move = 4096, .weight = .5f}};
         if (!rm_monster_action_v1(&a)) return 0;
         a.data.pose.move = 4095;
-        return rm_monster_action_v1(&a) ? 0 : 127;
+        REQUIRE(!rm_monster_action_v1(&a));
+        a = (RmMonsterActionV1){.size = sizeof a, .version = 1, .kind = RM_ACTION_GRIP_TRACK,
+                                 .data.grip_track = {65536, 7.5f, -90, .5f}};
+        REQUIRE(rm_monster_action_v1(&a) == -1);
+        a.data.grip_track.track = 42;
+        REQUIRE(!rm_monster_action_v1(&a) && rm_monster_action_v1(&a) == -1);
+        return 127;
     }
     if (!v->base.hp) {
         rm_monster_action_v1(&shot);
@@ -227,6 +245,9 @@ uint32_t think(RmMonsterExchangeV2 *x) {
         RmMonsterActionV1 joint = {.size = sizeof joint, .version = 1, .kind = RM_ACTION_GRIP_JOINT,
             .data.grip = {.rotation = {0,0,0,1}, .offset = {0,50,0}, .weight = .75f}};
         REQUIRE(!rm_monster_action_v1(&joint));
+        RmMonsterActionV1 track = {.size = sizeof track, .version = 1, .kind = RM_ACTION_GRIP_TRACK,
+            .data.grip_track = {42, 7.5f, -90, .5f}};
+        REQUIRE(rm_monster_action_v1(&track) == -1);
         joint.data.grip.weight = 1.1f;
         REQUIRE(rm_monster_action_v1(&joint) == -1);
         joint.data.grip.weight = 1.f;

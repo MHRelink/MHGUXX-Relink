@@ -213,23 +213,33 @@ void touch_buttons_reset_all(void) {
     pthread_mutex_unlock(&g_mu);
 }
 
-static int hit_locked(float x, float y, float aspect) {
+static int hit_locked(float x, float y, float aspect, float *out_d2) {
     if (!isfinite(x) || !isfinite(y) || !(aspect > 0.0f) || !isfinite(aspect)) return 0;
     int best = 0, best_handle = -1;
+    float best_d2 = 0.0f;
     for (unsigned i = 0; i < TOUCH_BUTTON_MAX; i++) {
         const Button *b = &g_btn[i];
         if (!b->used || !b->hit) continue;
         float dx = (x - b->base_x) * aspect, dy = y - b->base_y, r = b->size * 0.5f;
-        if (dx * dx + dy * dy <= r * r && b->handle > best_handle) best = b->handle, best_handle = b->handle;
+        float d2 = dx * dx + dy * dy;
+        if (d2 > r * r) continue;
+        if (!best || d2 < best_d2 - 1e-6f || (fabsf(d2 - best_d2) <= 1e-6f && b->handle > best_handle)) {
+            best = b->handle, best_handle = b->handle, best_d2 = d2;
+        }
     }
+    if (best && out_d2) *out_d2 = best_d2;
     return best;
 }
 
-int touch_buttons_hit(float x, float y, float aspect) {
+int touch_buttons_hit_dist2(float x, float y, float aspect, float *out_d2) {
     pthread_mutex_lock(&g_mu);
-    int h = hit_locked(x, y, aspect);
+    int h = hit_locked(x, y, aspect, out_d2);
     pthread_mutex_unlock(&g_mu);
     return h;
+}
+
+int touch_buttons_hit(float x, float y, float aspect) {
+    return touch_buttons_hit_dist2(x, y, aspect, NULL);
 }
 
 static void add_ptr_locked(Button *b, int kind, int id, float x, float y, float aspect) {
@@ -280,7 +290,7 @@ bool touch_buttons_finger_down(int finger, float x, float y, float aspect) {
         int idx;
         if (find_ptr_locked(&g_btn[i], 0, finger, &idx)) { pthread_mutex_unlock(&g_mu); return true; }
     }
-    int h = hit_locked(x, y, aspect);
+    int h = hit_locked(x, y, aspect, NULL);
     Button *b = h ? by_handle_locked(h) : NULL;
     if (b) add_ptr_locked(b, 0, finger, x, y, aspect);
     pthread_mutex_unlock(&g_mu);
@@ -321,7 +331,7 @@ bool touch_buttons_pointer_down(float x, float y, float aspect) {
         int idx;
         if (find_ptr_locked(&g_btn[i], 1, 0, &idx)) { pthread_mutex_unlock(&g_mu); return true; }
     }
-    int h = hit_locked(x, y, aspect);
+    int h = hit_locked(x, y, aspect, NULL);
     Button *b = h ? by_handle_locked(h) : NULL;
     if (b) add_ptr_locked(b, 1, 0, x, y, aspect);
     pthread_mutex_unlock(&g_mu);

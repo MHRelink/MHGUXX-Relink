@@ -166,6 +166,66 @@ bool rm_hs_detail_log_from_env(const char *value) {
     return value && value[0] == '1' && value[1] == '\0';
 }
 
+uint16_t rm_hs_port_from_env(const char *value, uint16_t default_port) {
+    unsigned long v = 0;
+    size_t i;
+    if (!value || !value[0])
+        return default_port;
+    for (i = 0; value[i] != '\0'; i++) {
+        if (value[i] < '0' || value[i] > '9')
+            return default_port;
+        v = v * 10ul + (unsigned long)(value[i] - '0');
+        if (v > 65535ul)
+            return default_port;
+    }
+    if (v < 1024ul || v > 65535ul)
+        return default_port;
+    /* Do not collide with existing Relink virtual UDP sidecar / crossplay ports. */
+    if (v == 47318ul || v == 47319ul || v == 47321ul || v == 47322ul || v == 47350ul)
+        return default_port;
+    return (uint16_t)v;
+}
+
+bool rm_hs_aux_from_env(const char *value) {
+    return value && value[0] == '1' && value[1] == '\0';
+}
+
+int rm_hs_aux_wrap(uint32_t src_ip, const uint8_t *frame, size_t frame_len, uint8_t *out, size_t out_cap,
+                   size_t *out_len) {
+    if (!src_ip || !frame || !out || !out_len)
+        return RMHS_ERR_ARG;
+    if (frame_len < RMHS_HEADER_SIZE || frame_len > RMHS_MAX_FRAME)
+        return RMHS_ERR_ARG;
+    if (out_cap < RMHS_AUX_HEAD + frame_len)
+        return RMHS_ERR_BOUNDS;
+    out[0] = (uint8_t)RMHS_AUX_MAGIC;
+    out[1] = (uint8_t)RMHS_AUX_VERSION;
+    out[2] = 0;
+    out[3] = 0;
+    wr32(out + 4, src_ip);
+    memcpy(out + RMHS_AUX_HEAD, frame, frame_len);
+    *out_len = RMHS_AUX_HEAD + frame_len;
+    return RMHS_ERR_OK;
+}
+
+int rm_hs_aux_unwrap(const uint8_t *aux, size_t aux_len, uint32_t *out_src_ip, const uint8_t **out_frame,
+                     size_t *out_len) {
+    uint32_t src_ip;
+    if (!aux || !out_src_ip || !out_frame || !out_len)
+        return RMHS_ERR_ARG;
+    if (aux_len < RMHS_AUX_HEAD + RMHS_HEADER_SIZE || aux_len > RMHS_AUX_MAX_FRAME)
+        return RMHS_ERR_MALFORMED;
+    if (aux[0] != RMHS_AUX_MAGIC || aux[1] != RMHS_AUX_VERSION || aux[2] != 0 || aux[3] != 0)
+        return RMHS_ERR_MALFORMED;
+    src_ip = rd32(aux + 4);
+    if (!src_ip)
+        return RMHS_ERR_MALFORMED;
+    *out_src_ip = src_ip;
+    *out_frame = aux + RMHS_AUX_HEAD;
+    *out_len = aux_len - RMHS_AUX_HEAD;
+    return RMHS_ERR_OK;
+}
+
 bool rm_hs_key_valid(const char *key) {
     size_t n = 0;
     if (!key || key[0] == 0)

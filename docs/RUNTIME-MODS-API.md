@@ -141,8 +141,16 @@ after = dep-lib
 
 ### 2. Lua API 速查
 
+- **场景主相机** 在注册期调用 `rm.camera_watch()`，之后 `rm.camera()` 返回只读快照的副本或 `nil`。WASM 可选导出 `rmod_camera_v1`，Native 查询 `@host` 的 `render.camera`。字段、失效条件和示例见[三端相机指南](SCENE-CAMERA.md)。
+
 - **F1 行**：`rm.setting_bool/int/choice/text/float/action{ id, page='mods', key, label, help, label_key, help_key, default, choices, min, max, step, fn }`；`rm.config_get_bool/int/choice/text/float(key)`。 `rm.reset_settings()` 把**调用模组自己**的全部设置恢复为注册时的默认值（跨 F1 页，不影响其它模组，仍遵循普通 Save/Discard 语义；Lua action 里可直接调用）。
 - **F1 浮点控件** 给 `rm.setting_float` 设置有效的 `min`、`max` 和正数 `step` 后，桌面端在空间足够时显示滑块。拖动从下限按步长取值，也能到达上限。点击数值或按确认可输入范围内的精确值，输入不受拖动步长限制。右侧回转箭头恢复这一项的注册默认值，悬停可查看默认值。方向键与手柄左右键仍按步长调节，触屏保留加减键。未指定边界时使用的下限 -1000000 或上限 1000000 保留原步进显示。沿用原有保存与放弃操作。
+- **F1 设置分类** Lua、WASM 和原生模组都可以在 `mod.ini` 旁放一个 UTF-8 的 `settings_groups.ini`。每行定义一个分类，格式为 `分类ID = 显示名称 | 设置ID, 设置ID前缀*`。匹配的是注册设置时使用的 `id`，保留大小写。分类按文件顺序显示，重复命中的设置归第一个分类。空分类省略，未分组设置按注册顺序显示在顶部。可在 `locales/<语言>.ini` 用 `settings.group.<分类ID>` 翻译标题。文件最多 16 KiB、32 个分类，每类最多 48 个匹配项。旧宿主直接显示平铺设置，分类配置无效时也会回退到平铺设置。
+
+  ```ini
+  presets = Presets | apply_style, preset_*
+  advanced = Advanced lighting | shadow_bias, light_*
+  ```
 - **入口钩子**：`rm.hook(point_or_addr, phase, priority, fn [, flags]) -> handle`，`rm.hook_remove(handle)`；phase：`rm.BEFORE`/`rm.AROUND`/`rm.AFTER`/`rm.REPLACE`；命名点（共 21 个，注册于 `runtime/runtime_mod_gameplay.c`；run190 新增的 6 个见 §M5-5）：`game.update`、`game.hit`、`game.hit.damage`、`game.hit.settle`、`game.monster.apply`、`game.monster.aggro`、`game.reaction.rank`、`game.net.action`、`game.equip.lookup`、`game.equip.icon_rect`、`game.equip.icon_set`、`game.model.draw`/`before_draw`/`after_draw`/`stage_draw`/`draw_model`/`pose_a`/`pose_b`/`start_clip`、`game.actor.draw`、`game.item.effect`；任意函数入口用 `rm.hook(addr, ...)`。
 - **调用控制**（hook 回调收到整数 `call`）：`rm.call_arg(call, idx)` / `rm.call_set_arg(call, idx, v)`（0..3 = r0-r3；4..4099 = 入口栈词 `entry_sp+4*(idx-4)`，逐次 `kernel_mapped` 校验，最多 4096 词）、`rm.call_result(call[, idx])` / `rm.call_set_result(call, v[, idx])`（idx 0..3 = r0-r3，默认 r0）、`rm.call_arg_vfp(call, idx)` / `rm.call_set_arg_vfp(call, idx, word)`（VFP/SIMD 原始 32 位词 0..63；BEFORE/AROUND 调 `call_next` 前/REPLACE）、`rm.call_result_vfp(call, idx)` / `rm.call_set_result_vfp(call, idx, word)`（AFTER/AROUND 调 next 后/REPLACE；AROUND 调 next 前只写）、`rm.call_next(call)`（AROUND）、`rm.call_skip(call, value)`；语义/限制见 §M5-12。
 - **事件**：`rm.event(name, fn) -> handle`，`rm.event_remove(handle)`；`host.frame`、`host.settings_save`，以及全部已注册的 `game.*` 命名点（含 `game.hit.damage`/`game.hit.settle`/`game.equip.icon_rect`/`game.equip.icon_set`/`game.model.*`/`game.actor.draw`/`game.item.effect`，按名称订阅）；回调收到 `{name, dt}`；普通 `game.*` 在点执行后发出（`dt=0`）。WASM 的数值事件号见 §1.3（仅 1..14；run190 新增的 6 个模型/actor 点无 WASM 数值事件映射，WASM 可用 `rm_hook_add("game.…")` 按名称挂钩或改用 Lua/native 事件）。
@@ -152,6 +160,10 @@ after = dep-lib
 - **自定义 UI**：`rm.ui_panel(title, function() ... end)` / `rm.ui_remove(h)`；控件 `ui_text`、`ui_button`、`ui_checkbox`、`ui_slider`、`ui_input`、`ui_select`、`ui_table`、`ui_tree`/`ui_tree_end`；**P4 自绘/资源**：`asset_read`、`ui_texture`/`ui_texture_raw`/`ui_texture_destroy`、`ui_space/rect/line/text_at/image/image_at/progress/content_w/h`；**自定义 UI 字体（2026-12-27）**：`ui_font(source[, size])`、`ui_font_raw(bytes[, size])`、`ui_font_use(handle)`（见 §3.6.1）；面板存在时自动捕获 overlay 输入（不打开 Forge 窗口）；`rm.ui_panel(title, fn, {hud=true,x=,y=,w=,h=})` 为只读 HUD（不捕获输入、无标题栏、固定坐标）。
 - **其它**：`rm.notify(title, text)`、`rm.log(level, msg)`、`rm.mod_loaded(id)`、`rm.mod_version(id)`、`rm.api_version()`；完整列表见 [`sdk/runtime-mod/README.md`](../sdk/runtime-mod/README.md)。
 - **V18 能力/生命周期/就绪（B1.1，2026-12-31）**：`rm.capability(id)` → 能力版本整数（0=不支持/未知/非法）；`rm.capability_flags(id)` → flags（bit0=experimental）；`rm.stage()` → `"pre_register"|"register"|"setup"|"ready"|"shutdown"`；`rm.mod_ready(id)` → bool；`rm.mod_state(id)` → `"absent"|"registering"|"setup"|"ready"|"failed"|"disabled"`；`rm.on_stage("setup"|"ready"|"shutdown", fn)` → handle（仅 mod 初始化/加载期间；回调 `fn(stage)` 收到阶段名字符串，无参函数可忽略；每阶段只触发一次、错误 pcall 记日志）；`rm.stage_hook_remove(handle)` → bool。能力 ID/错误文本/状态映射见 §11。
+
+#### 可选的 Lua 特效播放（实验 V1）
+
+用 `rm.fx and rm.fx.version == 1 and rm.fx.available()` 检查宿主。在 `main.lua` 注册期调用 `rm.fx.load`，在事件回调里用 `ready` 与 `play` 请求世界空间特效。`alive`、`move`、`inputs`、`trigger`、`pause`、`resume`、`tail` 和 `stop` 只操作本模组的实例。启动器负责相机、时钟与卸载回收。见 [Lua 接入指南](LUA-EFFECTS.md) 和 [命中示例](../sdk/runtime-mod/examples/lua-hit-fx/main.lua)。
 
 ### 3. WASM（`kind=wasm`，Linux/Windows 桌面与 Android 默认启用；OHOS 默认关闭）
 
@@ -170,6 +182,14 @@ game = 1.4.0
 - **V18 新增只读导入（B1.1，2026-12-31；旧宿主拒绝含这些导入的模块，旧模块不导入不受影响）**：`rm_capability_version(capability_id) -> i32`（版本或 0）、`rm_capability_flags(capability_id) -> i32`（flags 或 0）、`rm_stage() -> i32`（`RM_STAGE_*` 0..4）、`rm_mod_ready(id_ptr, id_len) -> i32`（1/0）、`rm_mod_state(id_ptr, id_len) -> i32`（`RM_MOD_STATE_*` 0..5；不返回 reason）。字符串一律 `(ptr,len)`；WASM 本批不提供 stage hook 注册（只有查询/降级）。详见 §11 与 [`rmod_wasm.h`](../sdk/runtime-mod/wasm/rmod_wasm.h)。
 - 示例：[`examples/wasm-hello`](../sdk/runtime-mod/examples/wasm-hello)；当前限制：无 WASI libc；Linux/Windows 桌面与 Android 默认启用 WAMR（Linux 桌面 Fast-JIT/interp，Android interp/AOT，Windows 亦随测试构建 WAMR），OHOS 默认关闭（`RM_WASM=0` 构建）。
 - **AOT（可选，推荐移动端/启动性能）**：`sdk/runtime-mod/fetch_wamrc.sh` 取预编译 wamrc 2.3.0；`wamrc -o mod.aot mod.wasm`（Android：`wamrc --target=aarch64 -o mod.aarch64.aot mod.wasm`）；manifest 同时给 `wasm = mod.wasm` 和 `aot_x86_64 = mod.x86_64.aot` / `aot_aarch64 = mod.aarch64.aot`（或通用 `aot`）；运行时按主机架构选 AOT，缺省回退 wasm。`rmod_check` 校验 `\0asm`/`\0aot` magic；`rmod_pack` 会把 `.aot` 一起打包。
+
+#### 可选的 WASM 特效播放（实验 V1）
+
+启用 Effekseer 的宿主在 `rmod_init` 成功后查找可选导出 `rmod_fx_port_v1() -> i32`，每个实例只保存自己的 WASM 缓冲区偏移。
+`host.frame` 事件回调成功返回后处理一个新序号的批次，写入回执，并对非空批次调用可选的 `rmod_fx_complete_v1(i32) -> void`。
+每批最多 8 条实例命令。端口、实例、待提交的资源和回收都按模组归属。宿主不向 WASM 传递 Native 函数表、全局资源键或 GPU 句柄。
+没有新增导入。旧宿主或未提供服务的构建保留零初始化的 `RM_FX_OFF`。`0x0005` 仍然只查询 Native 播放入口。
+模组需要检查 `reply.ready_ports`、当前序号和逐条接受结果。字段、状态和接入顺序见 [协议头](../sdk/runtime-mod/wasm/rmod_wasm_effects.h) 与 [接入示例](WASM-EFFECTS.md)。
 
 ### 4. native（`kind=native`，Linux/Windows 桌面；Android 经 PR #16 暂存加载可用；OHOS 按政策禁用；macOS 未提供）
 
@@ -1874,7 +1894,9 @@ Added in PR #22 (authored by Daozaa; merged after local review; Linux tests/valg
 [`runtime/mod_native_resources.h`](../runtime/mod_native_resources.h). Both exports are optional: resolve by name and check for
 `NULL` before calling.
 
-**`rm_native_query_interface(const RmInterfaceQuery *query)`** — native Mods can export
+**`rm_native_query_interface(const RmInterfaceQuery *query)`** — the reserved provider `@host` accepts
+`render.camera` ABI 1 during initialization and runtime. See the [camera guide](SCENE-CAMERA.md).
+For a manifest ID, native Mods can export
 `rmod_query_interface(const char *name, uint32_t abi)` to publish their own APIs. For example Hunter Wardrobe publishes
 `wardrobe.selection`, Anime Toon publishes `anime-toon.register`, Better Camera publishes its settings/extension tables.
 - `RmInterfaceQuery { size, version=1, mod_id, name, abi, min_size }`; the consumer fills `size`, `version=1`, provider manifest
@@ -2388,7 +2410,8 @@ UTF-8 边界截断到 ≤127 B)。
   模组在初始化末尾置位；有批次的模组在 `content_drain` 中**全部批次成功**后置位（同时置 `monster_ready`、有 controller
   时置 `controller_ready`）；存在 pending 批次时不置位；批次被拒/适配器不可用时不调用。失败/回滚/未就绪均返回 0。
 - **`rm_mod_state_v1(api, id, out)`**：`api` 忽略；`id` 空、`out==NULL`、`out->size<144`、`out->version!=1` → `-1`
-  （不写 `out`）；否则返回 0 并写入（未知但格式合法的 id → `ABSENT`、`stage`=当前、`reason` 空）。`state` 映射：
+  （不写 `out`）；否则返回 0 并写入（未知但格式合法的 id → `ABSENT`、`stage`=当前、`reason` 空）。调用方必须先初始化
+  `RmModStateV1 out = { .size = sizeof out, .version = RM_MOD_STATE_V1 };`（与 `RmEnvironmentV1` 相同，未填 `size`/`version` 会返回 `-1`）。`state` 映射：
   - 在加载列表：`failed/rollback_done` 或内容批次 `rejected/unavailable` → `FAILED`；ready 条件成立 → `READY`；
     `stage==REGISTER` 或 `!active` → `REGISTERING`；其余 → `SETUP`。
   - 不在列表但已知：`failed`/内容批次失败 → `FAILED`；未启用（`!enabled && !boot_enabled`）→ `DISABLED`；

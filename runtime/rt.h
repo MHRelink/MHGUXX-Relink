@@ -97,6 +97,7 @@ const char *loader_symbol_at(uint32_t addr, uint32_t *offset);
 typedef void (*HostFn)(Cpu *c);
 void dispatch_init(void);
 void gu_content_init(void);
+bool gu_content_r3_target_active(void);  // true when gu_content installed shortcuts::target_camera (remaps all layouts to R3)
 uint32_t gu_quest_class(uint32_t id);  // canonical manifest class, otherwise the original ID
 GuestFn dispatch_lookup(uint32_t addr);
 // The entry of the recompiled function whose code holds addr: the nearest entry at or below it (0: none), and the

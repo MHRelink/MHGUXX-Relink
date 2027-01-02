@@ -101,7 +101,7 @@ static void boot(const char *root) {
                          (RmRenderRouteLookupFn)hle_lookup_impl, (RmRenderRouteRegisterFn)hle_register);
     static const RmNetLdnOps ldn_ops = {vsock_host_open_udp, vsock_host_sendto, vsock_host_recvfrom, vsock_host_close,
                                         ldn_own_ip, ldn_broadcast_ip, ldn_net_up, config_live_lag_compensation,
-                                        quest_join_actor_pending, vsock_host_traffic};
+                                        quest_join_actor_pending, vsock_host_traffic, handshake_udp_port};
     rm_net_ldn_bind(&ldn_ops);
     kernel_init();
     dispatch_init();

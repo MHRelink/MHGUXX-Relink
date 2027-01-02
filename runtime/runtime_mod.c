@@ -15,9 +15,11 @@
 #include <sys/stat.h>
 
 #include "cpu.h"
+#include "camera_jitter.h"
 #include "overlay.h"
 #include "rt.h"
 #include "runtime_mod.h"
+#include "runtime_mod_exit.h"
 #include "runtime_mod_internal.h"
 #include "runtime_mod_identity.h"
 #include "mod_handshake_deps.h"
@@ -28,7 +30,9 @@
 #include "interp.h"
 #include "romfs.h"
 #include "runtime_mod_ui.h"
+#include "mod_handshake_host.h"
 #include "mod_native.h"
+#include "mod_native_camera.h"
 #include "mod_native_content.h"
 #include "mod_native_render.h"
 #include "mod_native_net.h"
@@ -212,7 +216,7 @@ enum {
 };
 enum { BATCH_NONE, BATCH_PENDING, BATCH_REGISTERED, BATCH_REJECTED, BATCH_UNAVAILABLE };
 typedef struct {
-    char id[48];
+    char id[64];
     char range[128];
     int kind;
 } RmDep;
@@ -220,7 +224,7 @@ typedef struct {
 // One non-failing advisory recorded for a loaded mod (recommends / suggests / soft conflict).
 typedef struct {
     char kind[16];      // recommends | suggests | soft-conflicts
-    char target[48];    // dependency/conflict name as written (mod id or provides alias)
+    char target[64];    // dependency/conflict name as written (mod id or provides alias)
     char range[128];
     char reason[192];
     char fix[112];      // suggested fix shown in logs and F1 rows
@@ -236,6 +240,7 @@ typedef struct {
 
 typedef struct {
     char id[64];
+    char folder[256];      // on-disk folder name under H->dir (OS native path encoding; may differ from id)
     char name[64];
     char version[16];      // manifest version (management/list view; not the loaded mod's copy)
     int enabled;           // requested for next startup
@@ -258,7 +263,7 @@ typedef struct {
     char license[48];
     RmDep dep_list[RM_MAX_DEPS];  // structured dependencies for status reporting
     int ndeps;
-    char provides[RM_MAX_PROVIDES][48];  // [mod] provides aliases (validated manifest names)
+    char provides[RM_MAX_PROVIDES][64];  // [mod] provides aliases (validated manifest names)
     int nprovides;
     RmAdvisory advisories[RM_MAX_ADVISORIES];  // non-failing advisories (recommends/suggests/soft conflicts)
     int nadvisories;
@@ -382,6 +387,7 @@ struct RmHost {
     RmMod *lua_mod;
     int lua_phase;
     int nfailed;
+    char identity_action_msg[192];
     char last_init_error[512];
     char last_error[400];
     char event_q[64][40];
@@ -406,7 +412,24 @@ static void report_deactivate(int *flag) {
 
 #define RM_COMPAT_ACTION "rm.manage:export-compat"
 #define RM_COMPAT_FILE "compatibility.json"
+#define RM_IDENTITY_BACKUP_ACTION "rm.manage:identity-backup"
+#define RM_IDENTITY_PRUNE_ACTION "rm.manage:identity-prune-orphans"
+#define RM_IDENTITY_RESTORE_ACTION "rm.manage:identity-restore-backup"
 static int export_compat_report(void);
+
+typedef struct {
+    int ok;
+    int has_backup;
+    int64_t version;
+    int total, active, disabled, orphan;
+    char digest[RM_IDENTITY_HASH_LEN + 1];
+    char unavailable[192];
+} RmIdentityUiSummary;
+
+static void identity_ui_summary(RmIdentityUiSummary *out);
+static int identity_backup_save(char *msg, size_t msgsz);
+static int identity_prune_orphans(int *pruned_out, char *msg, size_t msgsz);
+static int identity_restore_backup(char *msg, size_t msgsz);
 
 static void set_error(const char *fmt, ...);
 void rm_host_set_error(const char *fmt, ...);
@@ -440,6 +463,7 @@ extern uint32_t (*g_interp_insn_after)(Cpu *c, uint32_t pc, uint32_t next);  // 
 extern int (*g_interp_insn_need_interp)(uint32_t entry);                     // in interp.c: per-function JIT bypass
 static int patch_addr_in_code(uint32_t addr);
 static int mod_skip(RmMod *m);
+#include "runtime_mod_effects.inc"
 static RmCall *active_call_by_id(long long call_id);
 // Game, audio and draw threads can enter unrelated hooks concurrently.
 static __thread RmCall *t_call_stack[RM_MAX_CALL_DEPTH];
@@ -555,11 +579,152 @@ static void str_appendf(char *buf, size_t cap, const char *fmt, ...) {
     va_end(ap);
 }
 
+// Validate one multi-byte UTF-8 sequence starting at p (returns 2..4 on valid non-ASCII UTF-8, 0 otherwise).
+static int utf8_multibyte_len(const unsigned char *p) {
+    unsigned char b0 = p[0];
+    if (b0 >= 0xC2 && b0 <= 0xDF) {
+        return (p[1] & 0xC0) == 0x80 ? 2 : 0;
+    }
+    if (b0 >= 0xE0 && b0 <= 0xEF) {
+        unsigned char b1 = p[1], b2 = p[2];
+        if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80) return 0;
+        if (b0 == 0xE0 && b1 < 0xA0) return 0;  // overlong
+        if (b0 == 0xED && b1 >= 0xA0) return 0; // UTF-16 surrogate
+        return 3;
+    }
+    if (b0 >= 0xF0 && b0 <= 0xF4) {
+        unsigned char b1 = p[1], b2 = p[2], b3 = p[3];
+        if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80) return 0;
+        if (b0 == 0xF0 && b1 < 0x90) return 0;  // overlong
+        if (b0 == 0xF4 && b1 >= 0x90) return 0; // > U+10FFFF
+        return 4;
+    }
+    return 0;
+}
+
 static int name_ok(const char *s) {
     if (!s || !*s || strlen(s) > 48) return 0;
-    for (const char *p = s; *p; p++)
-        if (!(isalnum((unsigned char)*p) || *p == '-' || *p == '_' || *p == '.')) return 0;
+    if (!strcmp(s, ".") || !strcmp(s, "..") || strstr(s, "..")) return 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p;) {
+        if (*p < 0x80) {
+            if (!(isalnum(*p) || *p == '-' || *p == '_' || *p == '.')) return 0;
+            p++;
+        } else {
+            int n = utf8_multibyte_len(p);
+            if (!n) return 0;
+            p += n;
+        }
+    }
     return 1;
+}
+
+// Single subdirectory name under runtime_mods/ (OS native encoding: UTF-8 on POSIX, CP_ACP/GBK on Windows).
+static int folder_ok(const char *s) {
+    if (!s || !*s || *s == '.' || strlen(s) >= 256) return 0;
+    if (!strcmp(s, "shared") || strstr(s, "..")) return 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p < 0x20 || *p == 0x7f) return 0;
+#ifdef _WIN32
+        // Skip DBCS lead+trail pair so GBK characters with 0x5C trail byte are not mistaken for '\\'.
+        if (*p >= 0x80 && p[1]) { p++; continue; }
+        if (*p == '/') return 0;
+#else
+        if (*p == '/' || *p == '\\') return 0;
+#endif
+    }
+    return 1;
+}
+
+static void folder_to_utf8(const char *folder, char *out, size_t outsz) {
+    if (!out || !outsz) return;
+    out[0] = 0;
+    if (!folder || !*folder) return;
+#ifdef _WIN32
+    wchar_t w[256];
+    int wn = MultiByteToWideChar(CP_ACP, 0, folder, -1, w, (int)(sizeof w / sizeof w[0]));
+    if (wn > 0 && WideCharToMultiByte(CP_UTF8, 0, w, -1, out, (int)outsz, NULL, NULL) > 0) return;
+#endif
+    snprintf(out, outsz, "%s", folder);
+}
+
+// UI metadata is optional and lives beside mod.ini so older hosts can still load the mod.
+typedef struct {
+    const char *id, *title;
+    struct { const char *id; size_t length; bool prefix; } members[48];
+    int count;
+} RmSettingGroup;
+
+struct RmSettingGroups {
+    char *source;
+    RmSettingGroup groups[32];
+    int count;
+};
+
+static bool parse_setting_groups(RmSettingGroups *layout, size_t size) {
+    char *text = layout->source;
+    if (size >= 3 && !memcmp(text, "\xef\xbb\xbf", 3)) text += 3;
+    for (char *next = NULL, *line = strtok_r(text, "\r\n", &next); line; line = strtok_r(NULL, "\r\n", &next)) {
+        line = trim(line);
+        if (!*line || *line == '#' || *line == ';') continue;
+        char *title = strchr(line, '=');
+        if (!title || layout->count >= (int)(sizeof layout->groups / sizeof *layout->groups)) return false;
+        *title++ = 0;
+        const char *id = trim(line);
+        char *members = strchr(title, '|');
+        if (!members || !name_ok(id) || strlen(id) > 31) return false;
+        *members++ = 0;
+        title = trim(title);
+        if (!*title || strlen(title) >= 160) return false;
+        for (int i = 0; i < layout->count; i++)
+            if (!strcmp(layout->groups[i].id, id)) return false;
+        RmSettingGroup *group = &layout->groups[layout->count++];
+        group->id = id;
+        group->title = title;
+        for (char *rest = NULL, *member = strtok_r(members, ", \t", &rest); member; member = strtok_r(NULL, ", \t", &rest)) {
+            size_t n = strlen(member);
+            bool prefix = member[n - 1] == '*';
+            if (prefix) member[--n] = 0;
+            if (!name_ok(member) || n > 39 || group->count >= (int)(sizeof group->members / sizeof *group->members)) return false;
+            group->members[group->count].id = member;
+            group->members[group->count].length = n;
+            group->members[group->count++].prefix = prefix;
+        }
+        if (!group->count) return false;
+    }
+    return true;
+}
+
+static void load_setting_groups(RmMod *mod) {
+    char path[PATH_MAX];
+    if ((size_t)snprintf(path, sizeof path, "%s/settings_groups.ini", mod->dir) >= sizeof path) return;
+    size_t size;
+    char *text = read_file_alloc(path, &size);
+    if (!text) return;
+    RmSettingGroups *layout = size <= 16384 ? calloc(1, sizeof *layout) : NULL;
+    if (layout) {
+        layout->source = text;
+        if (parse_setting_groups(layout, size)) {
+            mod->setting_groups = layout;
+            return;
+        }
+    }
+    LOG("[rm] %s: ignoring invalid settings_groups.ini; showing ungrouped settings\n", mod->id);
+    free(layout);
+    free(text);
+}
+
+static int setting_group(const RmMod *mod, const char *id) {
+    const RmSettingGroups *layout = mod->setting_groups;
+    if (!layout) return 0;
+    for (int i = 0; i < layout->count; i++) {
+        const RmSettingGroup *group = &layout->groups[i];
+        for (int j = 0; j < group->count; j++) {
+            const char *member = group->members[j].id;
+            if (group->members[j].prefix ? !strncmp(id, member, group->members[j].length) : !strcmp(id, member))
+                return i + 1;
+        }
+    }
+    return 0;
 }
 
 static int parse_size(const char *s, uint64_t *out) {
@@ -577,15 +742,20 @@ static int parse_size(const char *s, uint64_t *out) {
     return 0;
 }
 
+static int locale_slot(int language) {
+    if (language == 8 || language == 9 || language == 11) return 2;  // zh-Hant / Meme / Classical -> zh mod locales
+    if (language < 0 || language > 7) return 0;
+    return language;
+}
+
 static const char *lang_code(int language) {
     static const char *const codes[8] = {"en", "es", "zh", "ko", "ja", "fr", "de", "ru"};
-    if (language < 0 || language > 7) language = 0;
-    return codes[language];
+    return codes[locale_slot(language)];
 }
 
 static const char *locale_text(RmMod *mod, int language, const char *key, const char *fallback) {
     if (!key || !*key || !mod) return fallback;
-    if (language < 0 || language > 7) language = 0;
+    language = locale_slot(language);
     const char *buf = mod->locales[language];
     if (!buf) return fallback;
     size_t klen = strlen(key);
@@ -690,7 +860,7 @@ static int find_setting_idx(const char *row_id) {
     for (int i = 0; i < H->nsettings; i++) {
         RmSetting *s = H->settings[i];
         if (!s->active) continue;
-        char id[96];
+        char id[128];
         snprintf(id, sizeof id, "rm.%s.%s", s->mod->id, s->spec.id);
         if (!strcmp(id, row_id)) return i;
     }
@@ -902,6 +1072,7 @@ static void callback_error(RmMod *m) {
     pthread_mutex_lock(&report_mu);
     m->hooks_disabled = 1;
     pthread_mutex_unlock(&report_mu);
+    rm_script_fx_disable(m);
     rm_pcm_drop_owner(m);
     LOG("[rm] disabled hooks/events for %s after %d errors\n", m->id, m->error_count);
 }
@@ -909,6 +1080,31 @@ static void callback_error(RmMod *m) {
 static void settings_activate(const char *row_id) {
     if (!strcmp(row_id, RM_COMPAT_ACTION)) {
         H->report_result = export_compat_report() ? 1 : -1;
+        return;
+    }
+    if (!strcmp(row_id, RM_IDENTITY_BACKUP_ACTION)) {
+        char msg[192] = "";
+        int ok = identity_backup_save(msg, sizeof msg) == 0;
+        snprintf(H->identity_action_msg, sizeof H->identity_action_msg, "%s", msg);
+        LOG("[rm] identity: %s\n", msg);
+        overlay_notice(ok ? "Identity backup saved" : "Identity backup failed", msg);
+        return;
+    }
+    if (!strcmp(row_id, RM_IDENTITY_PRUNE_ACTION)) {
+        char msg[192] = "";
+        int pruned = 0;
+        int ok = identity_prune_orphans(&pruned, msg, sizeof msg) == 0;
+        snprintf(H->identity_action_msg, sizeof H->identity_action_msg, "%s", msg);
+        LOG("[rm] identity: %s\n", msg);
+        overlay_notice(ok ? "Identity orphans cleaned" : "Identity cleanup failed", msg);
+        return;
+    }
+    if (!strcmp(row_id, RM_IDENTITY_RESTORE_ACTION)) {
+        char msg[192] = "";
+        int ok = identity_restore_backup(msg, sizeof msg) == 0;
+        snprintf(H->identity_action_msg, sizeof H->identity_action_msg, "%s", msg);
+        LOG("[rm] identity: %s\n", msg);
+        overlay_notice(ok ? "Identity backup restored" : "Identity restore failed", msg);
         return;
     }
     if (!strncmp(row_id, RM_ORDER_PREFIX, sizeof RM_ORDER_PREFIX - 1)) {
@@ -1539,6 +1735,120 @@ static void emit_manage_rows(int language, RmUiEmit emit, void *ctx) {
         }
     }
 
+    // W2: Mod Handshake live status & last gate per-item breakdown (only emitted when a handshake host is bound).
+    {
+        RmHsUiSnapshot hs;
+        if (rm_hs_host_ui_snapshot(&hs)) {
+            if (!hs.enabled) {
+                snprintf(help, sizeof help, "disabled (MHGU_RM_HANDSHAKE=0); drops=%llu",
+                         (unsigned long long)hs.stats.drops);
+            } else {
+                snprintf(help, sizeof help,
+                         "enabled; peers=%u; detail_log=%s; hello=%llu/%llu; query=%llu; answer=%llu/%llu; drops=%llu",
+                         (unsigned)hs.peer_count, hs.detail_log ? "on" : "off",
+                         (unsigned long long)hs.stats.hello_tx, (unsigned long long)hs.stats.hello_rx,
+                         (unsigned long long)hs.stats.query_tx, (unsigned long long)hs.stats.answer_tx,
+                         (unsigned long long)hs.stats.answer_rx, (unsigned long long)hs.stats.drops);
+            }
+            emit_manage_row(emit, ctx, "rm.manage.handshake.status", "Mod handshake", help);
+            for (unsigned i = 0; i < hs.peer_count; i++) {
+                const RmHsUiPeer *p = &hs.peers[i];
+                const char *lag = p->lag_comp == RMHS_LAG_ON ? "on" : p->lag_comp == RMHS_LAG_OFF ? "off" : "unknown";
+                snprintf(id, sizeof id, "rm.manage.handshake.peer.%u", i);
+                snprintf(title, sizeof title, "  Peer %u.%u.%u.%u (ABI v%u, fmt v%u, lag=%s)",
+                         (unsigned)((p->ip >> 24) & 255u), (unsigned)((p->ip >> 16) & 255u),
+                         (unsigned)((p->ip >> 8) & 255u), (unsigned)(p->ip & 255u),
+                         (unsigned)p->abi_actual, (unsigned)p->content_fmt, lag);
+                snprintf(help, sizeof help,
+                         "mapping=v%u; abi=%u..%u; formats=content:%u/wid:%u/save:%u/icon:%u; age=%ums",
+                         (unsigned)p->mapping_version, (unsigned)p->abi_min, (unsigned)p->abi_max,
+                         (unsigned)p->content_fmt, (unsigned)p->wid_ver, (unsigned)p->save_ver,
+                         (unsigned)p->icon_bits, (unsigned)p->age_ms);
+                emit_manage_row(emit, ctx, id, title, help);
+            }
+            if (hs.has_last_gate) {
+                const RmHsGateResult *lg = &hs.last_gate;
+                const char *mode = lg->mode == RMHS_MODE_JOIN ? "join" : lg->mode == RMHS_MODE_MIDJOIN ? "midjoin" : "depart";
+                const char *ghelp = lg->detail[0] ? lg->detail : lg->summary;
+                snprintf(title, sizeof title, "  Last gate: %s quest #%u -> %s",
+                         mode, (unsigned)lg->quest_id, rm_hs_verdict_name(lg->verdict));
+                emit_manage_row(emit, ctx, "rm.manage.handshake.last_gate", title, ghelp);
+                for (unsigned j = 0; j < lg->issue_count; j++) {
+                    const RmHsGateIssue *it = &lg->issues[j];
+                    const char *cat = it->category == RMHS_CAT_QUEST ? "quest"
+                                    : it->category == RMHS_CAT_MAP ? "map"
+                                    : it->category == RMHS_CAT_SPECIES ? "species"
+                                    : it->category == RMHS_CAT_EQUIPMENT ? "equipment"
+                                    : it->category == RMHS_CAT_REWARD ? "reward"
+                                    : it->category == RMHS_CAT_BEHAVIOR ? "behavior" : "item";
+                    char who[24];
+                    if (it->peer_ip != 0)
+                        snprintf(who, sizeof who, "%u.%u.%u.%u",
+                                 (unsigned)((it->peer_ip >> 24) & 255u), (unsigned)((it->peer_ip >> 16) & 255u),
+                                 (unsigned)((it->peer_ip >> 8) & 255u), (unsigned)(it->peer_ip & 255u));
+                    else
+                        snprintf(who, sizeof who, "local");
+                    snprintf(id, sizeof id, "rm.manage.handshake.issue.%u", j);
+                    if (it->key[0])
+                        snprintf(title, sizeof title, "    [%s] %s %s: %s",
+                                 who, cat, it->key, rm_hs_reason_name(it->reason));
+                    else if (it->id != 0)
+                        snprintf(title, sizeof title, "    [%s] %s #%u: %s",
+                                 who, cat, (unsigned)it->id, rm_hs_reason_name(it->reason));
+                    else
+                        snprintf(title, sizeof title, "    [%s] %s", who, rm_hs_reason_name(it->reason));
+                    snprintf(help, sizeof help, "%s", ghelp);
+                    emit_manage_row(emit, ctx, id, title, help);
+                }
+            }
+        }
+    }
+
+    // W8: B1.2b Content Identity status, explicit backup/restore, and explicit orphan cleanup (emitted only when
+    // identity mapping is unavailable, has entries, or has a backup file on disk).
+    {
+        RmIdentityUiSummary ids;
+        identity_ui_summary(&ids);
+        if (!ids.ok || ids.total > 0 || ids.has_backup) {
+            if (!ids.ok) {
+                snprintf(help, sizeof help, "unavailable (%s); keyed claims disabled; mapping.json preserved%s%s",
+                         ids.unavailable[0] ? ids.unavailable : "load error",
+                         H->identity_action_msg[0] ? "; " : "", H->identity_action_msg);
+            } else {
+                snprintf(help, sizeof help,
+                         "mapping v%lld; entries=%d (active=%d, disabled=%d, orphan=%d); digest=%s%s%s",
+                         (long long)ids.version, ids.total, ids.active, ids.disabled, ids.orphan, ids.digest,
+                         H->identity_action_msg[0] ? "; " : "", H->identity_action_msg);
+            }
+            emit_manage_row(emit, ctx, "rm.manage.identity.status", "Content identity", help);
+            if (ids.ok && ids.total > 0) {
+                RmUiRow act = {.kind = RM_UI_ACTION, .enabled = 1, .action = 1};
+                snprintf(act.id, sizeof act.id, "%s", RM_IDENTITY_BACKUP_ACTION);
+                snprintf(act.title, sizeof act.title, "  Back up identity mapping");
+                snprintf(act.help, sizeof act.help,
+                         "Save a validated snapshot to runtime_mods/.identity/mapping.json.bak before modifying mods.");
+                emit(ctx, &act);
+            }
+            if (ids.ok && ids.orphan > 0) {
+                RmUiRow act = {.kind = RM_UI_ACTION, .enabled = 1, .action = 1};
+                snprintf(act.id, sizeof act.id, "%s", RM_IDENTITY_PRUNE_ACTION);
+                snprintf(act.title, sizeof act.title, "  Clean orphan identity entries (%d)", ids.orphan);
+                snprintf(act.help, sizeof act.help,
+                         "Automatically backs up mapping.json to mapping.json.bak, then removes %d orphan entry(s). Active and disabled mods are kept.",
+                         ids.orphan);
+                emit(ctx, &act);
+            }
+            if (ids.has_backup) {
+                RmUiRow act = {.kind = RM_UI_ACTION, .enabled = 1, .action = 1};
+                snprintf(act.id, sizeof act.id, "%s", RM_IDENTITY_RESTORE_ACTION);
+                snprintf(act.title, sizeof act.title, "  Restore identity mapping backup");
+                snprintf(act.help, sizeof act.help,
+                         "Strictly validate runtime_mods/.identity/mapping.json.bak and atomically replace mapping.json. Restart recommended.");
+                emit(ctx, &act);
+            }
+        }
+    }
+
     emit_manage_row(emit, ctx, "rm.manage.section.mods", settings_text(language, "Installed mods"), "");
     for (int i = 0; i < H->nknown; i++) {
         RmKnown *k = H->known[i];
@@ -1686,7 +1996,29 @@ static void ui_rows(int page, int language, RmUiEmit emit, void *ctx) {
         RmMod *m = H->mods[index];
         for (int i = 0; i < H->nsettings; i++) {
             RmSetting *s = H->settings[i];
-            if (s->active && s->mod == m) emit_setting_row(m, s, language, emit, ctx);
+            if (s->active && s->mod == m && !s->group) emit_setting_row(m, s, language, emit, ctx);
+        }
+        const RmSettingGroups *layout = m->setting_groups;
+        for (int i = 0; layout && i < layout->count; i++) {
+            bool first = true;
+            for (int j = 0; j < H->nsettings; j++) {
+                RmSetting *s = H->settings[j];
+                if (!s->active || s->mod != m || s->group != i + 1) continue;
+                if (first) {
+                    const RmSettingGroup *group = &layout->groups[i];
+                    RmUiRow row = {0};
+                    char locale_key[64];
+                    snprintf(locale_key, sizeof locale_key, "settings.group.%s", group->id);
+                    // Both IDs may contain dots, but name_ok excludes ':' from both.
+                    snprintf(row.id, sizeof row.id, "rm-group.%s:%s", m->id, group->id);
+                    snprintf(row.title, sizeof row.title, "%s", locale_text(m, language, locale_key, group->title));
+                    row.kind = RM_UI_SETTING_GROUP;
+                    row.enabled = 1;
+                    emit(ctx, &row);
+                    first = false;
+                }
+                emit_setting_row(m, s, language, emit, ctx);
+            }
         }
         return;
     }
@@ -1740,6 +2072,7 @@ int rm_host_setting_add(RmMod *mod, const RmSettingSpec *spec, int *out_slot) {
     s->mod = mod;
     s->spec = *spec;
     s->page_index = page;
+    s->group = setting_group(mod, spec->id);
     if (spec->kind == RM_SET_BOOL) {
         s->bval = s->bdef = s->bsaved = spec->def_bool ? 1 : 0;
     } else if (spec->kind == RM_SET_INT) {
@@ -3658,6 +3991,8 @@ int rm_host_hit_context(RmMod *mod, long long call_id, RmHitInfo *out, RmHitDeta
 
 void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     uint32_t rargs[4] = {c->r[0], c->r[1], c->r[2], c->r[3]};
+    uint32_t previous = 0;
+    int scoped = H->active && addr && rm_gameplay_hook_save(addr, &previous);
     if (H->active && addr) rm_gameplay_hook_enter(rargs, addr, c->r[13]);
     int is_apply = rm_gameplay_is_apply_addr(addr);
     int apply_pending = is_apply && rm_gameplay_apply_pending();
@@ -3693,6 +4028,7 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
             if (detour) { c->pc = detour; rt_dispatch(c); }
             else fnhook_call_original(c, addr);
         }
+        if (scoped) rm_gameplay_hook_restore(previous);
         return;
     }
     RmCall call;
@@ -3761,6 +4097,7 @@ void runtime_mod_hook_enter(Cpu *c, uint32_t addr) {
     for (int i = 0; i < 3; i++) c->r[i + 1] = call.result_r[i];
     if (pushed) t_call_depth--;
     call.active = 0;
+    if (scoped) rm_gameplay_hook_restore(previous);
     if (ev_count >= 0) {
         for (int i = 0; i < ev_count; i++)
             if (ev_selected[i]) runtime_mods_events_emit(ev_names[i], 0);
@@ -5781,6 +6118,11 @@ static bool monster_vector(const float *values, int n, float min, float max) {
 
 static bool valid_monster_action(const RmMonsterActions *batch, const RmMonsterActionV1 *cmd) {
     const uint32_t kind = cmd->kind, slot = cmd->slot;
+    if (kind == RM_ACTION_GRIP_TRACK || kind == RM_ACTION_REACTION_TRACK)
+        return !slot && cmd->data.grip_track.track <= UINT16_MAX &&
+               cmd->data.grip_track.sample >= 0 && cmd->data.grip_track.sample <= 65535 &&
+               cmd->data.grip_track.yaw >= -360 && cmd->data.grip_track.yaw <= 360 &&
+               cmd->data.grip_track.weight > 0 && cmd->data.grip_track.weight <= 1;
     if (kind == RM_ACTION_GRIP_JOINT) {
         const float *q = cmd->data.grip.rotation;
         float norm = q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3];
@@ -5923,6 +6265,12 @@ static int queue_monster_action(RmMonsterActions *batch, const RmMonsterActionV1
         batch->count >= RM_ACTION_LIMIT || !valid_monster_action(batch, cmd)) return -1;
     for (uint32_t i = 0; i < batch->count; ++i) {
         const RmMonsterActionV1 *old = &batch->commands[i];
+        if ((cmd->kind == RM_ACTION_REACTION_TRACK &&
+             (old->kind == RM_ACTION_GRIP_JOINT || old->kind == RM_ACTION_GRIP_TRACK)) ||
+            (old->kind == RM_ACTION_REACTION_TRACK &&
+             (cmd->kind == RM_ACTION_GRIP_JOINT || cmd->kind == RM_ACTION_GRIP_TRACK))) return -1;
+        if ((cmd->kind == RM_ACTION_GRIP_TRACK && old->kind == RM_ACTION_GRIP_JOINT) ||
+            (cmd->kind == RM_ACTION_GRIP_JOINT && old->kind == RM_ACTION_GRIP_TRACK)) return -1;
         if ((cmd->kind == RM_ACTION_SYNC || cmd->kind == RM_ACTION_RELOCATE || cmd->kind == RM_ACTION_WITHDRAW) &&
             old->kind == cmd->kind) return -1;
         if ((cmd->kind == RM_ACTION_FOLLOW || cmd->kind == RM_ACTION_FLIGHT || cmd->kind == RM_ACTION_AIR_STEP) &&
@@ -7151,6 +7499,8 @@ static int g_nstage_hooks, g_cap_stage_hooks;
 static int g_next_stage_handle = 1;
 static int g_stage = RM_STAGE_PRE_REGISTER;
 
+#include "runtime_mod_camera.inc"
+
 static const char *stage_name(int stage) {
     switch (stage) {
         case RM_STAGE_PRE_REGISTER: return "pre_register";
@@ -7162,7 +7512,7 @@ static const char *stage_name(int stage) {
     }
 }
 
-// Optional Effekseer export (Windows x64 enabled build); normal builds and Linux do not export it.
+// Optional Effekseer export on Windows x64 and Android. Regular builds omit it.
 static int host_effects_export_available(void) {
 #ifdef _WIN32
     HMODULE self = GetModuleHandleA(NULL);
@@ -7564,11 +7914,12 @@ static void init_native_api(void) {
 // ----------------------------------------------------------------------------- loader / manifest
 
 typedef struct RmManifest {
-    char id[32], name[64], version[16], kind[16], lua[128], native[128], wasm[128], aot[128], aot_x86_64[128], aot_aarch64[128], engine[16];
+    char id[64], folder[256], name[64], version[16], kind[16], lua[128], native[128], wasm[128], aot[128], aot_x86_64[128], aot_aarch64[128], engine[16];
     char author[64], description[256], homepage[128], license[48];  // optional manifest metadata (list/panel)
     uint32_t api;
     uint32_t native_abi_min, native_abi_max;
     int manifest_ok;  // parse_manifest succeeded: declared_abi/capabilities may be trusted for the report
+    int environment;  // 0=client (default), 1=server, 2=both (W6/U30 Stage 1)
     RmCapabilityReq requires_caps[RM_MAX_CAPABILITY_REQS]; int nrequires_caps;
     RmCapabilityReq optional_caps[RM_MAX_CAPABILITY_REQS]; int noptional_caps;
     uint64_t memory_max, instruction_limit;
@@ -7577,11 +7928,11 @@ typedef struct RmManifest {
     float startup_aspect;  // [mod] startup_aspect (0: none): the picture shape a mod asks for at launch (config.c)
     RmDep deps[RM_MAX_DEPS];
     int ndeps;
-    char provides[RM_MAX_PROVIDES][48];  // [mod] provides aliases; usable in deps/conflicts/load_order
+    char provides[RM_MAX_PROVIDES][64];  // [mod] provides aliases; usable in deps/conflicts/load_order
     int nprovides;
-    char after[RM_MAX_ORDER][48];
+    char after[RM_MAX_ORDER][64];
     int nafter;
-    char before[RM_MAX_ORDER][48];
+    char before[RM_MAX_ORDER][64];
     int nbefore;
 } RmManifest;
 
@@ -7926,9 +8277,12 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
     const char *host_key = native_host_key();
     bool host_entry = false;
     char section[32] = "mod";
-    char *buf = read_file_alloc(path, NULL);
+    size_t buflen = 0;
+    char *buf = read_file_alloc(path, &buflen);
     if (!buf) { snprintf(err, errsz, "cannot read mod.ini"); return -1; }
-    for (char *save = NULL, *line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
+    char *src = buf;
+    if (buflen >= 3 && !memcmp(src, "\xef\xbb\xbf", 3)) src += 3;
+    for (char *save = NULL, *line = strtok_r(src, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
         char *t = trim(line);
         if (!*t || *t == '#' || *t == ';') continue;
         if (*t == '[') {
@@ -7979,10 +8333,10 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
                 if (!name_ok(tok)) { snprintf(err, errsz, "bad mod id '%s' in [load_order] %s", tok, k); free(buf); return -1; }
                 if (!strcmp(k, "after")) {
                     if (mf->nafter >= RM_MAX_ORDER) { snprintf(err, errsz, "too many load_order after entries"); free(buf); return -1; }
-                    snprintf(mf->after[mf->nafter++], 48, "%s", tok);
+                    snprintf(mf->after[mf->nafter++], sizeof mf->after[0], "%s", tok);
                 } else {
                     if (mf->nbefore >= RM_MAX_ORDER) { snprintf(err, errsz, "too many load_order before entries"); free(buf); return -1; }
-                    snprintf(mf->before[mf->nbefore++], 48, "%s", tok);
+                    snprintf(mf->before[mf->nbefore++], sizeof mf->before[0], "%s", tok);
                 }
             }
             continue;
@@ -8032,6 +8386,12 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
                 return -1;
             }
         }
+        else if (!strcmp(k, "environment")) {
+            if (!strcmp(v, "client")) mf->environment = 0;
+            else if (!strcmp(v, "server")) mf->environment = 1;
+            else if (!strcmp(v, "both")) mf->environment = 2;
+            else { snprintf(err, errsz, "bad environment '%s' (client/server/both)", v); free(buf); return -1; }
+        }
         else if (!strcmp(k, "requires_capabilities")) {
             if (parse_capability_list(v, mf->requires_caps, &mf->nrequires_caps, err, errsz) != 0) { free(buf); return -1; }
         }
@@ -8047,7 +8407,7 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
                 for (int i = 0; i < mf->nprovides; i++)
                     if (!strcmp(mf->provides[i], tok)) { snprintf(err, errsz, "duplicate provides alias '%s'", tok); free(buf); return -1; }
                 if (mf->nprovides >= RM_MAX_PROVIDES) { snprintf(err, errsz, "too many [mod] provides aliases"); free(buf); return -1; }
-                snprintf(mf->provides[mf->nprovides++], 48, "%s", tok);
+                snprintf(mf->provides[mf->nprovides++], sizeof mf->provides[0], "%s", tok);
             }
             if (!mf->nprovides) { snprintf(err, errsz, "empty [mod] provides"); free(buf); return -1; }
         }
@@ -8055,6 +8415,7 @@ static int parse_manifest(const char *path, RmManifest *mf, char *err, size_t er
     }
     free(buf);
     if (!mf->id[0]) { snprintf(err, errsz, "missing id"); return -1; }
+    if (!name_ok(mf->id)) { snprintf(err, errsz, "invalid mod id '%s'", mf->id); return -1; }
     for (int i = 0; i < mf->nprovides; i++)
         if (!strcmp(mf->provides[i], mf->id)) { snprintf(err, errsz, "provides alias '%s' duplicates mod id", mf->provides[i]); return -1; }
     if (!game_seen) { snprintf(err, errsz, "missing required field 'game'"); return -1; }
@@ -8087,13 +8448,15 @@ static int check_modfile(const char *dir, const char *rel, char *err, size_t err
     return 0;
 }
 
-static int parse_mod(const char *id, RmManifest *mf, char *err, size_t errsz) {
+static int parse_mod(const char *id, const char *folder, RmManifest *mf, char *err, size_t errsz) {
     char dir[PATH_MAX], path[PATH_MAX];
-    snprintf(dir, sizeof dir, "%s/%s", H->dir, id);
+    const char *dir_name = (folder && *folder) ? folder : id;
+    snprintf(dir, sizeof dir, "%s/%s", H->dir, dir_name);
     snprintf(path, sizeof path, "%s/mod.ini", dir);
     if (parse_manifest(path, mf, err, errsz) != 0) return -1;
+    snprintf(mf->folder, sizeof mf->folder, "%s", dir_name);
     mf->manifest_ok = 1;  // manifest parsed; later validation failures still leave declarations reportable
-    if (strcmp(mf->id, id)) { snprintf(err, errsz, "manifest id '%s' does not match folder", mf->id); return -1; }
+    if (strcmp(mf->id, id)) { snprintf(err, errsz, "manifest id '%s' does not match '%s'", mf->id, id); return -1; }
     if (strcmp(mf->kind, "lua") && strcmp(mf->kind, "native") && strcmp(mf->kind, "wasm")) {
         snprintf(err, errsz, "unknown kind '%s' (lua|native|wasm)", mf->kind);
         return -1;
@@ -8324,6 +8687,7 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
             return 0;
         }
         last = ef ? ef() : NULL;
+        m->camera_watch = false; // a failed ABI attempt cannot subscribe its successor
         rm_pcm_drop_owner(m);
         guest_slots_close(m);
         rm_effects_owner_revoke_tag(m);
@@ -8367,11 +8731,28 @@ static int init_native(RmMod *m, char *err, size_t errsz) {
 static void close_native(RmMod *m) { (void)m; }
 #endif
 
+static int native_camera_watch(const RmHostApi *api) {
+    RmMod *m = g_native_running;
+    return api && m && m->native_api == api ? rm_host_camera_watch(m) : -1;
+}
+
+static int native_camera_read(const RmHostApi *api, RmCameraV1 *out) {
+    RmMod *m = g_native_running;
+    return api && m && m->native_api == api ? rm_host_camera_read(m, out) : -1;
+}
+
 RM_NATIVE_EXPORT const RmInterfaceHeader *rm_native_query_interface(const RmInterfaceQuery *query) {
     static __thread int querying;
     if (!H->initialized || H->shutting_down || querying || !query || query->size < sizeof *query ||
         query->version != 1 || !query->mod_id || !*query->mod_id || !query->name || !*query->name ||
         !query->abi || query->min_size < sizeof(RmInterfaceHeader)) return NULL;
+
+    // '@' is not legal in a mod id. Keep provider lookup and the host ABI untouched.
+    if (!strcmp(query->mod_id, "@host")) {
+        static const RmCameraApiV1 camera = {{sizeof camera, 1}, native_camera_watch, native_camera_read};
+        return !strcmp(query->name, RM_CAMERA_INTERFACE_V1) && query->abi == camera.header.abi &&
+               query->min_size <= camera.header.size ? &camera.header : NULL;
+    }
 
     for (int i = 0; i < H->nmods; i++) {
         RmMod *mod = H->mods[i];
@@ -8425,6 +8806,7 @@ static void free_content_batches(RmMod *m) {
 static void rollback_mod(RmMod *m) {
     if (m->rollback_done) return;
     m->rollback_done = 1;
+    rm_script_fx_disable(m);
     rm_pcm_drop_owner(m);
     for (int i = 0; i < H->nsettings; i++)
         if (H->settings[i]->mod == m) H->settings[i]->active = 0;
@@ -8479,7 +8861,7 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
     snprintf(m->id, sizeof m->id, "%s", id);
     snprintf(m->name, sizeof m->name, "%s", mf->name[0] ? mf->name : id);
     snprintf(m->version, sizeof m->version, "%s", mf->version);
-    snprintf(m->dir, sizeof m->dir, "%s/%s", H->dir, id);
+    snprintf(m->dir, sizeof m->dir, "%s/%s", H->dir, mf->folder[0] ? mf->folder : id);
     m->is_native = !strcmp(mf->kind, "native");
     m->is_wasm = !strcmp(mf->kind, "wasm");
     if (m->is_native) {
@@ -8499,6 +8881,14 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
     m->instruction_limit = mf->instruction_limit;
     m->timeout_ms = mf->timeout_ms;
     load_locales(m);
+    load_setting_groups(m);
+    if (mf->environment == 1) {
+        snprintf(err, errsz, "mod requires server environment (host is client)");
+        m->failed = 1;
+        rollback_mod(m);
+        free_locales(m);
+        return -1;
+    }
     {
         char cerr[320] = "";
         if (check_mod_capabilities(id, mf, cerr, sizeof cerr) != 0) {
@@ -8517,6 +8907,7 @@ static int init_mod(const char *id, const RmManifest *mf, char *err, size_t errs
         return -1;
     }
     apply_config(m);
+    if (m->is_wasm) rm_wasm_start_services(m);
     m->active = 1;
     if (m->is_native)
         LOG("[rm] loaded %s (%s %s) kind=native\n", m->id, m->name, m->version);
@@ -8855,11 +9246,12 @@ static void load_plans(RmManifest *plans, int n) {
     free(state);
 }
 
-static int known_add(const char *id, int enabled) {
+static int known_add(const char *id, const char *folder, int enabled) {
     RmKnown *k = vec_new((void ***)&H->known, &H->nknown, &H->cap_known, sizeof *k);
     if (!k) { set_init_error(NULL, "out of memory"); return 0; }
     atomic_init(&k->batch, BATCH_NONE);
     snprintf(k->id, sizeof k->id, "%s", id);
+    snprintf(k->folder, sizeof k->folder, "%s", (folder && *folder) ? folder : id);
     snprintf(k->name, sizeof k->name, "%s", id);
     k->enabled = k->boot_enabled = enabled;
     return 1;
@@ -8878,13 +9270,16 @@ static void known_manifest(RmKnown *k, RmManifest *mf) {
     k->declared_abi_min = k->declared_abi_max = 0;
     k->nrequires_caps = k->noptional_caps = 0;
     if (k->boot_enabled) {
-        k->failed = parse_mod(k->id, mf, err, sizeof err) != 0;
+        k->failed = parse_mod(k->id, k->folder, mf, err, sizeof err) != 0;
         if (k->failed) set_init_error(k->id, "%.300s", err);
         else { k->boot_planned = 1; H->nplans++; }
     } else {
         char path[PATH_MAX];
-        snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, k->id);
-        if (parse_manifest(path, mf, err, sizeof err) == 0) mf->manifest_ok = 1;
+        snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, k->folder[0] ? k->folder : k->id);
+        if (parse_manifest(path, mf, err, sizeof err) == 0) {
+            snprintf(mf->folder, sizeof mf->folder, "%s", k->folder[0] ? k->folder : k->id);
+            mf->manifest_ok = 1;
+        }
     }
     if (mf->name[0]) snprintf(k->name, sizeof k->name, "%s", mf->name);
     if (!strcmp(mf->kind, "native")) snprintf(k->native_file, sizeof k->native_file, "%.127s", mf->native);
@@ -8906,7 +9301,7 @@ static void known_manifest(RmKnown *k, RmManifest *mf) {
     // Only a fully valid manifest contributes alias targets; disabled mods keep their aliases for diagnostics.
     if (!err[0])
         for (int i = 0; i < mf->nprovides && k->nprovides < RM_MAX_PROVIDES; i++)
-            snprintf(k->provides[k->nprovides++], 48, "%s", mf->provides[i]);
+            snprintf(k->provides[k->nprovides++], sizeof k->provides[0], "%s", mf->provides[i]);
     k->ndeps = 0;
     for (int i = 0; i < mf->ndeps; i++) {
         size_t n = strlen(k->deps);
@@ -9083,6 +9478,57 @@ void runtime_mods_make_dir(void) {
 // way; desktop/OHOS now match it.
 #define RM_AUTO_ENABLE 1
 
+// Lightweight peek of [mod] id = ... from mod.ini (strips UTF-8 BOM). Returns 1 if a valid id was read.
+static int peek_manifest_id(const char *path, char *out, size_t outsz) {
+    out[0] = 0;
+    size_t n = 0;
+    char *buf = read_file_alloc(path, &n);
+    if (!buf) return 0;
+    char *src = buf;
+    if (n >= 3 && !memcmp(src, "\xef\xbb\xbf", 3)) src += 3;
+    int in_mod = 1;
+    for (char *save = NULL, *line = strtok_r(src, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
+        char *t = trim(line);
+        if (!*t || *t == '#' || *t == ';') continue;
+        if (*t == '[') {
+            char *close = strchr(t, ']');
+            if (!close) break;
+            *close = 0;
+            in_mod = !strcmp(trim(t + 1), "mod");
+            continue;
+        }
+        if (!in_mod) continue;
+        char *eq = strchr(t, '=');
+        if (!eq) continue;
+        *eq = 0;
+        if (strcmp(trim(t), "id")) continue;
+        char *v = trim(eq + 1);
+        for (char *c = v; *c; c++)
+            if ((*c == '#' || *c == ';') && (c == v || isspace((unsigned char)c[-1]))) { *c = 0; break; }
+        v = trim(v);
+        if (name_ok(v)) {
+            snprintf(out, outsz, "%s", v);
+            free(buf);
+            return 1;
+        }
+        break;
+    }
+    free(buf);
+    return 0;
+}
+
+typedef struct {
+    char id[64];
+    char folder[256];
+    int used;
+} RmDiscovered;
+
+static int discovered_cmp(const void *a, const void *b) {
+    const RmDiscovered *x = (const RmDiscovered *)a, *y = (const RmDiscovered *)b;
+    int c = strcmp(x->id, y->id);
+    return c ? c : strcmp(x->folder, y->folder);
+}
+
 // Forge asks for RomFS layers before runtime_mods_init. Share one snapshot, but don't run mod code until init.
 void runtime_mods_scan(int auto_enable) {
     if (H->dir[0]) return;
@@ -9093,51 +9539,94 @@ void runtime_mods_scan(int auto_enable) {
         return;
     }
     char path[PATH_MAX];
-    snprintf(path, sizeof path, "%s/enabled.txt", H->dir);
     struct stat st;
+
+    // 1) Discover every valid subfolder under runtime_mods/ that contains mod.ini.
+    //    Folder names may be UTF-8/Chinese (or differ from [mod] id); logical id comes from mod.ini when valid.
+    RmDiscovered *disc = NULL;
+    int ndisc = 0, cap_disc = 0;
+    DIR *d = opendir(H->dir);
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d))) {
+            const char *folder = e->d_name;
+            if (!folder_ok(folder)) continue;
+            if ((size_t)snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, folder) >= sizeof path) continue;
+            if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+            if (ndisc == cap_disc) {
+                int nc = cap_disc ? cap_disc * 2 : 16;
+                RmDiscovered *p = realloc(disc, (size_t)nc * sizeof *p);
+                if (!p) { set_init_error(NULL, "out of memory"); break; }
+                disc = p;
+                cap_disc = nc;
+            }
+            RmDiscovered *item = &disc[ndisc];
+            memset(item, 0, sizeof *item);
+            snprintf(item->folder, sizeof item->folder, "%s", folder);
+            if (!peek_manifest_id(path, item->id, sizeof item->id)) {
+                char utf8_name[256];
+                folder_to_utf8(folder, utf8_name, sizeof utf8_name);
+                snprintf(item->id, sizeof item->id, "%.48s", utf8_name[0] ? utf8_name : folder);
+            }
+            ndisc++;
+        }
+        closedir(d);
+    }
+    if (ndisc > 1) qsort(disc, (size_t)ndisc, sizeof *disc, discovered_cmp);
+    // Deduplicate identical logical IDs (keep first in deterministic order).
+    int udisc = 0;
+    for (int i = 0; i < ndisc; i++) {
+        if (udisc > 0 && !strcmp(disc[i].id, disc[udisc - 1].id)) {
+            LOG("[rm] duplicate mod id '%s' in folder '%s' (already in '%s'); ignored\n",
+                disc[i].id, disc[i].folder, disc[udisc - 1].folder);
+            continue;
+        }
+        if (udisc != i) disc[udisc] = disc[i];
+        udisc++;
+    }
+    ndisc = udisc;
+
+    // 2) Apply enabled.txt ordering and '# off: <id>' opt-outs (matching by logical id or folder name).
+    snprintf(path, sizeof path, "%s/enabled.txt", H->dir);
     // Missing enabled.txt is normal now (drop-in): read_enabled returns an empty list, then the folder scan enables all.
     char *list = read_enabled(path);
-    if (!list) { set_init_error(NULL, "cannot read %s", path); return; }
+    if (!list) { free(disc); set_init_error(NULL, "cannot read %s", path); return; }
     for (char *save = NULL, *line = strtok_r(list, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
         char id[64]; int off;
         enabled_entry(line, id, &off);
         if (!*id) continue;
-        if (!name_ok(id) || !strcmp(id, ".") || !strcmp(id, "..")) {
+        int di = -1;
+        for (int i = 0; i < ndisc; i++) {
+            if (!strcmp(disc[i].id, id) || !strcmp(disc[i].folder, id)) { di = i; break; }
+        }
+        if (di < 0 && (!name_ok(id) || !strcmp(id, ".") || !strcmp(id, ".."))) {
             LOG("[rm] ignored invalid entry in enabled.txt: %s\n", id);
             continue;
         }
-        RmKnown *k = known_find(id);
+        const char *target_id = di >= 0 ? disc[di].id : id;
+        RmKnown *k = known_find(target_id);
         if (k) {
             if (off) k->enabled = k->boot_enabled = 0;
             else if (k->boot_enabled) LOG("[rm] ignored duplicate entry in enabled.txt: %s\n", id);
             continue;
         }
-        snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, id);
-        if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
+        if (di < 0) {
             // Deleted mods (or a part-removed folder without mod.ini) leave stale lines behind: ignore them (no error,
             // no need to edit enabled.txt).
             LOG("[rm] ignored stale enabled.txt entry (no mod folder/mod.ini): %s\n", id);
             continue;
         }
-        if (!known_add(id, !off)) { free(list); return; }
+        disc[di].used = 1;
+        if (!known_add(disc[di].id, disc[di].folder, !off)) { free(list); free(disc); return; }
     }
     free(list);
 
-    // Keep user order first, then new folders in name order. Never rewrite the list just for discovery.
-    int listed = H->nknown;
-    DIR *d = opendir(H->dir);
-    if (d) {
-        struct dirent *e;
-        while ((e = readdir(d))) {
-            const char *id = e->d_name;
-            if (*id == '.' || !name_ok(id) || !strcmp(id, "shared") || known_find(id)) continue;
-            snprintf(path, sizeof path, "%s/%s/mod.ini", H->dir, id);
-            if (stat(path, &st) == 0 && S_ISREG(st.st_mode) && !known_add(id, auto_enable)) break;
-        }
-        closedir(d);
+    // 3) Append remaining drop-in folders in deterministic id order. Never rewrite enabled.txt just for discovery.
+    for (int i = 0; i < ndisc; i++) {
+        if (disc[i].used || known_find(disc[i].id)) continue;
+        if (!known_add(disc[i].id, disc[i].folder, auto_enable)) break;
     }
-    if (H->nknown - listed > 1)
-        qsort(H->known + listed, (size_t)(H->nknown - listed), sizeof *H->known, known_cmp);
+    free(disc);
     if (!H->nknown) return;
     int enabled = 0;
     for (int i = 0; i < H->nknown; i++) enabled += H->known[i]->boot_enabled;
@@ -9164,9 +9653,10 @@ int runtime_mods_romfs_layers(const char **out, int max) {
     int n = 0;
     for (int i = 0; i < H->nknown && n < max; i++) {
         RmKnown *k = H->known[i];
-        if (!k->boot_enabled || (H->auto_enable && k->failed) || strstr(k->id, "..")) continue;
+        const char *folder = k->folder[0] ? k->folder : k->id;
+        if (!k->boot_enabled || (H->auto_enable && k->failed) || strstr(folder, "..")) continue;
         char path[PATH_MAX];
-        snprintf(path, sizeof path, "%s/%s/romfs", H->dir, k->id);
+        snprintf(path, sizeof path, "%s/%s/romfs", H->dir, folder);
         struct stat st;
         if (stat(path, &st) || !S_ISDIR(st.st_mode)) continue;
         out[n] = strdup(path);
@@ -9329,6 +9819,8 @@ void runtime_mods_content_drain(struct Cpu *cpu, uint32_t (*send)(struct Cpu *, 
     if (H->initialized && g_stage == RM_STAGE_SETUP && !runtime_mods_content_pending()) set_stage(RM_STAGE_READY);
 }
 
+static RmFrameExit frame_exit;
+
 void runtime_mods_init(const char *port_version) {
     if (H->initialized) return;
     runtime_mods_scan(RM_AUTO_ENABLE);
@@ -9366,15 +9858,18 @@ void runtime_mods_init(const char *port_version) {
     for (int i = 0; i < H->nmods; ++i) {
         RmMod *m = H->mods[i];
         if (m->active && !m->batch_count) activate_content_callbacks(m);
+        if (!mod_skip(m) && m->effects && m->effects->auto_camera) fx_auto_camera = true;
         if (m->active && m->batch_count) {
             RmKnown *k = known_find(m->id);
             if (k) atomic_store(&k->batch, BATCH_PENDING);
         }
     }
+    camera_start();
     // All mods registered: enter SETUP (setup hooks fire once). Without pending content batches the
     // runtime is immediately READY; otherwise READY is entered when content_drain finishes.
     set_stage(RM_STAGE_SETUP);
     if (!runtime_mods_content_pending()) set_stage(RM_STAGE_READY);
+    atomic_store(&frame_exit.state, runtime_mods_loaded_count() ? RM_EXIT_ACTIVE : RM_EXIT_OFF);
     LOG("[rm] Runtime Mods: %d loaded, %d failed (Lua %s%s)\n", runtime_mods_loaded_count(), runtime_mods_failed_count(),
         rm_lua_backend_name(), RM_NATIVE_DESKTOP ? " + native" : "");
     log_startup_diagnostics();
@@ -9386,7 +9881,10 @@ static RmMod *filter_owner;
 static RmSetting *scene_switch, *scene_param[RM_SCENE_PARAMS];
 static pthread_mutex_t scene_config_lock = PTHREAD_MUTEX_INITIALIZER;
 static float scene_values[RM_SCENE_PARAMS];
-static int filter_enabled;
+static atomic_bool filter_enabled;
+static atomic_int nr_status;
+int rm_scene_nr_status(void) { return atomic_load(&nr_status); }
+void rm_scene_nr_report(int status) { atomic_store(&nr_status, status); }
 
 static void publish_scene_options(void) {
     int on = !mod_skip(filter_owner) && (!scene_switch || scene_switch->bval);
@@ -9401,8 +9899,8 @@ static void publish_scene_options(void) {
         if (!__builtin_isfinite(values[i])) values[i] = 0;
     }
     pthread_mutex_lock(&scene_config_lock);
-    filter_enabled = on;
     memcpy(scene_values, values, sizeof scene_values);
+    atomic_store_explicit(&filter_enabled, on, memory_order_relaxed);
     pthread_mutex_unlock(&scene_config_lock);
 }
 
@@ -9424,9 +9922,13 @@ void rm_render_watch_scene(const char *id) {
     publish_scene_options();
 }
 
+bool rm_render_scene_enabled(void) {
+    return atomic_load_explicit(&filter_enabled, memory_order_relaxed);
+}
+
 int rm_render_scene_options(float out[RM_SCENE_PARAMS]) {
     pthread_mutex_lock(&scene_config_lock);
-    int on = filter_enabled;
+    int on = rm_render_scene_enabled();
     memcpy(out, scene_values, sizeof scene_values);
     pthread_mutex_unlock(&scene_config_lock);
     return on;
@@ -9439,14 +9941,30 @@ void runtime_mods_visit_loaded(void (*visit)(const char *, const char *)) {
     }
 }
 
+void runtime_mods_prepare_exit(void) {
+    // A guest-initiated exit cannot wait on its own next update. The window
+    // thread may close during loading, a pause or a device failure, so bound
+    // the wait and retain the existing shutdown path if no frame arrives.
+    if (kernel_current_cpu()) return;
+    int status = rm_frame_exit_wait(&frame_exit, now_ns, 250000000);
+    if (status > 0) LOG("[rm] exit: gameplay thread parked at frame boundary\n");
+    if (status < 0) LOG("[rm] exit: no gameplay frame within 250 ms, continuing shutdown\n");
+}
+
 void runtime_mods_shutdown(void) {
     if (filter_owner) rm_render_watch_scene(NULL);
     if (!H->dir[0]) return;
     if (H->trace_hooks) report_hooks(NULL, NULL);
     if (g_stage != RM_STAGE_SHUTDOWN) set_stage(RM_STAGE_SHUTDOWN);
     stage_hooks_clear_all();
-    for (int i = 0; i < H->nmods; i++)
-        if (H->mods[i]) H->mods[i]->ui_font = 0;
+    // Close script clients before a native provider tries to release its bank.
+    for (int i = 0; i < H->nmods; i++) {
+        RmMod *m = H->mods[i];
+        if (!m) continue;
+        m->ui_font = 0;
+        rm_script_fx_disable(m);
+    }
+    camera_reset();
     memset(g_ui_font_owner, 0, sizeof g_ui_font_owner);
     free(H->plans);
     H->plans = NULL;
@@ -9462,6 +9980,7 @@ void runtime_mods_shutdown(void) {
             free_locales(m);
         }
     }
+    fx_shutdown();
     // Free every dynamic vector (P3.4 leak hygiene / valgrind attribution). Handles are invalid after shutdown.
     for (int i = 0; i < H->nmods; i++) {
         RmMod *m = H->mods[i];
@@ -9475,6 +9994,10 @@ void runtime_mods_shutdown(void) {
         if (!m->is_native && !m->is_wasm && m->lua_priv) rm_lua_close(m);
         free_locales(m);
         free_content_batches(m);
+        if (m->setting_groups) {
+            free(m->setting_groups->source);
+            free(m->setting_groups);
+        }
         free(m);
     }
     free(H->mods); H->mods = NULL; H->nmods = H->cap_mods = 0;
@@ -9628,8 +10151,15 @@ static void input_snapshot(void) {
 }
 
 void runtime_mods_frame(float dt) {
+    // The original update and its synchronous guest calls have returned.
+    // Once acknowledged, never read the host or guest state again.
+    if (rm_frame_exit_arrive(&frame_exit)) {
+        const struct timespec delay = {1, 0};
+        for (;;) nanosleep(&delay, NULL);
+    }
     input_snapshot();
     if (!H->initialized || !H->active) return;
+    if (camera_watched) camera_frame();
     for (int i = 0; i < H->nmods && !H->shutting_down; ++i) {
         RmMod *m = H->mods[i];
         if (mod_skip(m) || !m->controller_ready || !m->controller.update || m->controller_busy) continue;
@@ -9651,6 +10181,7 @@ void runtime_mods_frame(float dt) {
         }
     if (have_frame) runtime_mods_events_emit("host.frame", (double)dt);
     if (H->q_count > 0) runtime_mods_events_drain();
+    fx_frame(dt);
     if (filter_owner) publish_scene_options();
 }
 

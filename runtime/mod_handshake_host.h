@@ -46,6 +46,8 @@ extern "C" {
 #define RM_HS_GATE_RETRY_MS 750u
 #define RM_HS_GATE_TIMEOUT_MS 1500u
 #define RM_HS_GATE_SUMMARY_MAX 256u
+#define RM_HS_GATE_MAX_ISSUES 8u
+#define RM_HS_GATE_DETAIL_MAX 512u
 
 /* Gate states. */
 enum {
@@ -95,6 +97,17 @@ typedef struct RmHsHostStats {
     uint64_t answer_rx;
 } RmHsHostStats;
 
+/* One per-item failure/degrade diagnostic entry captured during gate evaluation (W2 UX / F1 panel). */
+typedef struct RmHsGateIssue {
+    uint32_t peer_ip;           /* 0 = local self-block / aggregate */
+    uint8_t category;           /* RMHS_CAT_* (0 if peer-level reason without a single dep) */
+    uint8_t flags;              /* RMHS_DEP_* */
+    uint8_t reason;             /* RMHS_REASON_* */
+    uint32_t id;                /* local dependency id (0 if none) */
+    uint32_t peer_id;           /* peer observed id (0 if none) */
+    char key[RMHS_KEY_MAX + 1]; /* local logical key (empty if unkeyed) */
+} RmHsGateIssue;
+
 /* Compact result of one task compatibility gate evaluation. */
 typedef struct RmHsGateResult {
     uint8_t state;   /* RMHS_GATE_* */
@@ -108,6 +121,10 @@ typedef struct RmHsGateResult {
     uint8_t reason_count;
     uint8_t reasons[RMHS_MAX_REASONS];
     char summary[RM_HS_GATE_SUMMARY_MAX];
+    uint8_t issue_count;
+    uint8_t issue_total;
+    RmHsGateIssue issues[RM_HS_GATE_MAX_ISSUES];
+    char detail[RM_HS_GATE_DETAIL_MAX];
 } RmHsGateResult;
 
 typedef struct RmHsHostSent {
@@ -140,6 +157,10 @@ typedef struct RmHsHostGate {
     size_t target_count;
     RmHsAggregate agg;
     char summary[RM_HS_GATE_SUMMARY_MAX];
+    uint8_t issue_count;
+    uint8_t issue_total;
+    RmHsGateIssue issues[RM_HS_GATE_MAX_ISSUES];
+    char detail[RM_HS_GATE_DETAIL_MAX];
 } RmHsHostGate;
 
 typedef struct RmHsHost {
@@ -222,6 +243,32 @@ void rm_hs_host_stats(const RmHsHost *h, RmHsHostStats *out);
 const RmHsState *rm_hs_host_state(const RmHsHost *h);
 
 size_t rm_hs_host_format_report_json(const RmHsHost *h, char *out, size_t cap);
+
+/* Read-only snapshot for the F1 Runtime Mods handshake status panel (W2). */
+typedef struct RmHsUiPeer {
+    uint32_t ip;
+    uint32_t mapping_version;
+    uint32_t age_ms;
+    uint8_t abi_actual, abi_min, abi_max;
+    uint8_t content_fmt, wid_ver, save_ver, icon_bits;
+    uint8_t lag_comp;
+    bool supports_v2;
+} RmHsUiPeer;
+
+typedef struct RmHsUiSnapshot {
+    bool available;
+    bool enabled;
+    bool detail_log;
+    uint64_t instance;
+    uint8_t peer_count;
+    RmHsUiPeer peers[RMHS_MAX_PEERS];
+    RmHsHostStats stats;
+    bool has_last_gate;
+    RmHsGateResult last_gate;
+} RmHsUiSnapshot;
+
+bool rm_hs_host_ui_snapshot_from(const RmHsHost *h, RmHsUiSnapshot *out);
+bool rm_hs_host_ui_snapshot(RmHsUiSnapshot *out);
 
 typedef void (*RmHsHostLockFn)(void *ctx);
 void rm_hs_host_report_bind(const RmHsHost *host, RmHsHostLockFn lock, RmHsHostLockFn unlock, void *lock_ctx);

@@ -612,6 +612,22 @@ extern "C" void touch_editor_draw(void) {
                     selected_zone == k ? IM_COL32(255, 214, 92, 240) : IM_COL32(222, 186, 96, 190),
                     selected_zone == k ? 3.0f : 2.0f);
     }
+    // Runtime Mod virtual buttons as non-interactive translucent reference ghosts so built-in controls can be placed around them.
+    {
+        RmTouchButtonView rm_bt[TOUCH_BUTTON_MAX];
+        const int rm_n = touch_buttons_list(rm_bt, (int)TOUCH_BUTTON_MAX);
+        for (int i = 0; i < rm_n; i++) {
+            const RmTouchButtonView &b = rm_bt[i];
+            if (!b.visible) continue;
+            const float cx = b.x * w, cy = b.y * h, r = b.size * h * 0.5f;
+            if (r < 2.0f) continue;
+            dl->AddCircleFilled(ImVec2(cx, cy), r, IM_COL32(42, 74, 88, 70), 32);
+            dl->AddCircle(ImVec2(cx, cy), r, IM_COL32(131, 185, 209, 175), 32, std::max(1.5f, 0.003f * h));
+            char tag[TOUCH_BUTTON_LABEL_MAX + 8];
+            snprintf(tag, sizeof tag, "MOD:%s", b.label);
+            draw_text_fit(dl, tag, cx, cy, r * 1.6f, r * 0.8f, 0.72f);
+        }
+    }
     // Every control at its place (hidden ones ghosted, unset combos dimmer), drawn before the selection extras.
     for (int ctl = 0; ctl < TOUCH_CTL_COUNT; ctl++) {
         const TouchLayoutEntry &e = lay->ctl[ctl];

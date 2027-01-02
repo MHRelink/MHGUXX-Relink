@@ -431,6 +431,11 @@ static bool press_mask(uint64_t buttons, unsigned frames) {
     return true;
 }
 
+static void lock_on_pulse_native(void) {
+    const uint64_t tb = mousecam_target_buttons();
+    if (tb) press_mask(tb, 4);
+}
+
 static void script_parse(void) {
     nscript = 0;
     const char *s = getenv("MHGU_INPUT");
@@ -1464,23 +1469,27 @@ static bool android_touch_event(const SDL_Event *e) {
     const float aspect = (float)ww / (float)wh;
     const int finger = (int)e->tfinger.fingerID;
     g_last_dev = 0;  // (a finger on the controls is the gamepad: the game's prompts show controller glyphs)
-    // Runtime Mod virtual buttons: active on touch screens even when the built-in touch controls are off; a finger that
-    // lands on one is captured by it (held; released anywhere) before menus/gestures/camera get it.
+    const bool controls =
+        touch_controls_active() && !overlay_menu_open() && !textinput_active() && !chat_active();
+    // Runtime Mod virtual buttons: active on touch screens even when the built-in touch controls are off.
+    // When built-in touch controls are also active and a press overlaps both, the control whose centre is closer
+    // to the finger wins so adjacent buttons do not steal taps along their outer edges.
     if (!overlay_menu_open() && !textinput_active() && !chat_active() && !touch_edit_active()) {
         const int tp = e->type == SDL_EVENT_FINGER_DOWN ? TOUCH_PHASE_DOWN
                      : e->type == SDL_EVENT_FINGER_MOTION ? TOUCH_PHASE_MOVE
                      : e->type == SDL_EVENT_FINGER_UP ? TOUCH_PHASE_UP : TOUCH_PHASE_CANCEL;
         touch_track_event(TOUCH_SRC_TOUCH, finger, tp, fx, fy, aspect);  // raw stream (all fingers, before capture)
         if (e->type == SDL_EVENT_FINGER_DOWN) {
-            if (touch_buttons_finger_down(finger, fx, fy, aspect)) return true;
+            float rm_d2 = 0.0f, ctl_d2 = 0.0f;
+            const int rm_h = touch_buttons_hit_dist2(fx, fy, aspect, &rm_d2);
+            const int ctl_h = (rm_h && controls) ? touch_control_at_dist2(fx, fy, aspect, &ctl_d2) : -1;
+            if (rm_h && (ctl_h < 0 || rm_d2 <= ctl_d2) && touch_buttons_finger_down(finger, fx, fy, aspect)) return true;
         } else if (e->type == SDL_EVENT_FINGER_MOTION) {
             if (touch_buttons_finger_motion(finger, fx, fy, aspect)) return true;
         } else if (e->type == SDL_EVENT_FINGER_UP || e->type == SDL_EVENT_FINGER_CANCELED) {
             if (touch_buttons_finger_up(finger, fx, fy, aspect, e->type == SDL_EVENT_FINGER_CANCELED)) return true;
         }
     }
-    const bool controls =
-        touch_controls_active() && !overlay_menu_open() && !textinput_active() && !chat_active();
     if (controls != touch_was_controls) {
         touch_was_controls = controls;
         touch_route_reset();
@@ -1594,12 +1603,18 @@ static bool android_touch_event(const SDL_Event *e) {
             const uint64_t held_ns = plat_now_ns() - touch_target_ns;
             touch_target_finger = -1;
             if (e->type == SDL_EVENT_FINGER_UP && dx * dx + dy * dy <= thr * thr && presence_in_quest()) {
-                if (held_ns >= 500000000ull) {  // (hold: toggle the lock)
-                    if (config_live_lock_on()) lock_on_toggle();
-                } else if (held_ns < 300000000ull) {  // (tap: lock on / next target; with LockOn off, the game's L once)
+                if (held_ns >= 500000000ull) {  // (hold: toggle the lock + sync native target camera)
+                    if (config_live_lock_on()) {
+                        lock_on_toggle();
+                        lock_on_pulse_native();
+                    }
+                } else if (held_ns < 300000000ull) {  // (tap: lock on / next target + sync native target camera)
                     if (!config_live_lock_on()) host_input_press("L", 4);
-                    else if (lock_on_locked()) lock_on_cycle();
-                    else lock_on_set(true);
+                    else {
+                        if (lock_on_locked()) lock_on_cycle();
+                        else lock_on_set(true);
+                        lock_on_pulse_native();
+                    }
                 }
             }
             return true;
@@ -2576,7 +2591,10 @@ void host_input_update(void) {
                      nshot_touch++);
         }
         if (want & TOUCH_WANT_FORGE) overlay_toggle_forge();
-        if (want & TOUCH_WANT_LOCK) lock_on_toggle();
+        if (want & TOUCH_WANT_LOCK) {
+            lock_on_toggle();
+            lock_on_pulse_native();
+        }
         if (want & (TOUCH_WANT_MENU | TOUCH_WANT_FORGE)) {
             touch_fingers_reset();
 #if defined(__ANDROID__) || defined(__OHOS__)
@@ -2585,13 +2603,16 @@ void host_input_update(void) {
         }
     }
 
-    // Monster lock-on (runtime/lock_on.c; old touch_lock_buttons / host_input.c): the right stick's click toggles it
+    // Monster lock-on (runtime/lock_on.c): clicking the game's active Target Camera button toggles host lock-on
     // in a hunt with LockOn on; turning the camera (mouse, right stick, a finger) pauses the follow for 400 ms.
+    // Exclude script_b so touch-synthesized native lock pulses (which already toggled lock_on) do not double-toggle,
+    // and never strip the button from `b` so GU's native target camera (and mods reading it) stays in sync.
     static bool rstick_lock_was;
-    const bool rstick_lock = (b & B(BTN_RSTICK)) && mousecam_active() && config_live_lock_on();
+    const uint64_t native_lock_btn = mousecam_target_buttons();
+    const uint64_t lock_btn = native_lock_btn ? native_lock_btn : B(BTN_RSTICK);
+    const bool rstick_lock = ((b & ~script_b) & lock_btn) && mousecam_active() && config_live_lock_on();
     if (rstick_lock && !rstick_lock_was) lock_on_toggle();
     rstick_lock_was = rstick_lock;
-    if (rstick_lock) b &= ~B(BTN_RSTICK);
     {
         const int64_t look_x = (int64_t)rx - art_rx, look_y = (int64_t)ry - art_ry;
         const bool cam_input = mouse_moved || touch_cam_dx != 0.0f || touch_cam_dy != 0.0f ||

@@ -125,7 +125,7 @@ static const char *const languages[] = {"ja", "en-US", "fr", "de", "it", "es", "
 // MHGU_LANG 仍是显式覆盖（测试/临时换语言用），不设就跟随游戏语言设置。
 const char *settings_language(void) {
     static const char *const follow[] = {"en-US", "es", "zh-CN", "ko", "ja", "fr", "de", "ru",
-                                          "zh-TW", "zh-CN", "th"};
+                                          "zh-TW", "zh-CN", "th", "zh-CN"};
     const char *l = getenv("MHGU_LANG");
     if (l && *l) return l;
     int lang = config_language();

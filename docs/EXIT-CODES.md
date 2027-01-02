@@ -19,6 +19,11 @@ memory makes the game crash later, in the game's own code (21); a port bug can d
 in a Forge plugin", not "the plugin's fault". `log.txt` has the details either way, ending with a line such as
 `[exit] code 22 (a crash in a Forge plugin)`.
 
+Wait for the process to finish before treating an exit as successful. The normal close message
+can precede renderer and Runtime Mod cleanup. If a later fault reports a second code, keep both log
+entries and use the final process status. An RM frame wait timeout during cleanup is a diagnostic
+message and does not change the exit code by itself.
+
 How a crash is put in a group:
 
 * **A fault (an access violation, SIGSEGV...)** goes by where it happened. While guest code is being interpreted (a mod's

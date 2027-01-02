@@ -37,10 +37,11 @@ static void pj_gate_poll(void) {
         pj.phase = 8;
         atomic_store(&lj_display, 1);
     } else if (gr.verdict == RMHS_BLOCK) {
-        overlay_notice_for("Mid-Join Blocked (Mod Handshake)", gr.summary, 7000);
+        overlay_notice_for("Mid-Join Blocked (Mod Handshake)", gr.detail[0] ? gr.detail : gr.summary, 7000);
         pj_stop("handshake_blocked");
     } else {
-        if (gr.verdict == RMHS_DEGRADE) overlay_notice_for("Mod Handshake Warning", gr.summary, 5000);
+        if (gr.verdict == RMHS_DEGRADE)
+            overlay_notice_for("Mod Handshake Warning", gr.detail[0] ? gr.detail : gr.summary, 5000);
         pj_gate_advance();
     }
 }

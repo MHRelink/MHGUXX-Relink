@@ -59,7 +59,18 @@ incomplete:
 // The only text supplied by mods in the report is validated machine identity.
 // Do not add labels, paths, settings, user data or free-form errors here.
 static const char *report_token(const char *s) {
-    return s && !s[strspn(s, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_.+")] ? s : "";
+    if (!s) return "";
+    for (const unsigned char *p = (const unsigned char *)s; *p;) {
+        if (*p < 0x80) {
+            if (!(isalnum(*p) || *p == '-' || *p == '_' || *p == '.' || *p == '+')) return "";
+            p++;
+        } else {
+            int n = utf8_multibyte_len(p);
+            if (!n) return "";
+            p += n;
+        }
+    }
+    return s;
 }
 
 // Escape/quote a string for JSON. report_token() and the fixed enums already exclude quotes and control

@@ -143,6 +143,14 @@ class RmodCheckTest(unittest.TestCase):
         e, w = self.errors(self.make(lua=GOOD_LUA + "rm.magic_api(1, 2)\n"))
         self.assertTrue(any("rm.magic_api" in x for x in w), w)
 
+    def test_camera_api(self):
+        lua = GOOD_LUA + "if rm.camera_watch and rm.camera_watch() then local v = rm.camera() end\n"
+        self.assertEqual(self.errors(self.make(lua=lua)), ([], []))
+
+    def test_lua_effects_api(self):
+        lua = GOOD_LUA + "local fx = rm.fx\nif fx and fx.available() then rm.fx.load('effects/demo.efkefc') end\n"
+        self.assertEqual(self.errors(self.make(lua=lua)), ([], []))
+
     def test_quest_party_api(self):
         errors, warnings = self.errors(self.make(lua=GOOD_LUA + "local party, err = rm.quest_party()\n"))
         self.assertEqual((errors, warnings), ([], []))
@@ -585,6 +593,40 @@ end
         d2 = self.make(mod="native2", fields={"kind": "native", "lua": None}, lua=None)
         e, _ = self.errors(d2)
         self.assertTrue(any("native = " in x for x in e), e)
+
+    def test_utf8_chinese_mod_ids(self):
+        self.make(mod="中文基础库", fields={"id": "中文基础库", "name": "中文基础库"})
+        d = self.make(
+            mod="显血插件",
+            fields={"id": "显血插件", "name": "显血插件", "provides": "血量显示"},
+            extra="[dependencies]\n中文基础库 = >=1.0.0\n[load_order]\nafter = 中文基础库\n",
+        )
+        e, w = self.errors(d)
+        self.assertEqual(e, [])
+        self.assertEqual(w, [])
+        # > 48 UTF-8 bytes (17 CJK chars = 51 bytes) must be rejected
+        too_long = "中" * 17
+        d_long = self.make(mod=too_long, fields={"id": too_long, "name": "Long"})
+        e, _ = self.errors(d_long)
+        self.assertTrue(any("up to 48 UTF-8 bytes" in x for x in e), e)
+        # Path traversal in id still rejected
+        d_bad = self.make(mod="bad-dot", fields={"id": "a..b", "name": "Bad"})
+        e, _ = self.errors(d_bad)
+        self.assertTrue(any("up to 48 UTF-8 bytes" in x for x in e), e)
+
+    def test_manifest_environment_u30_stage1(self):
+        for val in ("client", "both"):
+            d = self.make(mod=f"env-{val}", fields={"id": f"env-{val}", "environment": val})
+            e, w = self.errors(d)
+            self.assertEqual(e, [])
+            self.assertEqual(w, [])
+        d_srv = self.make(mod="env-srv", fields={"id": "env-srv", "environment": "server"})
+        e, w = self.errors(d_srv)
+        self.assertEqual(e, [])
+        self.assertTrue(any("environment = server" in x for x in w), w)
+        d_bad = self.make(mod="env-bad", fields={"id": "env-bad", "environment": "headless"})
+        e, _ = self.errors(d_bad)
+        self.assertTrue(any("environment has bad value" in x for x in e), e)
 
 
 if __name__ == "__main__":

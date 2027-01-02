@@ -1,5 +1,9 @@
 # Relink Runtime Mods SDK（Lua / Native / WASM）
 
+[三端场景主相机指南](../../docs/SCENE-CAMERA.md) 提供 Lua、[Native](rmod_camera.h) 和 [WASM](wasm/rmod_wasm_camera.h) 的可选读取方式、坐标约定和回退示例。
+
+[Lua 可选特效播放](../../docs/LUA-EFFECTS.md) · [Lua 命中示例](examples/lua-hit-fx/main.lua) · [WASM 播放协议](../../docs/WASM-EFFECTS.md)
+
 Windows x64 Native 可选特效接口见 [rmod_effects.h](rmod_effects.h)、[能力检测示例](examples/effects-probe/main.c) 和 [构建说明](../../docs/EFFEKSEER.md)。使用 `-Iruntime -Isdk/runtime-mod` 编译。普通版和旧宿主可以跳过视觉效果，保留其他功能。
 
 **V18（Native ABI 18，2026-12-31，B1.1）**：v18 在冻结的 v17 前缀（992 B）后追加 `capability_query`/`lifecycle_register`/`environment_get`（共 1016 B），并新增能力查询、生命周期阶段/就绪、环境查询与 manifest 能力协商；**未声明 `native_abi_min/max` 的旧模组继续按 v17（必要时 v13）加载、零重编**。用法见 §2.4、§4 与 [V18 RFC](../../docs/RUNTIME-MODS-ABI-V18-RFC.md) / [API §11](../../docs/RUNTIME-MODS-API.md#11-v18-能力生命周期就绪与环境b11)。B1.1 仅 Linux 无头验证；真实游戏/Windows/Android 未实机。
@@ -319,6 +323,8 @@ if (rm_register_content(json, bytes) < 0) {
 - `resources` 每批最多预加载 512 个资源，`monsters[].behavior` 和 `bgm` 指定怪物行为与战斗音乐。资源须由作者提供。`monsters[].ailments` 可直接配置异常规则。
 - Lua、WASM 与原生 V2 回调均可选用 [`controller.observations`](../../docs/RUNTIME-MODS-MONSTERS.md#可选的-v2-时间轴关节与听者) 读取时间轴、额外关节、本地听者和镜头，并按需计算触发时机和声音方位。原有回调和交换区大小保持不变。
 - [逐帧决策、动态采集、站立平台与搬运](../../docs/RUNTIME-MODS-MONSTERS.md)：为对应的怪物设 `controller.callback=true`，用 `mhgu.native_rows(rows, think)` 或 `rm.register_monsters_v2`、`rm_register_monsters_v2`、`rm_native_register_monsters_v2` 替代普通入口。WASM 需导出 `rmod_monster_think_v2` 并保留一个静态交换区。`carry` 让单人猎人按 A 拾取或放下模组绘制的场景物件，不是平台搬运猎人。
+- [猎人姿势轨道](../../docs/RUNTIME-MODS-MONSTERS.md#猎人姿势轨道)可在已确认的单人引导和对应落地期间用一条 `RM_ACTION_GRIP_TRACK` 指令采样多个关节。构建时可从 [rmod_grip.py](rmod_grip.py) 导入 `build_track`，传入轨道 ID、帧数和若干组互不重叠的 `{逻辑关节号: [XYZW, …]}`。根关节另传 `offsets`。例如 `build_track(42, 2, {0: [(0,0,0,1)]}, {7: [(0,0,0,1), (.6,0,0,.8)]}, offsets=[(0,50,0), (0,52,4)], loop_from=0)` 的返回值可直接追加到 `controller.grip_tracks`。
+- [猎人原地反应轨道](../../docs/RUNTIME-MODS-MONSTERS.md#猎人原地反应轨道)使用同一构建函数。配置 `reaction_frames` 和 `reaction_tracks` 后，离线单人任务可以在猎人待机或收刀移动时按帧请求 `RM_ACTION_REACTION_TRACK`。姿势相对猎人朝向，控制器从下一拍读取是否获准、挣脱输入与温度保护。
 - [飞行与落地](../../docs/RUNTIME-MODS-MONSTERS.md#飞行与落地)可只写 `moves[].flight`。逐帧调度用 `controller.actions=true` 或顶层 `monster_overrides`；Lua `rm.monster_world_v1()`、WASM `rm_monster_world_v1`、Native `rm_native_monster_world_v1` 共用世界快照和命中队列。现有动作命令可控制目标、仇恨、攻防、异常、肉质、跟随、关节判定、镜头和场景破坏；离线单人支持[增援、撤退与换区](../../docs/RUNTIME-MODS-MONSTERS.md#单人增援撤退与换区)。`sync` / `sync_effects` 只回放动作和表现。
 - 命中钩子的动作、肉质与世界坐标由 Lua `rm.hit_context(call)`、WASM `rm_hit_detail_v1`、Native `rm_native_hit_detail_v1` 按有效标志提供。原有 31 字段结构不变。详见[指南](../../docs/RUNTIME-MODS-GUIDE.md)。
 - 独立音效可直接调用 `rm.pcm_v1`、`rm_pcm_v1` 或 `rm_native_pcm_v1`，不要求注册怪物。初始化时复制采样页，激活后才可播放。
@@ -385,6 +391,9 @@ if (packed == UINT32_MAX) return RM_STYLE_PASS;
 PR #41 引入的内置内容 port（`tonfa`、`magnet-spike`、`accel-axe`、`tarnished`、6 个极之型、6 个怪物包、`frontier-maps`/`mh4u-maps`、`frontier-equipment`、`mhgu-utilities`）与 PR #48 的磁斩锤专用 API/事件/导出已按通用模组 API 原则移除；`ports` 不再是 content 批次字段，`sdk/runtime-mod/converters/` 离线 port 转换器也一并删除。武器的自定义风格/招式走[§8 的通用内容注册](#8-注册-gu-140-原生内容)（`styles`/`controllers`/`moves`/`hunter_arts` 等）；怪物走通用控制器与[怪物文档](../../docs/RUNTIME-MODS-MONSTERS.md)；不再有内置具体武器/怪物 port 或按 `Cargo.toml` feature 重编的方式。`magnet-spike` 专用接口已从导出中移除（run205 当时保留 55 项）。
 
 ## 9. WASM
+
+需要 Effekseer 时，可选用 [WASM 播放头文件](wasm/rmod_wasm_effects.h) 和 [接入示例](../../docs/WASM-EFFECTS.md)。
+按模组管理资源和播放实例，支持 `host.frame` 批量提交与回执。没有新增必需导入，未提供服务时可继续使用原有画法。
 
 完整教程：[`docs/RUNTIME-MODS-GUIDE.md`](../../docs/RUNTIME-MODS-GUIDE.md)；性能/限制对比：[`docs/archive/RUNTIME-MODS-VS-FORGE.md`](../../docs/archive/RUNTIME-MODS-VS-FORGE.md)；审核清单：[`docs/RUNTIME-MODS-API.md`](../../docs/RUNTIME-MODS-API.md)。
 

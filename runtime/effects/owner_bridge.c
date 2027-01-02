@@ -10,6 +10,7 @@ extern "C" {
 #endif
 
 static const RmEffectsOwnerOpsV1 *g_effects_owner_ops;
+static const RmEffectsPlayback *g_effects_playback;
 static void *(*g_effects_owner_host_tag)(void);
 
 static void *effects_owner_bridge_tag(void) {
@@ -29,6 +30,15 @@ void rm_effects_owner_install(const RmEffectsOwnerOpsV1 *ops) {
 
 void rm_effects_owner_set_host_tag(void *(*getter)(void)) {
     g_effects_owner_host_tag = getter;
+}
+
+// Keep the internal service out of the desktop host's automatic exports.
+__attribute__((visibility("hidden"))) void rm_effects_playback_install(const RmEffectsPlayback *service) {
+    g_effects_playback = service;
+}
+
+__attribute__((visibility("hidden"))) const RmEffectsPlayback *rm_effects_playback(void) {
+    return g_effects_owner_ops ? g_effects_playback : NULL;
 }
 
 int rm_effects_owner_count(void) {

@@ -45,6 +45,7 @@ bool ldn_party(int *n, int *max, char *id, size_t size);
 uint32_t ldn_own_ip(void);        // 0 without a network
 // The other players in the network (not this one): their addresses and names (UTF-8, as the game gave them); how many
 int ldn_players(uint32_t *ips, char (*names)[33], int max);
+uint32_t ldn_slot_ip(int slot);   // best-effort peer IPv4 for hub slot 0..3 (never own IP; 0 when unknown/ambiguous)
 uint32_t ldn_broadcast_ip(void);
 // Hubs from the last Scan, in the order the game received them: host hunter name and marked room type. Fills up to
 // max, returns how many were stored (all found rows when max covers them). Used by the network settings page.
@@ -145,13 +146,15 @@ struct RmHsGateResult;
 void handshake_init(void);       // main.c: after runtime_mods_init (identity mapping loaded), before the game starts
 void handshake_shutdown(void);   // clean exit: close the UDP socket (report then formats handshake:null)
 void handshake_tick(void);       // each frame, from the game's input polling (same place as hitsync_tick)
-void handshake_udp_received(uint32_t src_ip, const uint8_t *data, size_t len);  // vsock_deliver intercept, port 47360
+void handshake_udp_received(uint32_t src_ip, const uint8_t *data, size_t len);  // vsock_deliver intercept, active port
+void handshake_aux_received(const void *data, uint32_t len);  // optional native-LDN F_AUX 0xF0 acceleration path
 int handshake_gate_begin(uint8_t mode, const struct RmHsTaskInfo *task, uint32_t target_ip);
 int handshake_gate_poll(struct RmHsGateResult *out);
 void handshake_gate_cancel(void);
 void handshake_gate_init(void);  // hle/handshake_gate.c: depart gate hook (0x8c02a4)
 void handshake_gate_tick(void);  // game thread, right after handshake_tick()
-#define RM_HANDSHAKE_UDP_PORT 47360  // reserved: every UDP datagram to this port is consumed by the handshake
+#define RM_HANDSHAKE_UDP_PORT 47360  // default reserved port: every UDP datagram to active port is consumed by handshake
+uint16_t handshake_udp_port(void);   // active handshake UDP port (MHGU_RM_HANDSHAKE_PORT or RM_HANDSHAKE_UDP_PORT)
 
 // emsync.c: small monsters synced between the players in a zone
 void emsync_tick(void);             // each frame, from the game's input polling

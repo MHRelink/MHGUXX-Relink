@@ -27,6 +27,9 @@ void rm_gameplay_enable_tracking(void);  // installs fnhook tracking after the h
 int rm_gameplay_is_tracking_addr(uint32_t addr);
 int rm_gameplay_is_apply_addr(uint32_t addr);
 int rm_gameplay_apply_pending(void);
+// Scope tracking across both subscribed and tracking-only dispatch. Internal to the host.
+__attribute__((visibility("hidden"))) int rm_gameplay_hook_save(uint32_t addr, uint32_t *previous);
+__attribute__((visibility("hidden"))) void rm_gameplay_hook_restore(uint32_t previous);
 void rm_gameplay_hook_enter(const uint32_t args[4], uint32_t addr, uint32_t sp);  // tracking before hook dispatch
 void rm_gameplay_sync_call(uint32_t addr, const uint32_t args[4]);   // keep pending hit args in sync with terminal args
 int rm_gameplay_hook_allowed(uint32_t point_id, int is_apply, int apply_pending);

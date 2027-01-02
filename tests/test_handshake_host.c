@@ -1614,6 +1614,60 @@ static void test_gate_and_query_answer(void) {
     CHECK(rm_hs_host_format_report_json(&ha, rep, sizeof rep) < sizeof rep);
     CHECK(strstr(rep, "\"last_gate\":{\"quest\":10000101,\"mode\":\"depart\",\"verdict\":\"OK\"") != NULL);
 
+    /* Bidirectional self-check symmetry (issue #85, Akumi-xu):
+     * case 0: both match -> OK
+     * case 1: initiator A missing required keyed map, B matches -> BLOCK (self-blocked, missing)
+     * case 2: A matches, peer B missing -> BLOCK (missing)
+     * case 3: initiator A has same_id_diff_content map, B matches -> BLOCK (self-blocked, same_id_diff_content)
+     * case 4: A matches, peer B has same_id_diff_content -> BLOCK (same_id_diff_content)
+     * case 5: both missing -> BLOCK (self-blocked, missing) */
+    {
+        static NodeEnv sa, sb;
+        static RmHsHost sx, sy;
+        uint64_t st = 0;
+        for (int i = 0; i < 6; i++) {
+            RmHsGateResult sgr;
+            st = 0;
+            init_node(&sa, &sx, &st, LOCAL_IP, 0xA001, NULL);
+            init_node(&sb, &sy, &st, PEER_IP, 0xB002, NULL);
+            memcpy(sb.mapping_digest, sa.mapping_digest, 16);
+            sa.peers[0] = &sy; sa.peer_ips[0] = sa.part_ips[0] = PEER_IP;
+            sb.peers[0] = &sx; sb.peer_ips[0] = sb.part_ips[0] = LOCAL_IP;
+            sa.peer_links = sb.peer_links = sa.part_count = sb.part_count = 1;
+            sa.quest_online = sb.quest_online = ea.quest_online;
+            sa.has_quest_online = sb.has_quest_online = true;
+            sa.quest_online_id = sb.quest_online_id = task.quest_id;
+            sa.provs[0] = sb.provs[0] = ea.provs[0];
+            sa.provs[1] = sb.provs[1] = ea.provs[1];
+            sa.prov_count = (i == 1 || i == 5) ? 1 : 2;
+            sb.prov_count = (i == 2 || i == 5) ? 1 : 2;
+            RmHsProvider mismatch = mk_prov(RMHS_CAT_MAP, RMHS_KIND_MAP, 0x200, 78, 2, "other/map/desert", "other");
+            if (i == 3) sa.provs[1] = mismatch;
+            if (i == 4) sb.provs[1] = mismatch;
+            st = 100; rm_hs_host_tick(&sx); rm_hs_host_tick(&sy);
+            CHECK_EQ(rm_hs_host_peer_count(&sx), 1);
+            CHECK_EQ(rm_hs_host_peer_count(&sy), 1);
+            CHECK_EQ(rm_hs_host_gate_begin(&sx, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+            CHECK_EQ(rm_hs_host_gate_poll(&sx, &sgr), RMHS_GATE_DONE);
+            CHECK(!sgr.timed_out);
+            if (i == 0) {
+                CHECK_EQ(sgr.verdict, RMHS_OK);
+                CHECK(!sgr.self_blocked);
+            } else {
+                CHECK_EQ(sgr.verdict, RMHS_BLOCK);
+                if (i == 1 || i == 3 || i == 5) {
+                    CHECK(sgr.self_blocked);
+                    CHECK(sgr.issue_count >= 1);
+                    CHECK(sgr.issues[0].peer_ip == 0);
+                } else {
+                    CHECK(!sgr.self_blocked);
+                }
+            }
+            rm_hs_host_shutdown(&sx);
+            rm_hs_host_shutdown(&sy);
+        }
+    }
+
     /* T7: peer missing required map -> BLOCK(MISSING) */
     eb.prov_count = 1; /* drop map provider */
     CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
@@ -1914,6 +1968,116 @@ static void test_detail_log(void) {
     rm_hs_host_shutdown(&h2);
 }
 
+/* ---- 17. W2 UX per-item detail & F1 UI snapshot ------------------------------------------------------- */
+
+static void test_w2_ux_and_ui_snapshot(void) {
+    uint64_t clk = 0;
+    NodeEnv ea, eb;
+    RmHsHost ha, hb;
+    RmHsGateResult gr;
+    RmHsUiSnapshot ui;
+    RmHsTaskInfo task;
+    puts("== W2 UX & F1 snapshot: per-item issues/detail (BLOCK/DEGRADE/self-block/OK) + UI snapshot ==");
+
+    /* Unbound UI snapshot returns false */
+    rm_hs_host_report_bind(NULL, NULL, NULL, NULL);
+    CHECK(!rm_hs_host_ui_snapshot(&ui));
+    CHECK(!ui.available);
+
+    init_node(&ea, &ha, &clk, LOCAL_IP, 0xA010, NULL);
+    init_node(&eb, &hb, &clk, PEER_IP, 0xB020, NULL);
+    ea.peers[0] = &hb;
+    ea.peer_ips[0] = PEER_IP;
+    ea.peer_links = 1;
+    ea.part_ips[0] = PEER_IP;
+    ea.part_count = 1;
+    eb.peers[0] = &ha;
+    eb.peer_ips[0] = LOCAL_IP;
+    eb.peer_links = 1;
+    eb.part_ips[0] = LOCAL_IP;
+    eb.part_count = 1;
+
+    clk = 100;
+    rm_hs_host_tick(&ha);
+    rm_hs_host_tick(&hb);
+    CHECK_EQ(rm_hs_host_peer_count(&ha), 1);
+
+    /* Host A has quest 11401 requiring map akumi/map/volcano; Host B lacks it -> BLOCK with per-item issue */
+    CHECK_EQ(rm_hs_online_parse(
+                 "{\"online\":{\"guest_id\":11401,\"version\":2,"
+                 "\"requires\":[{\"category\":\"map\",\"key\":\"akumi/map/volcano\",\"guest_id\":78,\"version\":2}]}}",
+                 &ea.quest_online),
+             RMHS_ERR_OK);
+    ea.has_quest_online = true;
+    ea.quest_online_id = 11401;
+    ea.provs[0] = mk_prov(RMHS_CAT_QUEST, RMHS_KIND_QUEST, 0x100, 11401, 2, "akumi/quest/q1", "akumi");
+    ea.provs[1] = mk_prov(RMHS_CAT_MAP, RMHS_KIND_MAP, 0x200, 78, 2, "akumi/map/volcano", "akumi");
+    ea.prov_count = 2;
+    eb.provs[0] = mk_prov(RMHS_CAT_QUEST, RMHS_KIND_QUEST, 0x150, 11401, 2, "akumi/quest/q1", "akumi");
+    eb.prov_count = 1;
+
+    memset(&task, 0, sizeof task);
+    task.quest_id = 11401;
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_BLOCK);
+    CHECK(gr.issue_count >= 1 && gr.issue_total >= 1);
+    CHECK_EQ(gr.issues[0].peer_ip, PEER_IP);
+    CHECK_EQ(gr.issues[0].reason, RMHS_REASON_MISSING);
+    CHECK(strstr(gr.detail, "10.0.0.2") != NULL);
+    CHECK(strstr(gr.detail, "missing map akumi/map/volcano") != NULL);
+    CHECK(strstr(gr.detail, "Align the listed mod(s)") != NULL);
+
+    /* UI snapshot via bound host exposes peers, stats, and last_gate with per-item issues/detail */
+    rm_hs_host_report_bind(&ha, NULL, NULL, NULL);
+    CHECK(rm_hs_host_ui_snapshot(&ui));
+    CHECK(ui.available && ui.enabled);
+    CHECK_EQ(ui.peer_count, 1);
+    CHECK_EQ(ui.peers[0].ip, PEER_IP);
+    CHECK(ui.has_last_gate && ui.last_gate.verdict == RMHS_BLOCK);
+    CHECK(ui.last_gate.issue_count >= 1);
+    CHECK(strstr(ui.last_gate.detail, "missing map akumi/map/volcano") != NULL);
+
+    /* DEGRADE case (cosmetic equipment missing) -> detail has cosmetic fallback + continue guidance */
+    CHECK_EQ(rm_hs_online_parse(
+                 "{\"online\":{\"guest_id\":11401,\"version\":2,"
+                 "\"requires\":[{\"category\":\"equipment\",\"key\":\"akumi/equip/cape\",\"guest_id\":200,"
+                 "\"required\":false,\"cosmetic\":true}]}}",
+                 &ea.quest_online),
+             RMHS_ERR_OK);
+    ea.provs[1] = mk_prov(RMHS_CAT_EQUIPMENT, RMHS_KIND_EQUIPMENT, 0x201, 200, 1, "akumi/equip/cape", "akumi");
+    clk = 200;
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_JOIN, &task, PEER_IP), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_DEGRADE);
+    CHECK(gr.issue_count >= 1);
+    CHECK(strstr(gr.detail, "cosmetic fallback equipment akumi/equip/cape") != NULL);
+    CHECK(strstr(gr.detail, "you may continue") != NULL);
+
+    /* Self-block case (quest requires v2 content format) -> local issue + v1-compatible guidance */
+    CHECK_EQ(rm_hs_online_parse("{\"online\":{\"guest_id\":11401,\"formats\":{\"content_v2\":true}}}", &ea.quest_online),
+             RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_BLOCK);
+    CHECK(gr.self_blocked && gr.issue_count == 1 && gr.issues[0].peer_ip == 0);
+    CHECK(strstr(gr.detail, "[local] lacks required v2 format support") != NULL);
+    CHECK(strstr(gr.detail, "Use a v1-compatible quest/loadout") != NULL);
+
+    /* OK case clears issues & detail */
+    ea.has_quest_online = false;
+    CHECK_EQ(rm_hs_host_gate_begin(&ha, RMHS_MODE_DEPART, &task, 0), RMHS_ERR_OK);
+    CHECK_EQ(rm_hs_host_gate_poll(&ha, &gr), RMHS_GATE_DONE);
+    CHECK_EQ(gr.verdict, RMHS_OK);
+    CHECK_EQ(gr.issue_count, 0);
+    CHECK_STR(gr.detail, "");
+
+    rm_hs_host_shutdown(&ha);
+    CHECK(!rm_hs_host_ui_snapshot(&ui));
+    rm_hs_host_report_bind(NULL, NULL, NULL, NULL);
+    rm_hs_host_shutdown(&hb);
+}
+
 int main(void) {
     test_switch_and_disabled();
     test_disabled_report_and_receive();
@@ -1932,6 +2096,7 @@ int main(void) {
     test_noops_after_shutdown();
     test_gate_and_query_answer();
     test_detail_log();
+    test_w2_ux_and_ui_snapshot();
     printf("handshake-host: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

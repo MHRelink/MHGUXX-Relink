@@ -30,6 +30,7 @@ typedef struct RmNetLdnOps {
     int (*lag_compensation)(void);
     bool (*actor_pending)(unsigned slot); // internal live-join gate, not part of the mod ABI
     bool (*traffic)(int fd, RmLdnTraffic *out); // optional, read-only; never consumes a datagram
+    uint16_t (*reserved_port)(void);      // optional: active runtime-mod handshake UDP port (default 47360)
 } RmNetLdnOps;
 
 // runtime_mod_net.c: bind/unbind the ops table (main.c binds the real vsock/LDN implementation at startup).

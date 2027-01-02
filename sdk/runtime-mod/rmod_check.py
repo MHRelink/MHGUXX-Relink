@@ -18,7 +18,10 @@ from pathlib import Path
 
 LANGS = ("en", "es", "zh", "ko", "ja", "fr", "de", "ru")
 KNOWN_API = {
+    "camera_watch", "camera",
+    "fx",
     "api_version", "log", "notify", "setting_bool", "setting_int", "setting_choice", "setting_text",
+    "scene_nr_status",  # Optional Win64 SCENE_NR=033 build
     "setting_float", "setting_action", "reset_settings", "config_get_bool", "config_get_int", "config_get_choice",
     "config_get_text", "config_get_float", "hook", "style_query", "style_filter", "hook_remove", "hook_insn", "insn_remove", "insn_skip", "event", "event_remove", "call_arg",
     "ui_panel", "ui_page", "ui_remove", "ui_text", "ui_button", "ui_checkbox", "ui_slider", "ui_input", "ui_select",
@@ -99,7 +102,9 @@ KNOWN_API = {
     "ACTION_LAUNCH", "ACTION_ATTACK", "ACTION_RESHAPE", "ACTION_CANCEL", "ACTION_BONE", "ACTION_MATERIAL",
     "ACTION_BREAK_HP", "ACTION_HIT_ZONE", "ACTION_TRAP_BONUS", "ACTION_POSE_PAIR",
     "ACTION_REACTION_GUARD", "GUARD_FLINCH", "GUARD_SECONDARY", "COMBAT_GUARDED", "COMBAT_REACTION", "POSE_CAMERA",
-    "ACTION_GRIP_JOINT", "HUNTER_SLAMMED",
+    "ACTION_GRIP_JOINT", "ACTION_GRIP_TRACK", "HUNTER_SLAMMED",
+    "ACTION_REACTION_TRACK", "HUNTER_SOLO", "HUNTER_REACTION_READY", "HUNTER_REACTION_ACTIVE",
+    "HUNTER_STRUGGLE", "HUNTER_COLD_IMMUNE", "HUNTER_HOT_DRINK",
     "ACTION_AIR_STEP", "MONSTER_IN_FLIGHT", "MONSTER_LANDED",
     "ACTION_LIMIT", "ACTION_SLOTS", "ACTION_OVERRIDE", "ACTION_PIERCE", "ACTION_IGNORE_TERRAIN",
     "ACTION_CLIP_TERRAIN", "TRACE_HIT", "TRACE_INITIAL", "TRACE_NORMAL", "TRACE_SURFACE",
@@ -131,6 +136,23 @@ DEP_SECTIONS = ("dependencies", "optional_dependencies", "conflicts", "recommend
 DEP_SECTIONS_SET = set(DEP_SECTIONS)
 KNOWN_SECTIONS = {"mod", "load_order"} | DEP_SECTIONS_SET
 MOD_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,48}")
+
+
+def valid_mod_id(s: str) -> bool:
+    """Match runtime/runtime_mod.c name_ok(): <=48 UTF-8 bytes, no '..', ASCII [A-Za-z0-9._-] or non-ASCII UTF-8."""
+    if not s or s in (".", "..") or ".." in s:
+        return False
+    raw = s.encode("utf-8")
+    if len(raw) > 48:
+        return False
+    for ch in s:
+        o = ord(ch)
+        if o < 0x80:
+            if not (ch.isalnum() or ch in "-_."):
+                return False
+        elif o == 0x7F or (0x80 <= o <= 0x9F):
+            return False
+    return True
 MAX_DEPS = 32
 MAX_PROVIDES = 16
 MAX_ORDER = 16
@@ -543,7 +565,7 @@ def _valid_provides(mf: dict[str, str], self_id: str) -> list[str]:
     """Valid, de-duplicated, non-self `[mod] provides` aliases from a manifest section."""
     out: list[str] = []
     for tok in parse_provides(mf.get("provides", "")):
-        if MOD_ID_RE.fullmatch(tok) and tok != self_id and tok not in out:
+        if valid_mod_id(tok) and tok != self_id and tok not in out:
             out.append(tok)
     return out
 
@@ -646,8 +668,8 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
             errors.append(f"mod.ini: missing required field '{k}'")
     if mf.get("id") and mf["id"] != mod.name:
         errors.append(f"mod.ini: id '{mf['id']}' does not match folder name '{mod.name}'")
-    if mf.get("id") and not re.fullmatch(r"[A-Za-z0-9._-]{1,48}", mf["id"]):
-        errors.append("mod.ini: id may only use [A-Za-z0-9._-], up to 48 chars")
+    if mf.get("id") and not valid_mod_id(mf["id"]):
+        errors.append("mod.ini: id may only use [A-Za-z0-9._-] or valid UTF-8, up to 48 UTF-8 bytes")
     kind = mf.get("kind", "lua")
     if kind not in ("lua", "native", "wasm"):
         errors.append(f"mod.ini: unknown kind '{kind}' (lua|native|wasm)")
@@ -688,8 +710,8 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
             errors.append(f"mod.ini: too many [mod] provides aliases ({len(tokens)}; max {MAX_PROVIDES})")
         seen_provides: set[str] = set()
         for tok in tokens:
-            if not MOD_ID_RE.fullmatch(tok):
-                errors.append(f"mod.ini: [mod] provides has bad alias '{tok}' (use [A-Za-z0-9._-], up to 48 chars)")
+            if not valid_mod_id(tok):
+                errors.append(f"mod.ini: [mod] provides has bad alias '{tok}' (use [A-Za-z0-9._-] or valid UTF-8, up to 48 UTF-8 bytes)")
                 continue
             if tok in seen_provides:
                 errors.append(f"mod.ini: [mod] provides has duplicate alias '{tok}'")
@@ -699,6 +721,14 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
                 errors.append(f"mod.ini: [mod] provides alias '{tok}' duplicates mod id")
                 continue
             self_provides.append(tok)
+
+    # v18 U30 Stage 1: optional `[mod] environment = client|server|both` (default client).
+    if "environment" in mf:
+        env_val = mf.get("environment", "")
+        if env_val not in ("client", "server", "both"):
+            errors.append(f"mod.ini: [mod] environment has bad value '{env_val}' (expected client, server, or both)")
+        elif env_val == "server":
+            warnings.append("mod.ini: [mod] environment = server targets server hosts; current client hosts will reject it until U30 headless server exists")
 
     # v18 capability requirements: `[mod] requires_capabilities` / `optional_capabilities`, comma/space/tab
     # separated `ID[@MIN_VERSION]` tokens (hex 0x.... or decimal), max 16 each. The runtime checks these before
@@ -849,7 +879,7 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
                           ("suggests", "suggests"), ("soft_conflicts", "soft_conflicts")):
         table = secs.get(secname, {})
         for dep_id, rng_raw in table.items():
-            if not MOD_ID_RE.fullmatch(dep_id):
+            if not valid_mod_id(dep_id):
                 errors.append(f"mod.ini: [{secname}] bad mod id '{dep_id}'")
                 continue
             if dep_id in seen_targets:
@@ -931,7 +961,7 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
         if len(tokens) > MAX_ORDER:
             errors.append(f"mod.ini: too many [load_order] {k} entries ({len(tokens)}; max {MAX_ORDER})")
         for dep_id in tokens:
-            if not MOD_ID_RE.fullmatch(dep_id):
+            if not valid_mod_id(dep_id):
                 errors.append(f"mod.ini: [load_order] {k} has bad mod id '{dep_id}'")
 
     # Dependency/load-order cycle check among this mod and its sibling mods (static view only). The wait graph
@@ -957,7 +987,7 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
         own = info["sections"]
         for sec, verb in (("dependencies", "requires"), ("optional_dependencies", "optional")):
             for name, raw_rng in own.get(sec, {}).items():
-                if name == rid or not MOD_ID_RE.fullmatch(name):
+                if name == rid or not valid_mod_id(name):
                     continue
                 rng = raw_rng or "*"
                 ok, _why = range_valid(rng)
@@ -971,14 +1001,14 @@ def check_mod(path: str | Path) -> tuple[list[str], list[str]]:
                     desc = f"{rid} {verb} alias '{name}' -> {tid}" if is_alias else f"{rid} {verb} {tid}"
                     waits[rid].append((tid, desc))
         for name in info["after"]:
-            if not MOD_ID_RE.fullmatch(name):
+            if not valid_mod_id(name):
                 continue
             for tid, is_alias in resolve_names(name, rid):
                 and_wait[rid].add(tid)
                 desc = f"{rid} after alias '{name}' -> {tid}" if is_alias else f"{rid} after {tid}"
                 waits[rid].append((tid, desc))
         for name in info["before"]:
-            if not MOD_ID_RE.fullmatch(name):
+            if not valid_mod_id(name):
                 continue
             for tid, is_alias in resolve_names(name, rid):
                 and_wait[tid].add(rid)

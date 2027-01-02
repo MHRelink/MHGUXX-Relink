@@ -38,6 +38,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <strings.h>
 #include <thread>
@@ -96,6 +97,7 @@ struct Row {
     bool enabled = true, cold = false, action = false, warn = false;
     bool header = false, current = false;  // a section title (not selectable); a chosen option or combo button
     bool menu = false;                     // Confirm opens a dropdown of its choices
+    enum class Fold { None, Closed, Open, Child } fold = Fold::None;
     int pair = 0;  // one of two buttons side by side on one line (button_pair): 1 the left one, 2 the right one
     struct {
         double low = 0, high = 0, step = 0, value = 0, initial = 0;
@@ -138,6 +140,7 @@ struct State {
     View view = View::Main;
     int rm_page = 0;
     std::string rm_title;
+    std::set<std::string> rm_open_groups;
     Command command = Command::None;
     std::string focus, error;
     std::string help_row, hovered;  // the row whose help shows (the one focused or pointed at last); the one pointed at
@@ -3277,11 +3280,33 @@ std::string mod_number(double value) {
 // so with no runtime mods the page contents and the navigation tests stay exactly as before.
 void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
     const int language = s.draft.language;
+    struct GroupRows {
+        std::vector<Row> &rows;
+        Row::Fold fold = Row::Fold::None;
+    } group_rows{rows};
     rm_ui_rows(page, language, [](void *ctx, const RmUiRow *u) {
-        auto &r = *(std::vector<Row> *)ctx;
+        auto &group = *(GroupRows *)ctx;
+        auto &r = group.rows;
         Row row;
         row.id = u->id;
         row.title = u->title;
+        if (u->kind == RM_UI_SETTING_GROUP) {
+            const std::string id = row.id;
+            const bool open = s.rm_open_groups.count(id) != 0;
+            group.fold = open ? Row::Fold::Open : Row::Fold::Closed;
+            row.fold = group.fold;
+            row.action = true;
+            row.adjust = [id](int delta) {
+                if (delta > 0) s.rm_open_groups.insert(id);
+                else if (delta < 0) s.rm_open_groups.erase(id);
+                focus(id);
+            };
+            row.activate = [adjust = row.adjust, open]() { adjust(open ? -1 : 1); };
+            r.push_back(std::move(row));
+            return;
+        }
+        if (group.fold == Row::Fold::Closed) return;
+        if (group.fold == Row::Fold::Open) row.fold = Row::Fold::Child;
         row.value = u->value;
         row.help = u->help;
         row.enabled = u->enabled != 0;
@@ -3301,6 +3326,7 @@ void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
             number.enabled = row.enabled;
             number.cold = row.cold;
             number.help = u->help;
+            number.fold = row.fold;
             // Missing bounds use the host's +/- one million sentinels. Dragging
             // across that range would make one pixel jump thousands of steps.
             double span = u->fmax - u->fmin;
@@ -3338,6 +3364,7 @@ void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
             t.help = u->help;
             t.enabled = u->enabled != 0;
             t.cold = u->cold != 0;
+            t.fold = row.fold;
             const std::string title = t.title;
             t.activate = [id, title]() {
                 keyboard(title, rm_ui_get_text(id.c_str()), RM_UI_TEXT_MAX - 1,
@@ -3385,7 +3412,7 @@ void append_runtime_mod_rows(std::vector<Row> &rows, int page) {
             }
         }
         r.push_back(std::move(row));
-    }, &rows);
+    }, &group_rows);
 }
 std::vector<Row> main_rows() {
     std::vector<Row> r;
@@ -3972,7 +3999,8 @@ std::vector<Row> main_rows() {
                     language_name("Русский", "Russian", 0x420),
                     language_name("繁體中文", "Traditional Chinese", 0x9AD4),
                     language_name("梗体中文", "Meme Chinese", 0x6897),
-                    language_name("ไทย", "Thai", 0x0E44)},
+                    language_name("ไทย", "Thai", 0x0E44),
+                    language_name("文言文", "Classical Chinese", 0x6587)},
                    [](int v) { c.language = v; }, ini("Language"));
         add_choice(r, "theme", "Menu theme", c.menu_theme, {tr("Gold"), tr("Blue"), tr("Hunter")},
                    [](int v) { c.menu_theme = v; }, ini("Theme"));
@@ -4829,7 +4857,8 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
         // (and toggle a switch). The buttons are left out of the focus order (controller and keyboard unchanged).
         const float btn_gap = std::max(4.f, font * (phone ? .5f : .3f));
         const float btn_w = font * (phone ? 3.f : 2.1f), edge = font * .25f;
-        bool stepper = touch && r.adjust && !r.menu && !r.pair && rw >= font * 12.f;
+        const bool fold_header = r.fold == Row::Fold::Closed || r.fold == Row::Fold::Open;
+        bool stepper = touch && r.adjust && !r.menu && !r.pair && !fold_header && rw >= font * 12.f;
         float body_w = rw, minus_x = 0, plus_x = 0;
         if (stepper) {
             plus_x = p.x + rw - edge - btn_w;
@@ -4854,7 +4883,7 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
             value_room = rw * .38f - font - arrow;
             label_room = rw * (r.action ? 1.f : .58f) - font;
         }
-        float indent = r.move ? grip : 0.f;
+        float indent = r.move ? grip : r.fold != Row::Fold::None ? font * 1.4f : 0.f;
         float wrap = std::max(font, label_room - indent);
         ImVec2 label = ImGui::CalcTextSize(r.title.c_str(), nullptr, false, wrap);
         // (touch: whole-pixel row heights, so the list's scroll height does not change as it scrolls)
@@ -4925,6 +4954,9 @@ void draw_rows(std::vector<Row> &rows, bool list = false, float width_override =
             w->DrawList->AddRectFilled(rect.Min, ImVec2(rect.Min.x + font * .22f, rect.Max.y), t.accent,
                                        t.rounding, ImDrawFlags_RoundCornersLeft);
         float label_x = p.x + indent + (r.pair || (pad && grid) ? std::max(font * .5f, (rw - label.x) * .5f) : font * .5f);
+        if (fold_header)
+            ImGui::RenderArrow(w->DrawList, ImVec2(p.x + font * .55f, p.y + (h - font) * .5f), ink,
+                               r.fold == Row::Fold::Open ? ImGuiDir_Down : ImGuiDir_Right, .75f);
         w->DrawList->AddText(ImGui::GetFont(), font, ImVec2(label_x, p.y + (h - label.y) * .5f), ink, r.title.c_str(),
                              nullptr, wrap);
         if (r.menu && r.enabled) {  // (Confirm opens a dropdown: an arrow after the value)

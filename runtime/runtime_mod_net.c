@@ -432,9 +432,19 @@ int rm_host_net_ldn_open(RmMod *m, int port, int *out_port) {
     pthread_mutex_unlock(&g_ldn_mu);
     if (!ops || !ops->open_udp) { rm_host_set_error("net_ldn_open: virtual network API unavailable (headless or unsupported build)"); return 0; }
     if (slot < 0) { rm_host_set_error("net_ldn_open: too many LDN sockets (max %d)", RM_LDN_MAX); return 0; }
+    uint16_t reserved = ops->reserved_port ? ops->reserved_port() : 47360u;
+    if (reserved && port == (int)reserved) {
+        rm_host_set_error("net_ldn_open: UDP port %d is reserved for runtime mod handshake", port);
+        return 0;
+    }
     uint16_t bound = 0;
     int fd = ops->open_udp((uint16_t)port, &bound);
     if (fd < 0) { rm_host_set_error("net_ldn_open: cannot bind UDP port %d on the virtual network", port); return 0; }
+    if (reserved && bound == reserved) {
+        if (ops->close) ops->close(fd);
+        rm_host_set_error("net_ldn_open: UDP port %u is reserved for runtime mod handshake", (unsigned)bound);
+        return 0;
+    }
     pthread_mutex_lock(&g_ldn_mu);
     g_ldn[slot] = (RmLdnSock){m, fd, bound, 1};
     pthread_mutex_unlock(&g_ldn_mu);

@@ -16,7 +16,7 @@ ANDROID_JAR := $(lastword $(sort $(wildcard $(ANDROID_SDK)/platforms/android-*/a
 TARGET_API  := $(patsubst android-%,%,$(notdir $(patsubst %/,%,$(dir $(ANDROID_JAR)))))
 ADB         := $(ANDROID_SDK)/platform-tools/adb
 APK         := $(B)/MHGUXX-Relink.apk
-APK_O       := obj-android/apk
+APK_O       := $(if $(filter 1,$(EFFEKSEER)),obj-android-efk,obj-android)/apk
 SDL_JAVA_SRC := $(SDL3_DIR)/src/android-project/app/src/main/java/org/libsdl/app
 # (a copy of SDL's Java with android/sdl_java_patch.py: the Android IME/focus input fixes; no trailing inline comment)
 PATCHED_JAVA := $(APK_O)/sdl-java

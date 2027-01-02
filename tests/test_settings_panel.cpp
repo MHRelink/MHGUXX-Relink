@@ -290,7 +290,7 @@ static void confirm() { press(ImGuiKey_GamepadFaceDown); }
 // without Lua/game objects (the real runtime is covered by test-runtime-mod and the game smoke test).
 static int rm_bool_cur = 1, rm_bool_saved = 1, rm_choice_cur = 0, rm_choice_saved = 0;
 static int rm_dirty_flag, rm_saves, rm_resets, rm_discards, rm_toggles, rm_runs;
-static bool rm_reverse;
+static bool rm_reverse, rm_second_settings;
 static double rm_float_cur = 1.5;
 static char rm_text_cur[64] = "Abc";
 static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
@@ -311,8 +311,22 @@ static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
             snprintf(h.title, sizeof h.title, "Mod %d", i ^ rm_reverse);
             h.kind = RM_UI_ORDER, h.enabled = h.movable = h.on = 1;
             if ((i ^ rm_reverse) == 0) h.settings_page = RM_UI_PAGE_SETTINGS;
+            else if (rm_second_settings) h.settings_page = RM_UI_PAGE_SETTINGS + 1;
             emit(ctx, &h);
         }
+        return;
+    }
+    if (page == RM_UI_PAGE_SETTINGS + 1) {
+        RmUiRow g = {};
+        snprintf(g.id, sizeof g.id, "rm-group.test.advanced:more");
+        snprintf(g.title, sizeof g.title, "More");
+        g.kind = RM_UI_SETTING_GROUP, g.enabled = 1;
+        emit(ctx, &g);
+        RmUiRow child = {};
+        snprintf(child.id, sizeof child.id, "rm.test.advanced.flag");
+        snprintf(child.title, sizeof child.title, "Second flag");
+        child.kind = RM_UI_BOOL, child.enabled = 1;
+        emit(ctx, &child);
         return;
     }
     if (page != RM_UI_PAGE_SETTINGS) return;
@@ -321,6 +335,11 @@ static void rm_fake_rows(int page, int language, RmUiEmit emit, void *ctx) {
     snprintf(r.title, sizeof r.title, "Test flag");
     snprintf(r.value, sizeof r.value, "%s", rm_bool_cur ? "On" : "Off");
     r.kind = RM_UI_BOOL, r.enabled = 1;
+    emit(ctx, &r);
+    memset(&r, 0, sizeof r);
+    snprintf(r.id, sizeof r.id, "rm-group.test:advanced.more");
+    snprintf(r.title, sizeof r.title, "Advanced settings");
+    r.kind = RM_UI_SETTING_GROUP, r.enabled = 1;
     emit(ctx, &r);
     memset(&r, 0, sizeof r);
     snprintf(r.id, sizeof r.id, "rm.test.mode");
@@ -2014,9 +2033,59 @@ int main() {
         confirm();
         selected("rm.test.flag");
         assert(!rm_toggles);
+        down();
+        selected("rm-group.test:advanced.more");
+        down();
+        selected("rm.settings.back");
+        press(ImGuiKey_GamepadDpadUp);
+        selected("rm-group.test:advanced.more");
+        confirm();
+        assert(!settings_panel_dirty());
+        down();
+        selected("rm.test.mode");
+        // test / advanced.more is open. test.advanced / more must start closed.
+        rm_second_settings = true;
+        back();
+        down();
+        selected("rm.manage:priority:1");
+        confirm();
+        down();
+        confirm();
+        selected("rm-group.test.advanced:more");
+        down();
+        selected("rm.settings.back");
+        press(ImGuiKey_GamepadDpadUp);
+        confirm();
+        down();
+        selected("rm.test.advanced.flag");
+        press(ImGuiKey_GamepadDpadUp);
+        confirm();  // Closing the second group must leave the first open.
+        back();
+        rm_second_settings = false;
+        press(ImGuiKey_GamepadDpadUp);
+        selected("rm.manage:priority:0");
+        confirm();
+        down();
+        confirm();
+        down();
+        down();
+        selected("rm.test.mode");
+        assert(!settings_panel_dirty());
+        press(ImGuiKey_GamepadDpadUp);
+        press(ImGuiKey_GamepadDpadLeft);
+        selected("rm-group.test:advanced.more");
+        down();
+        selected("rm.settings.back");
+        press(ImGuiKey_GamepadDpadUp);
+        press(ImGuiKey_GamepadDpadRight);
+        assert(!settings_panel_dirty());
+        press(ImGuiKey_GamepadDpadUp);
+        selected("rm.test.flag");
         press(ImGuiKey_GamepadDpadLeft);  // On -> Off
         assert(rm_bool_cur == 0);
         assert(settings_panel_dirty());
+        down();
+        selected("rm-group.test:advanced.more");
         down();
         selected("rm.test.mode");
         confirm();
@@ -2073,7 +2142,7 @@ int main() {
         down();
         confirm();
         assert(rm_toggles == 1);
-        down(2);
+        down(3);
         selected("rm.test.text");
         confirm();  // opens the keyboard view
         selected("key.0");

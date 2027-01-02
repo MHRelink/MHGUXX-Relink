@@ -49,7 +49,8 @@ int touch_buttons_get(const void *owner, int handle, RmTouchButtonView *out);   
 void touch_buttons_drop_owner(const void *owner);
 void touch_buttons_reset_all(void);
 
-int touch_buttons_hit(float x, float y, float aspect);  // handle or 0; newest hit-enabled visible/invisible button wins
+int touch_buttons_hit(float x, float y, float aspect);  // handle or 0; nearest centre wins (newest handle on tie)
+int touch_buttons_hit_dist2(float x, float y, float aspect, float *out_d2);  // same, also writes squared height-unit distance
 bool touch_buttons_finger_down(int finger, float x, float y, float aspect);
 bool touch_buttons_finger_motion(int finger, float x, float y, float aspect);
 bool touch_buttons_finger_up(int finger, float x, float y, float aspect, bool cancel);

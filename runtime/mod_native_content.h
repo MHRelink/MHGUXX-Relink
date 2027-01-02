@@ -198,6 +198,11 @@ enum {
     RM_HUNTER_GUIDED = 16384, // this actor guided the local hunter on the preceding simulation tick
     RM_MONSTER_IN_FLIGHT = 65536, RM_MONSTER_LANDED = 131072, // controller-owned jump and contact pulse
     RM_HUNTER_SLAMMED = 262144, // this grip's landing, while the same down action continues
+    // Only with controller.reaction_frames. Local solo primary, grounded eligibility,
+    // previous tick acceptance, one input pulse and the two GU temperature predicates.
+    RM_HUNTER_SOLO = 1u<<19, RM_HUNTER_REACTION_READY = 1u<<20,
+    RM_HUNTER_REACTION_ACTIVE = 1u<<21, RM_HUNTER_STRUGGLE = 1u<<22,
+    RM_HUNTER_COLD_IMMUNE = 1u<<23, RM_HUNTER_HOT_DRINK = 1u<<24,
     RM_HUNTER_STUNNED = 32768 // GU stun predicate, a subset of HUNTER_RESTRAINED
 };
 // Only writes under draw_mask and gate_mask are applied. alt_zones bit i

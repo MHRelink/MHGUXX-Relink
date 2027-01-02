@@ -446,6 +446,82 @@ if (observe && observe(api, view, &obs) == 0) {
 - 事件需在动作起点及终点之间，须留足飞行时间。同一动作不能带普通 `hits`、`sustain` 或终结姿态。每次有效抓取仅允许一个后续伤害动作。伤害走 GU 的环境扣血函数，无新击飞，不重复计算攻击倍率、防御或属性。回调可在下一帧读取实际 `hunter_hp`。
 - 仅支持已确认本人命中并扣血的本地单人任务。中断引导、动作回退、角色恢复、力尽、离区或地形检查失败时，未发生的事件失效。不强制玩家动作，不修改受击无敌，不向其他玩家写入。较早宿主拒绝不认识的字段。
 
+### 猎人姿势轨道
+
+在已有连续引导的控制器上开启 `actions` 和 `grip_pose`，将上下半身的旋转放入同一条 `grip_tracks` 轨道。下例是 `controller` 的附加字段，省略了动作图。轨道 ID 由模组分配，与怪物的 `moves`、LMT 槽位和猎人动作号相互独立。
+
+```json
+{
+  "callback": true, "actions": true, "watch_joints": [4],
+  "grip_frames": 180, "grip_pose": true,
+  "grip_tracks": [{
+    "id": 42, "frames": 2, "loop_from": 0,
+    "offsets": [[0, 50, 0], [0, 52, 4]],
+    "joints": [
+      {"joint": 0, "rotations": [[0, 0, 0, 1]]},
+      {"joint": 7, "rotations": [[0, 0, 0, 1], [0.6, 0, 0, 0.8]]}
+    ]
+  }]
+}
+```
+
+- 每个控制器最多 64 条轨道，`id` 在 0..65535 内唯一，`frames` 为 1..600。每条轨道有 1..20 个不重复的逻辑关节（0..19）。每组 `rotations` 提供一个常量或恰好 `frames` 个 XYZW 单位四元数。遗漏的关节继续使用 GU 姿势。整个登记批次仍限 1 MiB。
+- 只有含关节 0 的轨道需要且允许提供非空 `offsets`，数量同上。以猎人原点为基准，Y 取 ±240 以内，XZ 水平半径不超过 240。世界朝向 `yaw` 同时旋转根部姿势与偏移。其他关节始终使用局部旋转。用 [Python 辅助函数](../sdk/runtime-mod/rmod_grip.py) 的 `build_track` 可合并互不重叠的关节层，按需将载体的旋转和位移烘焙到根部。已由角色运动承担的位移应省略。
+- 回调每帧提供从 0 开始的 `sample`，可用小数。旋转沿最短弧做归一化线性插值，偏移做线性插值。无循环时末帧保持到 `sample >= frames`，之后不再覆盖。设 `loop_from` 时，末帧插值到指定帧并循环区间 `[loop_from, frames)`。循环不延长引导时间。
+- 每帧只能请求一条轨道，与 `RM_ACTION_GRIP_JOINT` 互斥。入队成功仅代表命令格式有效。适配器只在该怪物已经引导本地单人猎人或仍处于相应落地反应时采用姿势。省略请求、未知 ID、采样结束或引导失效都会撤销覆盖。指令不会发起抓取、触发伤害或移动碰撞体。旧版宿主会拒绝带新字段的登记。
+
+Lua 回调中，`age` 由模组维护，可按 `v.base.delta` 推进。原有的引导请求仍须单独提交。
+
+```lua
+rm.monster_action_v1{
+    kind=rm.ACTION_GRIP_TRACK, slot=0, track=42,
+    sample=age, yaw=v.base.yaw, weight=0.75
+}
+```
+
+Native 和 WASM 共用 `RmMonsterActionV1`。将下列命令交给对应的 `rm_native_monster_action_v1` 或 `rm_monster_action_v1`。
+
+```c
+RmMonsterActionV1 cmd = {
+    .size = sizeof cmd, .version = 1, .kind = RM_ACTION_GRIP_TRACK, .slot = 0,
+    .data.grip_track = {.track = 42, .sample = age, .yaw = view->base.yaw, .weight = .75f}
+};
+```
+
+`RM_ACTION_GRIP_TRACK` (31) samples a controller-local hunter pose for one tick of a confirmed solo hold or its matching landing. Supply a fractional frame and world yaw in degrees. The adapter transforms the root only, leaves absent joints alone and restores the original hierarchy inputs after evaluation. Select a track or individual grip joints each tick. Neither form owns the hunter action, recovery clock or collision root.
+
+### 猎人原地反应轨道
+
+离线单人任务可以让同区猎人在地面待机、收刀行走或奔跑时短暂播放原地反应。适合冰冻、受寒等有挣脱输入的状态。轨道采用上节的关节、插值和循环格式。将以下内容合并进控制器，仍需提供常规动作图。
+
+```json
+{
+  "callback": true, "actions": true, "reaction_frames": 240,
+  "reaction_tracks": [{
+    "id": 7, "frames": 2, "loop_from": 0,
+    "joints": [{"joint": 7, "rotations": [[0,0,0,1],[0.6,0,0,0.8]]}]
+  }]
+}
+```
+
+- `reaction_frames` 为连续播放的上限，取 1 到 1200 个场景帧，必须与非空 `reaction_tracks` 同时提供。同一控制器不能同时登记 `grip_frames`、`grip_pose=true` 或非空 `grip_tracks`。旧版宿主会拒绝新字段。
+- 在 `RM_HUNTER_SOLO` 和 `RM_HUNTER_REACTION_READY` 均为真时，按模组的触发条件提交一次原地姿势。用 `RM_HUNTER_REACTION_ACTIVE` 确认上一拍获准。首拍从 0 计时，其后按场景 `delta` 推进，暂停不推进。切换轨道不重置连续时长。到期、漏交、采样失败、换区、猎人倒地、骑乘、联机或控制器撤销时释放。原生击飞与起身期间应等待。
+- 每次获准后只过滤下一次适用的本地战斗输入。相机、菜单和原始手柄状态保留。按下任一面键、初次推杆或方向变化至少 67.5 度可产生 `RM_HUNTER_STRUGGLE`，持续按住同一方向不会重复计数。模组负责决定挣脱条件、状态退出与过渡权重。通过 `RM_HUNTER_COLD_IMMUNE` 和 `RM_HUNTER_HOT_DRINK` 分别读取 GU 的耐寒保护与热饮。
+- 对这类控制器，独立攻击的 `RM_EVENT_PROJECTILE_HIT` 通过 `source_row` 返回创建时的 HDE 行。即使多个攻击共用命中序号或后续改变判定形状，行号仍按每个实体保存。字段与 `hitzone` 共用空间。其他控制器仍收到原值 255。判定是否扣血时也要查看目标及 HP 变化。
+
+```c
+RmMonsterActionV1 cmd = {
+    .size = sizeof cmd, .version = 1, .kind = RM_ACTION_REACTION_TRACK,
+    .data.grip_track = {.track = 7, .sample = age, .yaw = 0, .weight = 1}
+};
+```
+
+```lua
+rm.monster_action_v1{kind=rm.ACTION_REACTION_TRACK, slot=0, track=7, sample=age, yaw=0, weight=1}
+```
+
+`RM_ACTION_REACTION_TRACK` (32) is opt-in, offline and local to one quest hunter. Yaw is relative to the hunter. The pose affects only hierarchy evaluation. GU retains ownership of the action, position, collision and damage. Renew each tick, check acceptance on the following tick and stop on interruption. The host ABI and packet sizes are unchanged.
+
 ## 怪物战斗回执
 
 ### Combat reports and per-frame controls
@@ -470,6 +546,8 @@ With `combat: true`, initialize the C result as above and query it inside the li
 | `RM_ACTION_POSE_PAIR` | 进入普通动作时用 `slot=0` 和 `data.pose` 指定第二动作 `move` 和权重 `weight`（0..1）。两个动作起始帧相同，不可为终局或维持姿势。 / On entry, blend a second declared pose with the same first sample. Only the primary drives events and hits. Align durations in the assets. One-layer actors keep the primary. |
 | `RM_ACTION_AIR_STEP` | `slot=0`，`data.air.dy` 为该帧世界垂直位移，输入 ±1536，每模拟帧上限 ±192。`probe` 为 -1 或 0..512。 / Submit each tick. Use -1 to defer ground contact and a nonnegative probe to check landing. Omitting the step ends owned flight. A reaction may only descend from an existing flight with ground checks enabled. |
 | `RM_ACTION_GRIP_JOINT` | 需 `grip_frames` 和 `"grip_pose":true`。`slot` 为 0..19，`data.grip.rotation` 为 XYZW 单位四元数，`weight` 大于 0 且不超过 1。0 号使用世界旋转与相对猎人原点的世界偏移 `offset`（各轴 ±240），其他关节只用局部旋转。 / Applies during a confirmed solo grip or its matching landing reaction. Only joint 0 takes a nonzero offset. Temporary hierarchy inputs are restored after evaluation. GU owns the action and recovery. |
+| `RM_ACTION_GRIP_TRACK` | 需配置 [`grip_tracks`](#猎人姿势轨道)。`slot=0`，`data.grip_track` 含 `track`（0..65535）、`sample`（0..65535）、`yaw`（−360..360 度）和 `weight`（大于 0 且不超过 1）。 / One pose per tick, mutually exclusive with individual grip joints. |
+| `RM_ACTION_REACTION_TRACK` | 需配置 [猎人原地反应轨道](#猎人原地反应轨道)。复用 `slot=0` 和 `data.grip_track`，`yaw` 相对猎人朝向。每拍与两种抓取姿势命令互斥。 |
 
 跳跃步进保留水平根运动。完整飞行会接管水平与垂直位移。在 AIR_STEP、FLIGHT、FOLLOW 中，每帧最多选择一种。已声明的飞行轨道优先。跳跃死亡使用 jump_slain，普通飞行死亡继续使用数字 air_slain。
 

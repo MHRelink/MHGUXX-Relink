@@ -2,6 +2,8 @@
 // MC-style dependencies with semver ranges + load order, F1 rows, events, managed Lua + native hooks.
 // Host-only: dispatch/overlay/game symbols are small stubs below; no game files or generated code needed.
 #define _GNU_SOURCE
+#include "camera_jitter.h"
+#include "mod_native_camera.h"
 #include <stdint.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -53,6 +55,12 @@ extern int rm_native_guest_arena_stats(RmGuestArenaStats *);
 extern const RmInterfaceHeader *rm_native_query_interface(const RmInterfaceQuery *);
 
 static int checks, fails;
+CamRecord test_camera;
+int camera_watch_count, camera_reads;
+volatile uint64_t g_present_count;
+void camjit_watch_scene(void) { ++camera_watch_count; }
+bool camjit_latest(CamRecord *out) { ++camera_reads; *out = test_camera; return out->seq != 0; }
+uint64_t camjit_seq(void) { return test_camera.seq; }
 #define CHECK(c) do { checks++; if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
 // Exercise the snapshot without allocating a socket. The address provider deliberately
@@ -71,6 +79,7 @@ static const RmNetLdnOps status_ops = {
 Module g_modules[MAX_MODULES];
 int g_nmodules, g_nexefs;
 static int g_original_calls;
+static int g_impact_case;
 static uint32_t g_force_detour_addr, g_force_detour;
 static int g_notify_count;
 static char g_notice_title[128], g_notice_text[256];
@@ -221,6 +230,16 @@ GuestFn dispatch_lookup(uint32_t addr) {
 uint32_t fnhook_get(uint32_t addr) { return g_force_detour && addr == g_force_detour_addr ? g_force_detour : 0; }
 void fnhook_call_original(Cpu *c, uint32_t addr) {
     g_original_calls++;
+    if (addr == 0x370968u && g_impact_case && c->r[1] == 0x12008000u) {
+        // GU writes the impact inside game.hit, before its nested damage call.
+        Cpu nested = *c;
+        nested.r[1] = 0;
+        runtime_mod_hook_enter(&nested, addr); // even an empty inner scope must restore the outer one
+        ST32(c->r[1] + 36, g_impact_case == 2 ? 0x7fc00000u : 0x41480000u); // NaN or 12.5
+        if (g_impact_case == 3) ST16(c->r[1] + 0x34, 99);
+        nested.r[0] = c->r[2]; nested.r[1] = 3; nested.r[2] = 30; nested.r[3] = 2;
+        runtime_mod_hook_enter(&nested, 0x29d6f8u);
+    }
     if (addr == 0x370968u && c->r[14] == 0x123401u) {
         Cpu nested = *c;
         nested.r[1] = nested.r[14] = 0x567804u;
@@ -1849,15 +1868,21 @@ static void test_scene_filter_settings(void) {
         "rm.setting_float{id='scene_27',default=600,min=50,max=10000,step=10}\n"
         "rm.setting_float{id='scene_28',default=1,min=0,max=2,step=0.05}\n"
         "rm.setting_float{id='scene_29',default=0.25,min=0.05,max=0.8,step=0.025}\n"
+        "rm.setting_choice{id='scene_30',choices={'off','on','split'},default='off'}\n"
+        "rm.setting_float{id='scene_34',default=0.5,min=0,max=1,step=0.05}\n"
         "rm.setting_action{id='restore',fn=function() rm.reset_settings() end}\n");
     start(ids, 2);
     float p[RM_SCENE_PARAMS];
     rm_render_watch_scene("absent");
-    CHECK(!rm_render_scene_options(p));
+    CHECK(!rm_render_scene_options(p) && !rm_render_scene_enabled());
     rm_render_watch_scene(ids[0]);
+    CHECK(rm_render_scene_enabled());
     CHECK(rm_render_scene_options(p) && p[0] == 1.25f && p[1] == 0 && p[7] == 1);
     CHECK(p[20] == 0.75f && p[21] == -45.f);
     CHECK(p[26] == 0 && p[27] == 600 && p[28] == 1 && p[29] == 0.25f);
+    CHECK(p[30] == 0 && p[31] == 0 && p[34] == 0.5f);
+    rm_ui_set_choice("rm.filter-controls.scene_30", 2);
+    rm_ui_set_float("rm.filter-controls.scene_34", 0.75);
     rm_ui_set_float("rm.filter-controls.scene_23", 0.5);
     rm_ui_set_float("rm.filter-controls.scene_24", 1.5);
     rm_ui_adjust("rm.filter-controls.scene_25", 1);
@@ -1874,10 +1899,20 @@ static void test_scene_filter_settings(void) {
     runtime_mods_frame(.016f);
     CHECK(rm_render_scene_options(p) && p[0] == 2.5f && p[7] == 0 && p[15] == 0 && p[21] == 35.f && p[22] == 1);
     CHECK(p[23] == 0.5f && p[24] == 1.5f && p[25] == 1);
+    CHECK(p[30] == 2 && p[34] == 0.75f);
+    rm_scene_nr_report(-1);
+    CHECK(rm_scene_nr_status() == -1);
+    rm_scene_nr_report(0);
     CHECK(p[26] == 2 && p[27] == 2000 && p[28] == 0.5f && p[29] == 0.125f);
     rm_ui_adjust("rm.filter-controls.scene_enabled", -1);
     runtime_mods_frame(.016f);
-    CHECK(!rm_render_scene_options(p));
+    CHECK(!rm_render_scene_options(p) && !rm_render_scene_enabled());
+    rm_ui_adjust("rm.filter-controls.scene_enabled", 1);
+    runtime_mods_frame(.016f);
+    CHECK(rm_render_scene_options(p) && rm_render_scene_enabled());
+    rm_ui_adjust("rm.filter-controls.scene_enabled", -1);
+    runtime_mods_frame(.016f);
+    CHECK(!rm_render_scene_enabled());
     CHECK(rm_ui_save() == 0 && !rm_ui_dirty());
     rm_ui_activate("rm.filter-controls.restore");
     CHECK(rm_ui_dirty());
@@ -4387,13 +4422,23 @@ static void test_native_scene(void) {
     CHECK(!scene_filter_ready(world, false, false));  // mask target using the same depth
     CHECK(!scene_filter_ready(world, true, true));    // attachment feedback
     CHECK(scene_filter_ready(world, false, true));    // Hub without translucent draws
+    CHECK(scene_filter_boundary(world, 7, false, true));
+    CHECK(!scene_filter_boundary(world, 4, false, true));
+    CHECK(!scene_filter_boundary(world, 7, true, true));
+    CHECK(!scene_filter_boundary(world, 7, false, false));
+    CHECK(!scene_filter_boundary(other, 7, false, true));
+    world->closed = true;
+    CHECK(!scene_filter_boundary(scene_filter_begin(&history, 1, 10, 20), 7, false, true));
+    world->closed = false;
     CHECK(!scene_pass_ready(world));                  // geometry queue uses its existing rule
     scene_pass_draw(world, 7, false, true);
     CHECK(scene_filter_ready(world, false, false));
     CHECK(scene_pass_ready(world) && !scene_pass_ready(other));
     scene_filter_clear(&history, 11, 0);
     CHECK(scene_pass_ready(world) && !other->writes);
+    world->closed = true;
     scene_filter_clear(&history, 0, 20);
+    CHECK(!world->closed);
     CHECK(!scene_pass_ready(world) && !world->writes);
     CHECK(!scene_filter_ready(world, false, true));
     scene_pass_draw(world, 7, true, false);
@@ -4780,6 +4825,70 @@ static void test_setting_types(void) {
     rm_ui_rows(6, 0, collect, &b);
     CHECK(!strcmp(row_find(&b, "rm.types.label")->value, "Palico"));
     CHECK(!strcmp(row_find(&b, "rm.types.rate")->value, "3.25"));
+    stop();
+}
+
+static void test_setting_groups(void) {
+    const char *ids[] = {"types"};
+    put("types/settings_groups.ini", "\xef\xbb\xbf# Optional groups\r\n"
+        "empty = Empty | missing\r\n"
+        "timing = Timing | ra*\r\n"
+        "actions = Actions | ping, rate\r\n");
+    start(ids, 1);
+    CHECK(runtime_mods_setting_count() == 3);
+    Rows *list = mod_list(0);
+    const RmUiRow *types_mod = row_find(list, "rm.manage:priority:types");
+    CHECK(types_mod && types_mod->settings_page >= RM_UI_PAGE_SETTINGS);
+    int page = types_mod ? types_mod->settings_page : RM_UI_PAGE_SETTINGS;
+    static Rows rows;
+    rows.n = 0;
+    rm_ui_rows(page, 0, collect, &rows);
+    CHECK(rows.n == 5);
+    CHECK(!strcmp(rows.rows[0].id, "rm.types.label"));
+    CHECK(rows.rows[1].kind == RM_UI_SETTING_GROUP && !strcmp(rows.rows[1].title, "Timing"));
+    CHECK(!strcmp(rows.rows[2].id, "rm.types.rate"));
+    CHECK(rows.rows[3].kind == RM_UI_SETTING_GROUP && !strcmp(rows.rows[3].title, "Actions"));
+    CHECK(!strcmp(rows.rows[4].id, "rm.types.ping"));
+    CHECK(!row_find(&rows, "rm-group.types:empty"));
+    rows.n = 0;
+    rm_ui_rows(6, 0, collect, &rows);
+    CHECK(!row_find(&rows, "rm-group.types:timing") && row_find(&rows, "rm.types.rate"));
+    CHECK(!rm_ui_dirty());
+    rm_ui_set_float("rm.types.rate", 4.5);
+    CHECK(rm_ui_dirty() && rm_ui_get_float("rm.types.rate") == 4.5);
+    rm_ui_discard();
+    CHECK(!rm_ui_dirty());
+    stop();
+
+    put("types/settings_groups.ini", "duplicate = Timing | rate\nduplicate = Actions | ping\n");
+    start(ids, 1);
+    rows.n = 0;
+    rm_ui_rows(page, 0, collect, &rows);
+    CHECK(rows.n == 3 && row_find(&rows, "rm.types.rate") && !row_find(&rows, "rm-group.types:duplicate"));
+    stop();
+    char path[1400];
+    snprintf(path, sizeof path, "%s/types/settings_groups.ini", g_mods);
+    remove(path);
+
+    // Dots are legal in both IDs. These groups used to share one panel expansion key.
+    const char *dotted[] = {"a.b", "a"};
+    for (int i = 0; i < 2; i++)
+        mod(dotted[i], "", "rm.setting_bool{id='flag',label='Flag',default=true}\n");
+    put("a.b/settings_groups.ini", "c = First | flag\n");
+    put("a/settings_groups.ini", "b.c = Second | flag\n");
+    start(dotted, 2);
+    list = mod_list(0);
+    const RmUiRow *first = row_find(list, "rm.manage:priority:a.b");
+    const RmUiRow *second = row_find(list, "rm.manage:priority:a");
+    CHECK(first && second && first->settings_page != second->settings_page);
+    if (first && second) {
+        rows.n = 0;
+        rm_ui_rows(first->settings_page, 0, collect, &rows);
+        rm_ui_rows(second->settings_page, 0, collect, &rows);
+        CHECK(rows.n == 4 && rows.rows[0].kind == RM_UI_SETTING_GROUP && rows.rows[2].kind == RM_UI_SETTING_GROUP);
+        CHECK(!strcmp(rows.rows[0].id, "rm-group.a.b:c"));
+        CHECK(!strcmp(rows.rows[2].id, "rm-group.a:b.c"));
+    }
     stop();
 }
 
@@ -5797,6 +5906,11 @@ static void test_net_ldn_api(void) {
     rm_net_ldn_bind(&ops);
     int port = 0;
     CHECK(rm_host_net_ldn_open(NULL, 47350, &port) == 0);  // no owner
+    {
+        static RmMod resv_mod = {.id = "resv-port-mod"};
+        CHECK(rm_host_net_ldn_open(&resv_mod, 47360, &port) == 0);  // default reserved handshake port rejected
+        CHECK(strstr(runtime_mods_last_error(), "reserved for runtime mod handshake") != NULL);
+    }
     const char *ids[] = {"net-ldn-test"};
     g_notify_count = 0;
     g_notice_title[0] = g_notice_text[0] = 0;
@@ -6860,14 +6974,27 @@ static void test_monster_world(uint32_t owner, RmMonsterViewV2 view) {
         .flags = RM_WORLD_FLYING | RM_WORLD_EXTENDED_MOVES, .hunters = 4, .palicos = 2, .threshold = {1, 2, 130}, .count = 1,
         .roster = {{.species = 57, .revision = 9, .set_id = 8, .slot = 3, .local = 1}},
         .event_count = 1, .events = {{.kind = RM_EVENT_DAMAGE, .amount = 75}}};
-    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 127 && batch.count == 4);
+    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 127 && batch.count == 5);
     CHECK(batch.commands[3].kind == RM_ACTION_POSE_PAIR && batch.commands[3].data.pose.move == 4095);
+    CHECK(batch.commands[4].kind == RM_ACTION_GRIP_TRACK && batch.commands[4].slot == 0 &&
+          batch.commands[4].data.grip_track.track == 42 && batch.commands[4].data.grip_track.sample == 7.5f &&
+          batch.commands[4].data.grip_track.yaw == -90 && batch.commands[4].data.grip_track.weight == .5f);
     CHECK(batch.commands[0].data.flight.relative == 1 && batch.commands[0].data.flight.radius == 7);
     CHECK(batch.commands[2].kind == RM_ACTION_CAMERA && batch.commands[2].data.camera.weight == .5f &&
           batch.commands[2].data.camera.height == 32 && batch.commands[2].data.camera.fov == 60 &&
           batch.commands[2].data.camera.radius == 150);
     CHECK(batch.commands[0].kind == RM_ACTION_FLIGHT && batch.commands[0].data.flight.velocity[1] == -24);
     CHECK(batch.commands[1].kind == RM_ACTION_TARGET && batch.commands[1].data.target.hunter == 2);
+    view.base.move = 226;
+    uint32_t signals = view.signals;
+    view.signals = RM_HUNTER_SOLO | RM_HUNTER_REACTION_READY;
+    batch.world.events[0] = (RmMonsterContactV1){.kind = RM_EVENT_PROJECTILE_HIT, .source_row = 26};
+    CHECK(rm_monster_actions(owner, &view, &out, NULL, &batch, NULL) == 123 && batch.count == 1);
+    CHECK(batch.commands[0].kind == RM_ACTION_REACTION_TRACK && batch.commands[0].slot == 0 &&
+          batch.commands[0].data.grip_track.track == 190 && batch.commands[0].data.grip_track.sample == 12.5f &&
+          batch.commands[0].data.grip_track.yaw == 0 && batch.commands[0].data.grip_track.weight == 1);
+    view.signals = signals;
+    batch.world.events[0] = (RmMonsterContactV1){.kind = RM_EVENT_DAMAGE, .amount = 75};
     view.base.move = 225;
     batch.world.flags = RM_WORLD_FLYING | RM_WORLD_SYNC;
     batch.world.count = 2;
@@ -7285,10 +7412,60 @@ static void controller_rect(float x, float y, float x2, float y2, uint32_t color
     screen_rect(x, y, x2, y2, color, rounding);
 }
 #endif
+extern void test_lua_effects(void);
+void start_lua_effects(const char *first, const char *second) {
+    const char *ids[] = {"lua-fx-a","lua-fx-b"};
+    static const unsigned char efk[32] = {'E','F','K','E',0,0,0,0,'B','I','N','_',16,0,0,0,'S','K','F','E',18,7};
+    static const unsigned char png[8] = {137,80,78,71,13,10,26,10};
+    mod(ids[0], "", first);
+    if (second) mod(ids[1], "", second);
+    put_bytes("lua-fx-a/effects/test.efkefc", efk, sizeof efk);
+    put_bytes("lua-fx-a/effects/sub/test.efkefc", efk, sizeof efk);
+    put_bytes("lua-fx-a/effects/sub/p.png", png, sizeof png);
+    put_bytes("lua-fx-a/effects/bad.png", efk, sizeof efk);
+    put_bytes("lua-fx-b/effects/test.efkefc", efk, sizeof efk);
+    start(ids, second ? 2 : 1);
+}
+
 static int wasm_tests_enabled(void) {
     const char *skip = getenv("RM_TEST_SKIP_WASM");
     return rm_wasm_available() && (!skip || *skip != '1');
 }
+#ifdef RM_USE_WAMR
+extern void test_wasm_effects(RmMod *a, RmMod *b, RmMod *missing);
+extern void test_wasm_effects_invalid(RmMod *mod, int bad_files);
+void test_wasm_service_config(void) {
+    const char *ids[] = {"camera-wasm"};
+    mod(ids[0], "kind = wasm\nwasm = CONFIG.wasm\n", "");
+    put("camera-wasm/config.ini", "quality=1\n");
+    start(ids, 1);
+    g_notify_count = 0;
+    runtime_mods_frame(1);
+    CHECK(runtime_mods_loaded_count() == 1 && !runtime_mods_error_count(ids[0]));
+    CHECK(g_notify_count == 1 && !strcmp(g_notice_text, "configured"));
+    stop();
+}
+static void test_wasm_playback(void) {
+    // Same synthetic EFKE envelope as test_effects.cpp; never passed to the SDK.
+    static const unsigned char efk[32] = {'E','F','K','E',0,0,0,0,'B','I','N','_',16,0,0,0,'S','K','F','E',18,7};
+    put_bytes("wasm-effects/effects/0/test.efkefc", efk, sizeof efk);
+    RmMod *mods = calloc(3, sizeof *mods);
+    CHECK(mods != NULL);
+    if (!mods) return;
+    for (int i = 0; i < 3; ++i) {
+        mods[i].is_wasm = 1;
+        snprintf(mods[i].dir, sizeof mods[i].dir, "%s/wasm-effects%s", g_mods, i == 2 ? "-missing" : "");
+        snprintf(mods[i].wasm_path, sizeof mods[i].wasm_path, "%s/wasm-effects/mod.wasm", g_mods);
+    }
+    test_wasm_effects(mods, mods + 1, mods + 2);
+    snprintf(mods[2].dir, sizeof mods[2].dir, "%s/wasm-effects", g_mods);
+    for (int i = 1; i <= 4; ++i) {
+        snprintf(mods[2].wasm_path, sizeof mods[2].wasm_path, "%s/wasm-effects/bad%d.wasm", g_mods, i);
+        test_wasm_effects_invalid(mods + 2, i >= 3);
+    }
+    free(mods);
+}
+#endif
 static void test_wasm_v18(void) {
     printf("\n== v18 WASM query imports (rm_capability_version/flags, rm_stage, rm_mod_ready, rm_mod_state) ==\n");
     const char *ids[] = {"wasm-v18"};
@@ -7886,6 +8063,133 @@ static void hit_fake_settle_at(uint32_t target, uint32_t *out_result) {
 static void hit_fake_settle(uint32_t attack, uint32_t *out_result) {
     hit_call(0, attack, 0x12006000);
     hit_fake_settle_at(0x12006000, out_result);
+}
+
+static void test_hit_impact(void) {
+    puts("\n== P5 hit impact: live nested damage and delayed snapshots ==");
+    const char *ids[] = {"hit-impact"};
+    for (int subscribed = 0; subscribed <= 1; ++subscribed) {
+        char script[1024];
+        snprintf(script, sizeof script, "%s%s",
+            subscribed ? "assert(rm.hook('game.hit', rm.BEFORE, 0, function() end))\n" : "",
+            "local y\n"
+            "assert(rm.hook('game.hit.damage', rm.BEFORE, 0, function(c)\n"
+            "  local p = rm.hit_context(c).world_pos; y = p and p[2] or -1\n"
+            "end))\n"
+            "assert(rm.hook('game.hit.settle', rm.AFTER, 0, function(c)\n"
+            "  local h = rm.hit_context(c)\n"
+            "  assert(h.positive and h.hp_loss == 30 and h.motion_id == 123)\n"
+            "  assert(y == (h.world_pos and h.world_pos[2] or -1))\n"
+            "  rm.notify('impact', string.format('%.1f', y))\n"
+            "end))\n");
+        mod(ids[0], "", script);
+        for (int mode = 0; mode <= 3; ++mode) {
+            hit_fake_setup(0x12008000u, 77);
+            ST32(0x12008000u + 36, 0x40800000u); // stale 4.0, not a zero sentinel
+            start(ids, 1);
+            CHECK(runtime_mods_loaded_count() == 1);
+            g_notify_count = 0;
+            g_impact_case = mode;
+            hit_call(0, 0x12008000u, 0x12006000u);
+            g_impact_case = 0;
+            ST32(0x12008000u + 36, 0x42c80000u); // packet reused after contact
+            if (!mode) hit_fake_damage(0x12006000u, 30);
+            hit_fake_apply(0x12006000u, NULL);
+            CHECK(!runtime_mods_error_count(ids[0]) && g_notify_count == 1);
+            CHECK(!strcmp(g_notice_text, !mode ? "4.0" : mode == 1 ? "12.5" : "-1.0"));
+            stop();
+        }
+    }
+}
+
+#ifdef _WIN32
+#undef near
+#undef far
+#endif
+static void test_scene_camera(void) {
+    puts("\n== Shared camera: one capture, Native/Lua/WASM copies and optional fallback ==");
+    int watches = camera_watch_count, reads = camera_reads;
+    const char *ids[] = {"camera-lua", "camera-native", "camera-wasm"};
+    const int n = wasm_tests_enabled() ? 3 : 2;
+    mod(ids[0], "", "assert(rm.camera_watch()); error('camera rollback')");
+    start(ids, 1);
+    runtime_mods_frame(1);
+    CHECK(runtime_mods_failed_count() == 1 && camera_watch_count == watches && camera_reads == reads);
+    stop();
+    if (n == 3) {
+        const char *bad[] = {"BAD_SIGNATURE", "BAD_BUFFER", "TRAP"};
+        for (int i = 0; i < 3; i++) {
+            char manifest[128];
+            snprintf(manifest, sizeof manifest, "kind = wasm\nwasm = %s.wasm\n", bad[i]);
+            mod(ids[2], manifest, "");
+            start(ids + 2, 1);
+            g_notify_count = 0;
+            runtime_mods_frame(1);
+            CHECK(runtime_mods_loaded_count() == 1 && !runtime_mods_error_count(ids[2]));
+            CHECK(g_notify_count == 1 && !strcmp(g_notice_text, "fallback"));
+            CHECK(camera_watch_count == watches && camera_reads == reads);
+            stop();
+        }
+        mod(ids[2], "kind = wasm\nwasm = NORMAL.wasm\n", "");
+    }
+    mod(ids[0], "",
+        "assert(not rm.camera() and rm.camera_watch() and rm.camera_watch() and not rm.camera())\n"
+        "local n = 0\n"
+        "assert(rm.event('host.frame', function()\n"
+        "  n = n+1; local c = rm.camera(); assert(not rm.camera_watch())\n"
+        "  if n == 2 or n == 6 then\n"
+        "    assert(c.size == 200 and c.version == 1 and c.sequence == (n == 2 and 41 or 44))\n"
+        "    assert(c.present == (n == 2 and 99 or 102) and c.eye[1]==11 and c.eye[2]==22 and c.eye[3]==33)\n"
+        "    assert(c.forward[1]==1 and c.up[2]==1 and c.near_z==1 and c.far_z==1000 and c.fovy==1)\n"
+        "    assert(#c.view==16 and #c.proj==16 and c.view[3]==-1 and c.proj[6]==2 and c.proj[9]==0)\n"
+        "    c.eye[1]=0; assert(rm.camera().eye[1]==11)\n"
+        "  else assert(c==nil) end\n"
+        "  rm.notify('camera','ok')\n"
+        "end))\n");
+    RmInterfaceQuery q = {sizeof q, 1, "@host", RM_CAMERA_INTERFACE_V1, 1, sizeof(RmCameraApiV1)};
+    CHECK(!rm_native_query_interface(&q));
+    for (int abi = 17; abi <= 18; ++abi) {
+        char manifest[128];
+#ifdef _WIN32
+        const char *lib = "probe.dll";
+#else
+        const char *lib = "probe.so";
+#endif
+        snprintf(manifest, sizeof manifest, "kind = native\nnative = %s\nnative_abi_min = %d\nnative_abi_max = %d\n", lib, abi, abi);
+        mod(ids[1], manifest, "");
+        CamRecord *v = &test_camera;
+        memset(v, 0, sizeof *v);
+        v->seq = 40; v->present = 99; g_present_count = 100;
+        v->view[2] = -1; v->view[5] = v->view[8] = v->view[15] = 1;
+        v->view[12] = -33; v->view[13] = -22; v->view[14] = 11;
+        v->proj[0] = 1; v->proj[5] = 2; v->proj[11] = v->proj[14] = -1;
+        v->near = 1; v->far = 1000; v->fovy = 1; v->gpu8 = .01f;
+        start(ids, n);
+        ++watches;
+        CHECK(runtime_mods_loaded_count() == n && camera_watch_count == watches);
+        CHECK(rm_native_query_interface(&q) != NULL);
+        RmInterfaceQuery bad = q;
+        bad.abi++; CHECK(!rm_native_query_interface(&bad));
+        bad = q; bad.min_size++; CHECK(!rm_native_query_interface(&bad));
+        bad = q; bad.name = "missing"; CHECK(!rm_native_query_interface(&bad));
+        for (int step = 1; step <= 6; ++step) {
+            if (step == 2) v->seq = 41;                       // first new capture
+            if (step == 3) g_present_count = 102;             // stale
+            if (step == 4) { v->seq = 42; v->present = 102; v->view[5] = 0; }
+            if (step == 5) { v->seq = 43; v->view[5] = 1; v->proj[9] = NAN; }
+            if (step == 6) { v->seq = 44; v->proj[9] = 0; }  // resume
+            g_notify_count = 0;
+            runtime_mods_frame(1);
+            ++reads;
+            CHECK(camera_reads == reads);
+            CHECK(g_notify_count == n && !strcmp(g_notice_text, "ok"));
+            for (int i = 0; i < n; ++i) CHECK(!runtime_mods_error_count(ids[i]));
+        }
+        stop();
+        CHECK(!rm_native_query_interface(&q));
+    }
+    memset(&test_camera, 0, sizeof test_camera);
+    g_present_count = 0;
 }
 
 static void test_hit_context_backends(void) {
@@ -8744,6 +9048,30 @@ static void test_manifest_and_optin(void) {
     CHECK(runtime_mods_failed_count() == 0);  // stale line for a deleted/uninstalled mod is ignored, not an error
     CHECK(runtime_mods_last_init_error()[0] == 0);
     stop();
+
+    // W6 / U30 Stage 1: [mod] environment = client | server | both (default client).
+    printf("\n== manifest environment (W6/U30 Stage 1) ==\n");
+    mod("env-client", "environment = client\n", "rm.log('info', 'env-client ok')");
+    mod("env-both", "environment = both\n", "rm.log('info', 'env-both ok')");
+    mod("env-server", "environment = server\n", "error('server mod must not instantiate on client host')");
+    mod("env-bad", "environment = headless\n", "rm.log('info', 'never')");
+    const char *envs_ok[] = {"env-client", "env-both"};
+    start(envs_ok, 2);
+    CHECK(runtime_mods_loaded_count() == 2);
+    CHECK(runtime_mods_failed_count() == 0);
+    stop();
+    const char *env_srv[] = {"env-server"};
+    start(env_srv, 1);
+    CHECK(runtime_mods_loaded_count() == 0);
+    CHECK(runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "requires server environment") != NULL);
+    stop();
+    const char *env_bad[] = {"env-bad"};
+    start(env_bad, 1);
+    CHECK(runtime_mods_loaded_count() == 0);
+    CHECK(runtime_mods_failed_count() == 1);
+    CHECK(strstr(runtime_mods_last_init_error(), "bad environment") != NULL);
+    stop();
 }
 
 // Drop-in default + opt-out + stale enabled.txt entries (the old opt-in list is gone): no enabled.txt -> every mod
@@ -8796,6 +9124,148 @@ static void test_drop_in_and_stale(void) {
     CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "m2"));
     CHECK(runtime_mods_last_init_error()[0] == 0);
     stop();
+    g_mods[base] = 0;
+    set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
+}
+
+static void test_chinese_mod_names(void) {
+    printf("\n== Chinese/UTF-8 mod folder names, UTF-8 ids, BOM mod.ini, folder != id ==\n");
+    size_t base = strlen(g_mods);
+#if defined(_WIN32)
+    snprintf(g_mods + base, sizeof g_mods - base, "/zh-%lu", (unsigned long)_getpid());
+#else
+    snprintf(g_mods + base, sizeof g_mods - base, "/zh-%lu", (unsigned long)getpid());
+#endif
+    set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
+    mkdir(g_mods, 0755);
+
+    // 1) Chinese folder + Chinese id + UTF-8 BOM in mod.ini + romfs + dependency on another Chinese mod
+    put("\xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93/mod.ini",
+        "[mod]\n"
+        "id = \xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93\n"
+        "name = \xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93\n"
+        "version = 1.0.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n");
+    put("\xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93/main.lua", "rm.log('info', 'zh-lib ok')");
+
+    put("\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/mod.ini",
+        "\xEF\xBB\xBF[mod]\n"
+        "id = \xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\n"
+        "name = \xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\n"
+        "version = 1.2.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n"
+        "[dependencies]\n"
+        "\xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93 = >=1.0.0\n");
+    put("\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/main.lua",
+        "rm.setting_bool{id='show_hp', key='show_hp', label='\xE6\x98\xBE\xE7\xA4\xBA\xE8\xA1\x80\xE9\x87\x8F', default=true}\n"
+        "rm.log('info', 'zh-hp ok')\n");
+    put("\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/romfs/marker.txt", "ok");
+
+    // 2) Chinese folder with spaces + ASCII id (user renamed folder to Chinese)
+    put("\xE5\xA4\xAA\xE5\x88\x80 \xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9/mod.ini",
+        "[mod]\n"
+        "id = ls-motion\n"
+        "name = \xE5\xA4\xAA\xE5\x88\x80\xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9\n"
+        "version = 2.0.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n");
+    put("\xE5\xA4\xAA\xE5\x88\x80 \xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9/main.lua", "rm.log('info', 'ls-motion ok')");
+    put("\xE5\xA4\xAA\xE5\x88\x80 \xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9/romfs/marker.txt", "ok");
+
+    // All three auto-load cleanly, RomFS layers found from actual folders, config & report work
+    const char *layers[8] = {0};
+    int nl = runtime_mods_romfs_layers(layers, 8);
+    CHECK(nl == 2);
+    int found_zh_romfs = 0, found_ls_romfs = 0;
+    for (int i = 0; i < nl; i++) {
+        if (strstr(layers[i], "\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/romfs")) found_zh_romfs = 1;
+        if (strstr(layers[i], "\xE5\xA4\xAA\xE5\x88\x80 \xE5\x8A\xA8\xE4\xBD\x9C\xE4\xBF\xAE\xE6\x94\xB9/romfs")) found_ls_romfs = 1;
+        free((void *)layers[i]);
+    }
+    CHECK(found_zh_romfs && found_ls_romfs);
+
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 3 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_last_init_error()[0] == 0);
+
+    // Toggle setting and save config.ini inside the Chinese folder
+    rm_ui_adjust("rm.\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6.show_hp", -1);
+    CHECK(rm_ui_dirty() == 1);
+    CHECK(rm_ui_save() == 0);
+    {
+        char cfg[1200], buf[256] = "";
+        snprintf(cfg, sizeof cfg, "%s/\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6/config.ini", g_mods);
+        FILE *cf = fopen(cfg, "rb");
+        CHECK(cf != NULL);
+        if (cf) { size_t rn = fread(buf, 1, sizeof buf - 1, cf); buf[rn] = 0; fclose(cf); }
+        CHECK(strstr(buf, "show_hp=false") != NULL);
+    }
+
+    // compatibility.json contains both Chinese id and ASCII id cleanly
+    rm_ui_activate("rm.manage:export-compat");
+    {
+        char rp[1200];
+        snprintf(rp, sizeof rp, "%s/compatibility.json", g_mods);
+        FILE *rf = fopen(rp, "rb");
+        CHECK(rf != NULL);
+        if (rf) {
+            fseek(rf, 0, SEEK_END);
+            long sz = ftell(rf);
+            fseek(rf, 0, SEEK_SET);
+            char *rb = sz > 0 ? calloc(1, (size_t)sz + 1) : NULL;
+            if (rb && fread(rb, 1, (size_t)sz, rf) == (size_t)sz) {
+                CHECK(strstr(rb, "\"id\":\"\xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\"") != NULL);
+                CHECK(strstr(rb, "\"id\":\"ls-motion\"") != NULL);
+            } else {
+                CHECK(0);
+            }
+            free(rb);
+            fclose(rf);
+        }
+    }
+    stop();
+
+    // 3) Opt-out in enabled.txt by Chinese id and by ASCII id
+    put("enabled.txt", "# off: \xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\n# off: ls-motion\n");
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 1 && runtime_mods_failed_count() == 0);
+    CHECK(runtime_mods_loaded_id(0) && !strcmp(runtime_mods_loaded_id(0), "\xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93"));
+    stop();
+
+    // 4) Invalid manifest id (path traversal / invalid UTF-8) is still rejected
+    put("bad-zh-id/mod.ini",
+        "[mod]\n"
+        "id = ../evil\n"
+        "name = Bad\n"
+        "version = 1.0.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n");
+    put("bad-zh-id/main.lua", "");
+    put("bad-utf8-id/mod.ini",
+        "[mod]\n"
+        "id = \xFF\xFE\n"
+        "name = BadUTF8\n"
+        "version = 1.0.0\n"
+        "kind = lua\n"
+        "lua = main.lua\n"
+        "api = 1\n"
+        "game = 1.4.0\n");
+    put("bad-utf8-id/main.lua", "");
+    put("enabled.txt", "bad-zh-id\nbad-utf8-id\n# off: \xE4\xB8\xAD\xE6\x96\x87\xE5\x9F\xBA\xE7\xA1\x80\xE5\xBA\x93\n# off: \xE6\x98\xBE\xE8\xA1\x80\xE6\x8F\x92\xE4\xBB\xB6\n# off: ls-motion\n");
+    runtime_mods_init("test-version");
+    CHECK(runtime_mods_loaded_count() == 0 && runtime_mods_failed_count() == 2);
+    stop();
+
     g_mods[base] = 0;
     set_env("MHGU_RUNTIME_MODS_DIR", g_mods);
 }
@@ -9702,6 +10172,85 @@ static void test_identity_mapping(void) {
         ident_clean();
     }
 
+    // ---- K (W8): F1 identity status, explicit backup, orphan cleanup (preserving active+disabled), and restore ----
+    {
+        char entries[2400], map[8192], bak[1400], h1[40], h2[40], h3[40];
+        ident_clean();
+        ident_sha("{\"logical_key\":\"blade\"}", 23, h1);
+        ident_sha("{\"logical_key\":\"off\"}", 21, h2);
+        ident_sha("{\"logical_key\":\"ghost\"}", 23, h3);
+        snprintf(entries, sizeof entries,
+                 "{\"owner\":\"ident-a\",\"kind\":\"item\",\"key\":\"ident-a/item/blade\",\"id\":29312,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"},"
+                 "{\"owner\":\"ident-b\",\"kind\":\"item\",\"key\":\"ident-b/item/off\",\"id\":29313,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"},"
+                 "{\"owner\":\"ghost-mod\",\"kind\":\"item\",\"key\":\"ghost-mod/item/ghost\",\"id\":29314,"
+                 "\"legacy_ids\":[],\"aliases\":[],\"status\":\"active\",\"content_hash\":\"%s\"}",
+                 h1, h2, h3);
+        ident_write_mapping(entries, 10);
+        ident_mod_meta("ident-a", "item", 29312, "{\"logical_key\":\"blade\"}");
+        ident_mod_meta("ident-b", "item", 29313, "{\"logical_key\":\"off\"}");
+        start(a_ids, 1); /* ident-a active, ident-b known-disabled, ghost-mod orphan */
+
+        static Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *st = row_find(&b, "rm.manage.identity.status");
+        const RmUiRow *bk = row_find(&b, "rm.manage:identity-backup");
+        const RmUiRow *pr = row_find(&b, "rm.manage:identity-prune-orphans");
+        CHECK(st && strstr(st->help, "mapping v10;") != NULL &&
+              strstr(st->help, "entries=3 (active=1, disabled=1, orphan=1)") != NULL);
+        CHECK(bk != NULL && pr != NULL && row_find(&b, "rm.manage:identity-restore-backup") == NULL);
+
+        /* Explicit backup creates mapping.json.bak and surfaces restore action */
+        rm_ui_activate("rm.manage:identity-backup");
+        ident_path(bak, sizeof bak, "mapping.json.bak");
+        {
+            FILE *bf = fopen(bak, "rb");
+            CHECK(bf != NULL);
+            if (bf) fclose(bf);
+        }
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        CHECK(row_find(&b, "rm.manage:identity-restore-backup") != NULL);
+
+        /* Explicit orphan cleanup removes ONLY ghost-mod (keeps ident-a active & ident-b disabled) and bumps v10 -> v11 */
+        rm_ui_activate("rm.manage:identity-prune-orphans");
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":11,") != NULL &&
+              strstr(map, "ident-a/item/blade") != NULL && strstr(map, "ident-b/item/off") != NULL &&
+              strstr(map, "ghost-mod/item/ghost") == NULL && ident_file_digest_matches(map));
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        st = row_find(&b, "rm.manage.identity.status");
+        CHECK(st && strstr(st->help, "mapping v11;") != NULL &&
+              strstr(st->help, "entries=2 (active=1, disabled=1, orphan=0)") != NULL);
+        CHECK(row_find(&b, "rm.manage:identity-prune-orphans") == NULL);
+
+        /* Explicit restore brings back v10 with all 3 entries (including ghost-mod) */
+        rm_ui_activate("rm.manage:identity-restore-backup");
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":10,") != NULL &&
+              strstr(map, "ghost-mod/item/ghost") != NULL && ident_file_digest_matches(map));
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        st = row_find(&b, "rm.manage.identity.status");
+        CHECK(st && strstr(st->help, "mapping v10;") != NULL &&
+              strstr(st->help, "entries=3 (active=1, disabled=1, orphan=1)") != NULL);
+
+        /* Corrupt backup is strictly rejected without altering mapping.json */
+        {
+            FILE *bf = fopen(bak, "wb");
+            CHECK(bf != NULL);
+            if (bf) { fputs("{\"schema\":1,\"mapping_version\":99,\"digest\":\"sha256:00000000000000000000000000000000\",\"entries\":[]}\n", bf); fclose(bf); }
+        }
+        rm_ui_activate("rm.manage:identity-restore-backup");
+        CHECK(ident_read(map, sizeof map) > 0 && strstr(map, "\"mapping_version\":10,") != NULL &&
+              strstr(map, "ghost-mod/item/ghost") != NULL);
+
+        remove(bak);
+        stop();
+        ident_clean();
+    }
+
     CHECK(!ident_exists() && !ident_dir_exists());  // every keyed scenario cleaned up after itself
 }
 
@@ -9876,7 +10425,33 @@ static void test_handshake_providers_and_gate(void) {
     CHECK(json_valid(report_json));
     CHECK(strstr(report_json, "\"last_gate\":{\"quest\":11401,\"mode\":\"depart\",\"verdict\":\"BLOCK\","
                               "\"peers\":1,\"timed_out\":false,\"summary\":") != NULL);
+
+    /* W2 F1 handshake status panel: emits status, peer, last_gate, and per-item issue rows while bound. */
+    {
+        static Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        const RmUiRow *st = row_find(&b, "rm.manage.handshake.status");
+        const RmUiRow *pr = row_find(&b, "rm.manage.handshake.peer.0");
+        const RmUiRow *lg = row_find(&b, "rm.manage.handshake.last_gate");
+        const RmUiRow *is0 = row_find(&b, "rm.manage.handshake.issue.0");
+        const RmUiRow *is1 = row_find(&b, "rm.manage.handshake.issue.1");
+        CHECK(st && strstr(st->help, "enabled; peers=1;") != NULL);
+        CHECK(pr && strstr(pr->title, "10.0.0.2") != NULL && strstr(pr->title, "ABI v18") != NULL);
+        CHECK(lg && strstr(lg->title, "depart quest #11401 -> BLOCK") != NULL &&
+              strstr(lg->help, "missing map hs-gate-mod/map/arena") != NULL);
+        CHECK(is0 && strstr(is0->title, "10.0.0.2") != NULL && strstr(is0->title, "missing") != NULL);
+        CHECK(is1 && strstr(is1->title, "10.0.0.2") != NULL &&
+              strstr(is1->title, "hs-gate-mod/map/arena") != NULL);
+    }
+
     rm_hs_host_report_bind(NULL, NULL, NULL, NULL);
+    {
+        static Rows b;
+        memset(&b, 0, sizeof b);
+        rm_ui_rows(RM_UI_PAGE_MANAGE, 0, collect, &b);
+        CHECK(row_find(&b, "rm.manage.handshake.status") == NULL);
+    }
     rm_hs_host_shutdown(&h);
     stop();
     ident_clean();
@@ -10354,6 +10929,7 @@ int main(int argc, char **argv) {
 
     test_android_drop_in();
     test_drop_in_and_stale();
+    test_chinese_mod_names();
     test_trust_full_lua();
     test_f1_events();
     test_scene_filter_settings();
@@ -10384,11 +10960,14 @@ int main(int argc, char **argv) {
     test_native_origin();
     test_native();
     test_setting_types();
+    test_setting_groups();
     test_addr_hooks();
     test_guest_call();
     test_fp_call();
     test_empty_rm_originals();
     test_hit_settle();
+    test_hit_impact();
+    test_scene_camera();
     test_hit_context_backends();
     test_hit_attribution();
     test_hit_apply_edges();
@@ -10447,12 +11026,16 @@ int main(int argc, char **argv) {
 #if defined(__linux__) || defined(_WIN32)
     test_memory_patches();
     test_quest_party();
+    test_lua_effects();
     if (wasm_tests_enabled()) {
         test_wasm();
         test_wasm_aot();
     test_wasm_p4();
     test_wasm_raw();
     test_wasm_v18();
+#ifdef RM_USE_WAMR
+    test_wasm_playback();
+#endif
     {
         printf("\n== P4 C content library (WASM): register/lookup/clone/patch/equip/unequip ==\n");
         setup_fake_player();
