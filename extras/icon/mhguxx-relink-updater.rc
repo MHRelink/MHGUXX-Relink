@@ -1,3 +1,8 @@
 // The updater's icon on Windows (Makefile: windres, linked into mhguxx-relink-updater.exe): fan-made pixel art (a Palico,
 // used with permission), so it's easy to tell from the game's. SDL takes the window's icon from the exe's first one.
 1 ICON "mhguxx-relink-updater.ico"
+
+#define RC_DESCRIPTION "MHGUXX-Relink updater"
+#define RC_NAME "mhguxx-relink-updater"
+#define RC_FILE "mhguxx-relink-updater.exe"
+#include "version.rc"

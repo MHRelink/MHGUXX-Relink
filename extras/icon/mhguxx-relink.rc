@@ -3,3 +3,8 @@
 // Copyright (C) 2026 MEKCCK and MHRelink, GPL-3.0-only: see app-icon-h.svg, LICENSE and README.md) at 16 to 256 px,
 // rasterized by tools/make_app_icon.py.
 1 ICON "mhguxx-relink.ico"
+
+#define RC_DESCRIPTION "MHGUXX-Relink"
+#define RC_NAME "mhguxx-relink"
+#define RC_FILE "mhguxx-relink.exe"
+#include "version.rc"
