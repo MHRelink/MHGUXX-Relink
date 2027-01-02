@@ -53,6 +53,6 @@ extras/CustomQuestCommission/
 
 ## 4. Threading & Lifecycle Safety
 
-- All mutating operations and event dispatches enforce game-thread affinity (`ErrorCode::WrongThread` on background threads).
+- Use the game thread for all operations. High-level manager commands and event dispatch check thread affinity; direct registry and lifecycle access is not synchronized.
 - `EventDispatcher` supports tag-based deduplication, `std::weak_ptr<void>` expiration cleanup, and reentrant-safe queued add/remove during dispatch.
 - `SaveAdapter` uses Relink's transactional `save_tx_begin`/`save_tx_write`/`save_tx_commit` (with `save_tx_discard` rollback and `save_tx_recover` on load).

@@ -99,7 +99,8 @@ RelinkQuestBridge::~RelinkQuestBridge() {
 
 ErrorCode RelinkQuestBridge::Initialize(const RmHostApi* api) {
     if (!api) return ErrorCode::InvalidArgument;
-    if (api->version < 13 || !api->game_base || !api->guest_read_u32) {
+    if ((api->version != 17 && api->version != 18) ||
+        api->size < (api->version == 17 ? 992u : 1016u) || !api->game_base || !api->guest_read_u32) {
         return ErrorCode::HostUnavailable;
     }
     const uint32_t base = api->game_base(api);
@@ -245,54 +246,45 @@ ErrorCode RelinkQuestBridge::RegisterContentJson(const std::string& json) {
     return rc == 0 ? ErrorCode::Ok : ErrorCode::NativeLaunchFailed;
 }
 
-ErrorCode RelinkQuestBridge::RequestNativeQuestAccept(uint32_t native_quest_id) {
+// Only change an empty selection or the order owned by this quest. Never
+// interpret a failed read as an empty selector or ID zero as a wildcard.
+ErrorCode RelinkQuestBridge::ChangeOrder(uint32_t native_id, OrderChange change) {
     if (!api_ || game_base_ == 0) return ErrorCode::HostUnavailable;
-    if (!IsCustomNativeQuestId(native_quest_id)) return ErrorCode::RetailIdProtected;
-    uint32_t sel = 0;
-    if (!ReadU32(game_base_ + kOffsetQuestSelector, sel) || sel == 0) {
+    if (!IsCustomNativeQuestId(native_id)) return ErrorCode::RetailIdProtected;
+    uint32_t sel = 0, current = 0;
+    uint8_t flags = 0;
+    if (!ReadU32(game_base_ + kOffsetQuestSelector, sel) || !sel ||
+        !ReadU32(sel + 0xD68u, current) || !ReadU8(sel + 0xD65u, flags)) {
         return ErrorCode::HostUnavailable;
     }
-    uint8_t flags = 0;
-    ReadU8(sel + 0xD65u, flags);
-    if (!WriteU32(sel + 0xD68u, native_quest_id) ||
-        !WriteU8(sel + 0xD65u, static_cast<uint8_t>(flags | 0x01u))) {
+    if (current && current != native_id) return ErrorCode::QuestAlreadyActive;
+    if (change == OrderChange::Depart && current != native_id) return ErrorCode::InvalidState;
+    if (change == OrderChange::Cancel && !current) return ErrorCode::Ok;
+    if (change == OrderChange::Accept && !current && (flags & 0x09u)) return ErrorCode::InvalidState;
+
+    const bool cancel = change == OrderChange::Cancel;
+    const uint32_t next = cancel ? 0u : native_id;
+    const uint8_t next_flags = static_cast<uint8_t>(
+        cancel ? flags & ~0x09u : flags | (change == OrderChange::Depart ? 0x09u : 0x01u));
+    if (current != next && !WriteU32(sel + 0xD68u, next)) return ErrorCode::NativeLaunchFailed;
+    if (next_flags != flags && !WriteU8(sel + 0xD65u, next_flags)) {
+        if (current != next && !WriteU32(sel + 0xD68u, current))
+            Log(2, "CQC: failed to restore quest order after flag write failed");
         return ErrorCode::NativeLaunchFailed;
     }
     return ErrorCode::Ok;
 }
 
-ErrorCode RelinkQuestBridge::RequestNativeQuestCancel(uint32_t native_quest_id) {
-    if (!api_ || game_base_ == 0) return ErrorCode::HostUnavailable;
-    uint32_t sel = 0;
-    if (!ReadU32(game_base_ + kOffsetQuestSelector, sel) || sel == 0) {
-        return ErrorCode::HostUnavailable;
-    }
-    uint32_t current = 0;
-    ReadU32(sel + 0xD68u, current);
-    if (native_quest_id != 0 && current != 0 && current != native_quest_id) {
-        return ErrorCode::Ok; // Do not cancel a different quest owned by retail/another mod.
-    }
-    uint8_t flags = 0;
-    ReadU8(sel + 0xD65u, flags);
-    WriteU32(sel + 0xD68u, 0u);
-    WriteU8(sel + 0xD65u, static_cast<uint8_t>(flags & ~0x09u));
-    return ErrorCode::Ok;
+ErrorCode RelinkQuestBridge::RequestNativeQuestAccept(uint32_t id) {
+    return ChangeOrder(id, OrderChange::Accept);
 }
 
-ErrorCode RelinkQuestBridge::RequestNativeQuestDepart(uint32_t native_quest_id) {
-    if (!api_ || game_base_ == 0) return ErrorCode::HostUnavailable;
-    if (!IsCustomNativeQuestId(native_quest_id)) return ErrorCode::RetailIdProtected;
-    uint32_t sel = 0;
-    if (!ReadU32(game_base_ + kOffsetQuestSelector, sel) || sel == 0) {
-        return ErrorCode::HostUnavailable;
-    }
-    uint8_t flags = 0;
-    ReadU8(sel + 0xD65u, flags);
-    if (!WriteU32(sel + 0xD68u, native_quest_id) ||
-        !WriteU8(sel + 0xD65u, static_cast<uint8_t>(flags | 0x09u))) {
-        return ErrorCode::NativeLaunchFailed;
-    }
-    return ErrorCode::Ok;
+ErrorCode RelinkQuestBridge::RequestNativeQuestCancel(uint32_t id) {
+    return ChangeOrder(id, OrderChange::Cancel);
+}
+
+ErrorCode RelinkQuestBridge::RequestNativeQuestDepart(uint32_t id) {
+    return ChangeOrder(id, OrderChange::Depart);
 }
 
 ErrorCode RelinkQuestBridge::PollNativeSnapshot(NativeQuestRuntimeSnapshot& out) {
@@ -326,7 +318,7 @@ ErrorCode RelinkQuestBridge::PollNativeSnapshot(NativeQuestRuntimeSnapshot& out)
         ReadU8(sq + 0x50u, out.quest_state);
         ReadU32(sq + 0xB8u, out.quest_flags);
         ReadU32(sq + 0x1Cu, out.clock_frames);
-        ReadU32(sq + 0xC0u, out.current_reward);
+        if (!ReadU32(sq + 0xC0u, out.current_reward)) return ErrorCode::HostUnavailable;
         ReadU8(sq + 0x166Au, out.paid_faints);
 
         uint32_t qdata = 0;
@@ -468,7 +460,7 @@ ErrorCode RelinkQuestBridge::SaveRead(const std::string& rel_path, std::string& 
 
 ErrorCode RelinkQuestBridge::SaveRecover() {
     if (api_ && api_->save_tx_recover) {
-        api_->save_tx_recover(api_);
+        if (api_->save_tx_recover(api_) != 0) return ErrorCode::SaveError;
     }
     return ErrorCode::Ok;
 }
@@ -482,6 +474,9 @@ void RelinkQuestBridge::Log(int level, const char* msg) const noexcept {
 // -----------------------------------------------------------------------------
 // MHGUXX-Relink Runtime Mod Native Entry Points (ABI v17 & v18 compatible)
 // -----------------------------------------------------------------------------
+// A static consumer supplies its own rmod_init / shutdown. Exporting these
+// entry points from the archive makes a real provider fail to link.
+#ifndef CQC_STATIC
 extern "C" {
 
 static char g_cqc_rmod_err[256] = {};
@@ -508,3 +503,4 @@ RM_NATIVE_EXPORT void rmod_shutdown(void) {
 }
 
 } // extern "C"
+#endif // !CQC_STATIC

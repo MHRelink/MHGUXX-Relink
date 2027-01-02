@@ -45,12 +45,14 @@ public:
     const std::string& ActiveQuestId() const noexcept { return active_quest_id_; }
     void ClearActiveQuestId() noexcept { active_quest_id_.clear(); }
 
+    void ResetForLoad();
     void ImportState(const QuestRuntimeState& state);
     void Clear();
 
     static bool IsValidTransition(QuestState from, QuestState to) noexcept;
 
 private:
+    void ObserveNativeStart(const QuestDescriptor& desc, QuestRuntimeState& state);
     void InitObjectives(const QuestDescriptor& desc, QuestRuntimeState& state);
     void EmitQuestEvent(EventType type,
                         const QuestDescriptor& desc,

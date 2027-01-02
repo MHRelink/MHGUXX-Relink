@@ -405,6 +405,11 @@ static void TestVillageAndGatheringHubIntegration() {
     CHECK(mgr.StartQuest("mod-int:hq") == ErrorCode::Ok);
     CHECK(mgr.GatheringHub().SettleMultiplayerSession(sess.value, true) == ErrorCode::Ok);
     CHECK(mgr.QuestStates().GetState("mod-int:hq")->state == QuestState::Completed);
+    CHECK(mgr.AcceptQuest("mod-int:hq") == ErrorCode::Ok);
+    CHECK(mgr.StartQuest("mod-int:hq") == ErrorCode::Ok);
+    CHECK(mgr.GatheringHub().SettleMultiplayerSession(sess.value, true) == ErrorCode::InvalidState);
+    CHECK(mgr.QuestStates().GetState("mod-int:hq")->state == QuestState::Running);
+    CHECK(mgr.CancelQuest("mod-int:hq", "test") == ErrorCode::Ok);
 
     mgr.Shutdown();
 }
@@ -540,6 +545,124 @@ static void TestDynamicDllAndAbiV17V18(const char* dll_path) {
 #endif
 }
 
+// Exercise the real bridge against a local, in-memory RmHostApi; no game writes.
+static void TestNativeSelectorOwnership() {
+    constexpr uint32_t id = 10100501u;
+    constexpr uint32_t order = MockQuestRelinkHost::kSelectorPtr + 0xD68u;
+    constexpr uint32_t flags = MockQuestRelinkHost::kSelectorPtr + 0xD65u;
+    for (uint32_t version : {17u, 18u}) {
+        MockQuestRelinkHost host;
+        host.SetupDefaults();
+        auto api = host.BuildHostApi(version);
+        RelinkQuestBridge bridge;
+        auto too_short = api;
+        --too_short.size;
+        CHECK(bridge.Initialize(&too_short) != ErrorCode::Ok);
+        CHECK(bridge.Initialize(&api) == ErrorCode::Ok);
+        for (uint32_t occupied : {42u, id + 1}) {
+            host.WriteU32(order, occupied);
+            host.WriteU8(flags, 0x81);
+            CHECK(bridge.RequestNativeQuestAccept(id) != ErrorCode::Ok);
+            CHECK(bridge.RequestNativeQuestDepart(id) != ErrorCode::Ok);
+            CHECK(bridge.RequestNativeQuestCancel(id) != ErrorCode::Ok);
+            CHECK(bridge.RequestNativeQuestCancel(0) != ErrorCode::Ok);
+            CHECK(host.ReadU32(order) == occupied && (host.ReadU32(flags) & 255u) == 0x81);
+        }
+        host.WriteU32(order, 0);
+        host.WriteU8(flags, 0x80);
+        const auto write = api.guest_write_bytes;
+        api.guest_write_bytes = [](const RmHostApi*, uint32_t, const void*, int) { return -1; };
+        CHECK(bridge.RequestNativeQuestAccept(id) != ErrorCode::Ok);
+        CHECK(host.ReadU32(order) == 0);
+        api.guest_write_bytes = write;
+        CHECK(bridge.RequestNativeQuestAccept(id) == ErrorCode::Ok);
+        CHECK(bridge.RequestNativeQuestDepart(id) == ErrorCode::Ok);
+        CHECK((host.ReadU32(flags) & 255u) == 0x89);
+        api.guest_write_bytes = [](const RmHostApi*, uint32_t, const void*, int) { return -1; };
+        CHECK(bridge.RequestNativeQuestCancel(id) != ErrorCode::Ok);
+        CHECK(host.ReadU32(order) == id);
+        api.guest_write_bytes = write;
+        CHECK(bridge.RequestNativeQuestCancel(id) == ErrorCode::Ok);
+        CHECK(host.ReadU32(order) == 0 && (host.ReadU32(flags) & 255u) == 0x80);
+    }
+}
+
+static void TestSingleSettlement() {
+    auto& mgr = QuestCommissionManager::Instance();
+    MockQuestRelinkHost host;
+    host.SetupDefaults();
+    auto bridge = std::make_shared<MockQuestBridge>(host);
+    CHECK(mgr.InitializeWithBridge(bridge) == ErrorCode::Ok);
+    auto rwd = std::make_shared<RecordingRewardHandler>();
+    mgr.Rewards().SetDeliveryHandler(rwd);
+    CHECK(mgr.RegisterProvider({"once","Once","1.0.0",{},{}}) == ErrorCode::Ok);
+    CHECK(mgr.RegisterQuest(MakeSampleQuest("once","once:q",10100502u,"Quest")) == ErrorCode::Ok);
+    CHECK(mgr.AcceptQuest("once:q") == ErrorCode::Ok);
+    CHECK(mgr.StartQuest("once:q") == ErrorCode::Ok);
+    CHECK(mgr.QuestStates().CompleteQuest("once:q") == ErrorCode::Ok);
+    mgr.QuestStates().CompleteQuest("once:q");
+    CHECK(rwd->granted.size() == 1);
+    CHECK(mgr.QuestStates().GetState("once:q")->completion_count == 1);
+    CHECK(mgr.AcceptQuest("once:q") == ErrorCode::Ok);
+    CHECK(mgr.StartQuest("once:q") == ErrorCode::Ok);
+    host.EnterQuest(10100502u, 1, 0, 2900);
+    mgr.Tick(0.016);
+    bridge->callbacks.on_quest_end(10100502u,3u,0u);
+    CHECK(rwd->granted.size() == 2 && rwd->granted.back().zenny == 0);
+    mgr.Shutdown();
+}
+
+static void TestSlotIsolationAndDuration() {
+    MockQuestRelinkHost host;
+    host.SetupDefaults();
+    auto& mgr = QuestCommissionManager::Instance();
+    auto bridge = std::make_shared<MockQuestBridge>(host);
+    auto setup = [&]() {
+        CHECK(mgr.InitializeWithBridge(bridge) == ErrorCode::Ok);
+        CHECK(mgr.RegisterProvider({"timed","Timed","1.0.0",{},{}}) == ErrorCode::Ok);
+        CommissionDescriptor c;
+        c.commission_id="timed:c"; c.provider_id="timed"; c.issuer_npc_id="npc";
+        c.display_name="Delivery"; c.commission_type=CommissionType::NpcDelivery;
+        c.acceptance_conditions.always_available=true;
+        c.objective_definitions.push_back({"obj","Deliver","deliver",1,3,false,false,{}});
+        c.expiration_policy.mode=ExpirationMode::DurationSeconds;
+        c.expiration_policy.duration_seconds=10;
+        CHECK(mgr.RegisterCommission(c) == ErrorCode::Ok);
+    };
+    setup();
+    CHECK(mgr.SaveProgress(1) == ErrorCode::Ok);
+    CHECK(mgr.RegisterQuest(MakeSampleQuest("timed","timed:q",10100503u,"Quest")) == ErrorCode::Ok);
+    CHECK(mgr.AcceptCommission("timed:c","npc") == ErrorCode::Ok);
+    mgr.Tick(7.0);
+    CHECK(mgr.AcceptQuest("timed:q") == ErrorCode::Ok);
+    CHECK(mgr.StartQuest("timed:q") == ErrorCode::Ok);
+    CHECK(mgr.SaveProgress(0) == ErrorCode::Ok);
+    CHECK(mgr.LoadProgress(1) == ErrorCode::QuestAlreadyActive);
+    CHECK(mgr.QuestStates().CompleteQuest("timed:q") == ErrorCode::Ok);
+    CHECK(mgr.LoadProgress(1) == ErrorCode::Ok);
+    CHECK(mgr.QuestStates().GetState("timed:q")->completion_count == 0);
+    CHECK(mgr.GetActiveSaveSlot() == 1);
+    CHECK(mgr.CommissionStates().GetState("timed:c")->state == CommissionState::Available);
+    const auto slot0 = host.save_files.at("save_0/cqc-state-slot0.json");
+    CHECK(mgr.SaveProgress() == ErrorCode::Ok);
+    CHECK(host.save_files.at("save_0/cqc-state-slot0.json") == slot0);
+    mgr.Shutdown();
+    setup();
+    CHECK(mgr.RegisterQuest(MakeSampleQuest("timed","timed:q",10100503u,"Quest")) == ErrorCode::Ok);
+    CHECK(mgr.LoadProgress(0) == ErrorCode::Ok);
+    CHECK(mgr.QuestStates().ActiveQuestId().empty());
+    CHECK(mgr.QuestStates().GetState("timed:q")->state == QuestState::Available);
+    CHECK(mgr.CommissionStates().GetState("timed:c")->elapsed_seconds == 7);
+    mgr.Tick(3.0);
+    CHECK(mgr.CommissionStates().GetState("timed:c")->state == CommissionState::Expired);
+    host.save_files["save_0/cqc-state-slot2.json"] = R"({"schema_version":1,"unlocked_star_tiers":{"bad":3}})";
+    CHECK(mgr.LoadProgress(2) == ErrorCode::ParseError);
+    CHECK(mgr.GetActiveSaveSlot() == 0);
+    CHECK(mgr.CommissionStates().GetState("timed:c")->state == CommissionState::Expired);
+    mgr.Shutdown();
+}
+
+
 int main(int argc, char** argv) {
     RUN_TEST(TestProviderRegistryAndDependencies);
     RUN_TEST(TestQuestCrudRetailProtectionAndContentJson);
@@ -549,10 +672,18 @@ int main(int argc, char** argv) {
     RUN_TEST(TestVillageAndGatheringHubIntegration);
     RUN_TEST(TestSaveRoundTripAndDualProviderIsolation);
     RUN_TEST(TestThreadSafetyAndEventGuards);
+    RUN_TEST(TestNativeSelectorOwnership);
+    RUN_TEST(TestSingleSettlement);
+    RUN_TEST(TestSlotIsolationAndDuration);
     if (argc >= 2 && argv[1]) {
+#ifdef _WIN32
         TestDynamicDllAndAbiV17V18(argv[1]);
         ++g_tests_passed;
         std::printf("[PASS] TestDynamicDllAndAbiV17V18\n");
+#else
+        (void)&TestDynamicDllAndAbiV17V18;
+        std::puts("[SKIP] Windows DLL load requires Windows");
+#endif
     }
     std::printf("\n%d test suites passed.\n", g_tests_passed);
     return 0;

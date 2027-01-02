@@ -224,9 +224,11 @@ ErrorCode GatheringHubIntegrationAdapter::SyncMultiplayerSession(uint32_t sessio
         session.synced_state = qst->state;
     }
 
-    if (bridge_ && bridge_->HasQuestPartyApi()) {
+    if (session.active && bridge_ && bridge_->HasQuestPartyApi()) {
         PartySnapshot party;
         if (bridge_->QueryQuestParty(party) == ErrorCode::Ok && party.valid) {
+            if (party.quest_id && party.quest_id != session.native_quest_id)
+                return ErrorCode::InvalidState;
             session.local_seat = party.local_seat;
             session.connected_mask = party.connected_mask;
             session.ready_mask = party.ready_mask;
@@ -252,6 +254,7 @@ ErrorCode GatheringHubIntegrationAdapter::HandleMemberJoined(uint32_t session_id
                                                              uint32_t member_id) {
     auto it = sessions_.find(session_id);
     if (it == sessions_.end()) return ErrorCode::NotFound;
+    if (!it->second.active) return ErrorCode::InvalidState;
     if (seat >= 4) return ErrorCode::InvalidArgument;
     it->second.connected_mask |= (1u << seat);
 
@@ -272,6 +275,7 @@ ErrorCode GatheringHubIntegrationAdapter::HandleMemberLeft(uint32_t session_id,
                                                            uint32_t member_id) {
     auto it = sessions_.find(session_id);
     if (it == sessions_.end()) return ErrorCode::NotFound;
+    if (!it->second.active) return ErrorCode::InvalidState;
     if (seat >= 4) return ErrorCode::InvalidArgument;
     it->second.connected_mask &= ~(1u << seat);
     it->second.ready_mask &= ~(1u << seat);
@@ -292,8 +296,10 @@ ErrorCode GatheringHubIntegrationAdapter::SettleMultiplayerSession(uint32_t sess
     auto it = sessions_.find(session_id);
     if (it == sessions_.end()) return ErrorCode::NotFound;
     HubQuestSession& session = it->second;
+    const auto* state = quest_lifecycle_.GetState(session.quest_id);
+    if (!session.active || !state || state->bound_session_id != session_id)
+        return ErrorCode::InvalidState;
     session.active = false;
-    session.synced_state = succeeded ? QuestState::Completed : QuestState::Failed;
 
     ErrorCode rc = ErrorCode::Ok;
     if (succeeded) {
@@ -301,7 +307,11 @@ ErrorCode GatheringHubIntegrationAdapter::SettleMultiplayerSession(uint32_t sess
     } else {
         rc = quest_lifecycle_.FailQuest(session.quest_id, "multiplayer_session_failed");
     }
-    SyncMultiplayerSession(session_id);
+    // Completion can dispatch events. Reacquire the session after callbacks.
+    if (auto current = sessions_.find(session_id); current != sessions_.end()) {
+        if (rc != ErrorCode::Ok) current->second.active = true;
+        else SyncMultiplayerSession(session_id);
+    }
     return rc;
 }
 

@@ -1,5 +1,7 @@
 # Runtime Verification Report (L0–L6)
 
+> The matrix below describes the original #155 Windows submission. For the follow-up changes see the [offline follow-up results](../../../docs/evidence/2027-01-02-cqc-regressions.md). The modified Windows DLL was tested under Wine with a mock host, not in a real game.
+
 | Level | Scope | Status | Evidence |
 |---|---|---|---|
 | **L0 Design** | Architecture, descriptors, state machines, reuse boundaries | **PASS** | `docs/ARCHITECTURE.md`, `docs/DEVELOPER_GUIDE.md` |

@@ -113,6 +113,8 @@ void QuestCommissionManager::Shutdown() {
     hub_.Clear();
     village_.Clear();
     rewards_.Clear();
+    rewards_.SetDeliveryHandler(nullptr);
+    active_save_slot_ = 0;
     progression_.Clear();
     commission_lifecycle_.Clear();
     commission_registry_.Clear();
@@ -300,10 +302,17 @@ ErrorCode QuestCommissionManager::LoadProgress(uint8_t slot) {
     const ErrorCode tc = EnsureGameThread();
     if (tc != ErrorCode::Ok) { SetError(tc, "LoadProgress failed"); return tc; }
     const uint8_t target = (slot == 0xFF) ? active_save_slot_ : slot;
+    if (!quest_lifecycle_.ActiveQuestId().empty()) {
+        SetError(ErrorCode::QuestAlreadyActive, "Finish or cancel the active quest before loading progress");
+        return ErrorCode::QuestAlreadyActive;
+    }
     ProgressionState loaded;
     const ErrorCode rc = SaveAdapter::LoadFromHost(bridge_.get(), target, loaded,
                                                    quest_lifecycle_, commission_lifecycle_);
     if (rc != ErrorCode::Ok) { SetError(rc, "LoadProgress failed"); return rc; }
+    active_save_slot_ = target;
+    hub_.ClearSessions();
+    rewards_.Clear();
     progression_.ReplaceState(loaded);
     progression_.RefreshAllUnlocks();
     return ErrorCode::Ok;

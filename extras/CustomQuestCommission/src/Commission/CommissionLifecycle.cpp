@@ -8,7 +8,7 @@ CommissionLifecycle::CommissionLifecycle(CommissionRegistry& registry, EventDisp
     : registry_(registry), events_(events) {}
 
 bool CommissionLifecycle::IsValidTransition(CommissionState from, CommissionState to) noexcept {
-    if (from == to) return true;
+    if (from == to) return false; // A repeated command must not replay side effects.
     switch (from) {
         case CommissionState::Locked:
             return to == CommissionState::Available;
@@ -408,8 +408,19 @@ const CommissionRuntimeState* CommissionLifecycle::GetState(const std::string& c
     return it == states_.end() ? nullptr : &it->second;
 }
 
+// Build fresh states without registration events before importing a different slot.
+void CommissionLifecycle::ResetForLoad() {
+    Clear();
+    for (const auto& desc : registry_.ListAll()) {
+        auto& state = states_[desc.commission_id];
+        state.commission_id = desc.commission_id;
+        InitObjectives(desc, state);
+    }
+}
+
 void CommissionLifecycle::ImportState(const CommissionRuntimeState& state) {
     states_[state.commission_id] = state;
+    elapsed_accum_[state.commission_id] = static_cast<double>(state.elapsed_seconds);
 }
 
 void CommissionLifecycle::Clear() {

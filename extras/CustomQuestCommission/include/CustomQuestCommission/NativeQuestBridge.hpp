@@ -142,6 +142,8 @@ private:
     bool ReadU32(uint32_t addr, uint32_t& out) const noexcept;
     bool ReadU16(uint32_t addr, uint16_t& out) const noexcept;
     bool ReadU8(uint32_t addr, uint8_t& out) const noexcept;
+    enum class OrderChange { Accept, Depart, Cancel };
+    ErrorCode ChangeOrder(uint32_t native_id, OrderChange change);
     bool WriteU32(uint32_t addr, uint32_t val) const noexcept;
     bool WriteU8(uint32_t addr, uint8_t val) const noexcept;
 
