@@ -123,7 +123,7 @@ T16 报告差异：
   `Quest Blocked (Mod Handshake) [local] lacks required v2 format support. Use a v1-compatible quest/loadout.`（看板为 `Quest Join Blocked (Mod Handshake)` + 相同正文）
 - T6 的真正 `format_unsupported` 自检也显示同一句，因此用户无法从 toast 区分“缺依赖地图”和“本机缺 v2 格式”。
 - 源码定位（隔离构建对应的 `runtime/mod_handshake_host.c`）：`hs_collect_gate_issues()` 在 `g->self_blocked` 分支无条件写入 `reason = RMHS_REASON_FORMAT_UNSUPPORTED`、`category = 0`、无 key/id/peer 信息，未保留真实 self-block reason；`hs_append_issue_text()` 对 `category == 0` 的 `FORMAT_UNSUPPORTED` 输出 `lacks required v2 format support`。因此日志/报告正确，而 toast 文案被统一成 v2 format 提示。
-- 建议：单开 issue 跟踪（修正 self-block 的 issue 收集，至少保留 missing/same_id/format 的分类与 key；或至少在 `self_blocked` 时使用真实原因）。本次为 docs-only 证据 PR，未改代码。
+- 后续：已单开 #159 跟踪（修正 self-block 的 issue 收集，至少保留 missing/same_id/format 的分类与 key；或至少在 `self_blocked` 时使用真实原因）。本次为 docs-only 证据 PR，未改代码。
 
 ## 5. 测试覆盖对照（V6/W4/W5 验收项）
 
