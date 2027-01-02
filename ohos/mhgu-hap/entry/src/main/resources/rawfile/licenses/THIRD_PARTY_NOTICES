@@ -1,5 +1,5 @@
 MHGUXX-Relink in this repository, including the MHGU CLOUD save feature and the federated hub servers, is distributed
-under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0), Copyright (c) 2026 MEKCCK; see LICENSE.
+under the Mulan Permissive Software License, Version 2 (MulanPSL-2.0), Copyright (c) 2026 MEKCCK and MHRelink; see LICENSE.
 It is a fork of the original project at https://github.com/morerokk/MHGURecomp, Copyright (c) 2026 Rokk
 (originally published under the MIT License). The original upstream MIT notice, the attribution of the federation
 implementations and the notices of third-party code are retained in this file.
@@ -765,7 +765,7 @@ MHGU Relink
 
 MIT License
 
-Copyright (c) 2026 MEKCCK
+Copyright (c) 2026 MEKCCK and MHRelink
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
