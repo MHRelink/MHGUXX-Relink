@@ -65,7 +65,7 @@ void ProgressTracker::OnQuestCompleted(const EventData& ev) {
 
     const QuestRuntimeState* qst = quest_lifecycle_.GetState(ev.quest_id);
     const uint32_t settled_zenny =
-        (qst && qst->current_reward_zenny > 0) ? qst->current_reward_zenny : qdesc->reward_definition.zenny;
+        qst ? qst->current_reward_zenny : qdesc->reward_definition.zenny;
 
     // 1. Record progression & settle quest reward
     progression_.RecordQuestCompleted(qdesc->quest_id);

@@ -5,6 +5,14 @@
 - **C++17 static linking**: link `build/libcustom_quest_commission.a` and include `CustomQuestCommission/CustomQuestCommission.hpp`.
 - **Cross-mod / C runtime loading**: load `custom_quest_commission.dll` (or `.so`), resolve `cqc_get_api_v1`, verify `api->version == CQC_C_API_VERSION && api->size >= sizeof(CqcApiV1)`.
 
+### Ownership and registration
+
+The DLL and a statically linked library do **not** share a registry. Pick one owner for the CQC sidecars. Do not save from multiple copies of the static library into the same slot.
+
+- Static C++: the consuming mod supplies its own native entry points. In its own `rmod_init`, call `mgr.Initialize(api)`, register descriptors and call `mgr.FlushContentRegistration()` once, checking each result. Call `mgr.Shutdown()` on failure or unload. This path uses the initializing mod's API table.
+- Shared C ABI v1: `register_quest_basic` adds a descriptor to CQC, not to GU's native tables. The provider must supply its own quest assets and register its GU batch using **its own** host API during **its own** init. The active CQC DLL cannot submit it later on behalf of another mod. Host acceptance is queueing, not proof of a playable quest.
+- The examples run with a mock bridge. They neither register playable content with a live host nor verify game rewards or online play.
+
 ## 2. Registering a Provider & Custom Quest
 
 ```cpp
@@ -48,6 +56,8 @@ To register custom quests into Relink's native GU quest tables during startup, c
 ## 5. Persistence
 
 Call `mgr.SaveProgress(slot)` and `mgr.LoadProgress(slot)` (slots `0..2`). State is written to `save_0/cqc-state-slot<slot>.json` via Relink's transactional save APIs. Retail MHGU save files are never modified.
+
+Finish or cancel active quests before loading another slot. A successful load selects that slot for subsequent default saves and replaces the previous runtime progress. Interrupted quests are made available again if unlocked; loading never awards completion. Timed commissions retain whole elapsed seconds (older schema-1 records without this field default to zero). Always check the load result before saving.
 
 ## 6. Reference Examples
 

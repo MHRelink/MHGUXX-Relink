@@ -111,6 +111,7 @@ public:
     ErrorCode HandleMemberLeft(uint32_t session_id, uint32_t seat, uint32_t member_id);
     ErrorCode SettleMultiplayerSession(uint32_t session_id, bool succeeded);
 
+    void ClearSessions() { sessions_.clear(); }
     const HubQuestSession* GetSession(uint32_t session_id) const noexcept;
     void Clear();
 

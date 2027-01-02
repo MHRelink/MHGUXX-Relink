@@ -37,6 +37,7 @@ public:
     const CommissionRuntimeState* GetState(const std::string& commission_id) const noexcept;
     const std::unordered_map<std::string, CommissionRuntimeState>& AllStates() const noexcept { return states_; }
 
+    void ResetForLoad();
     void ImportState(const CommissionRuntimeState& state);
     void Clear();
 

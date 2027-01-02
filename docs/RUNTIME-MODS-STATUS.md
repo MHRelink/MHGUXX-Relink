@@ -6,6 +6,8 @@
 > [`RUNTIME-MODS-GUIDE.md`](RUNTIME-MODS-GUIDE.md)，路线图见 [`RUNTIME-MODS-ROADMAP.md`](RUNTIME-MODS-ROADMAP.md)，
 > 实机证据见 [`evidence/README.md`](evidence/README.md)。
 
+> **2027-01-02（可选扩展 CustomQuestCommission）**：修复任务选择覆盖、重复结算和跨角色进度残留。[离线回归](evidence/2027-01-02-cqc-regressions.md)仅覆盖 Linux 模拟宿主，未验证实机；不改变 Relink 宿主 ABI。
+
 > **2027-01-02（W13/V2，Windows x64 原生单机）**：在 GU 1.4.0 上完成五轮隔离测试。五份兼容性报告均通过严格校验，身份映射重启后沿用，同一 ID 改绑和预留号冲突均按预期记录。禁用握手时未发送 HELLO。初始化前及关闭后的 `null` 仍仅有离线测试；Android、OHOS 和真实联机待验。见[报告、截图与日志](evidence/2027-01-02-windows-v18-v2.md)。
 
 > **2027-01-01（猎人姿势轨道）**　[怪物控制器](RUNTIME-MODS-MONSTERS.md#猎人姿势轨道)支持从 Lua、Native 和 WASM 逐帧采样多关节姿势，沿用本地单人引导与落地检查。SDK 可合并分层数据。见[离线验证记录](evidence/2027-01-01-grip-tracks.md)。

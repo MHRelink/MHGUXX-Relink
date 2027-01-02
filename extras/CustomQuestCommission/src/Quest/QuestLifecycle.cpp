@@ -6,7 +6,7 @@ QuestLifecycle::QuestLifecycle(QuestRegistry& registry, EventDispatcher& events)
     : registry_(registry), events_(events) {}
 
 bool QuestLifecycle::IsValidTransition(QuestState from, QuestState to) noexcept {
-    if (from == to) return true;
+    if (from == to) return false; // A repeated command must not replay side effects.
     switch (from) {
         case QuestState::Registered:
             return to == QuestState::Available;
@@ -155,7 +155,8 @@ ErrorCode QuestLifecycle::CancelQuest(const std::string& quest_id, const std::st
         return ErrorCode::InvalidTransition;
     }
     if (bridge_ && desc->native_quest_binding.native_quest_id != 0) {
-        bridge_->RequestNativeQuestCancel(desc->native_quest_binding.native_quest_id);
+        const ErrorCode rc = bridge_->RequestNativeQuestCancel(desc->native_quest_binding.native_quest_id);
+        if (rc != ErrorCode::Ok) return rc;
     }
 
     const QuestState prev = it->second.state;
@@ -325,7 +326,8 @@ ErrorCode QuestLifecycle::RecoverAbnormalExit(const std::string& quest_id, const
         return ErrorCode::InvalidState;
     }
     if (bridge_ && desc->native_quest_binding.native_quest_id != 0) {
-        bridge_->RequestNativeQuestCancel(desc->native_quest_binding.native_quest_id);
+        const ErrorCode rc = bridge_->RequestNativeQuestCancel(desc->native_quest_binding.native_quest_id);
+        if (rc != ErrorCode::Ok) return rc;
     }
     it->second.state = QuestState::Available;
     it->second.last_failure_reason = reason;
@@ -347,6 +349,14 @@ ErrorCode QuestLifecycle::ResetForReplay(const std::string& quest_id) {
     return ErrorCode::Ok;
 }
 
+// The engine has already departed; do not post a second departure to its selector.
+void QuestLifecycle::ObserveNativeStart(const QuestDescriptor& desc, QuestRuntimeState& state) {
+    const auto prev = state.state;
+    state.state = QuestState::Running;
+    active_quest_id_ = desc.quest_id;
+    EmitQuestEvent(EventType::OnQuestStarted, desc, prev, state.state, "native_start");
+}
+
 void QuestLifecycle::SyncFromNativeSnapshot(const NativeQuestRuntimeSnapshot& snapshot) {
     if (!snapshot.valid) return;
 
@@ -362,7 +372,7 @@ void QuestLifecycle::SyncFromNativeSnapshot(const NativeQuestRuntimeSnapshot& sn
 
         if (snapshot.quest_state == 2 &&
             (it->second.state == QuestState::Accepted || it->second.state == QuestState::Preparing)) {
-            StartQuest(desc->quest_id);
+            ObserveNativeStart(*desc, it->second);
         }
 
         // Map up to 3 native objective slots onto registered quest objectives.
@@ -414,7 +424,7 @@ void QuestLifecycle::HandleNativeQuestEnd(uint32_t native_quest_id, uint8_t end_
     if (it == states_.end()) return;
 
     if (it->second.state == QuestState::Accepted || it->second.state == QuestState::Preparing) {
-        StartQuest(desc->quest_id);
+        ObserveNativeStart(*desc, it->second);
     }
     if (it->second.state != QuestState::Running && it->second.state != QuestState::Settling) {
         return;
@@ -443,8 +453,25 @@ const QuestRuntimeState* QuestLifecycle::GetState(const std::string& quest_id) c
     return it == states_.end() ? nullptr : &it->second;
 }
 
+// Build fresh states without registration events before importing a different slot.
+void QuestLifecycle::ResetForLoad() {
+    Clear();
+    for (const auto& desc : registry_.ListAll()) {
+        auto& state = states_[desc.quest_id];
+        state.quest_id = desc.quest_id;
+        InitObjectives(desc, state);
+    }
+}
+
 void QuestLifecycle::ImportState(const QuestRuntimeState& state) {
-    states_[state.quest_id] = state;
+    auto& saved = states_[state.quest_id];
+    saved = state;
+    // A sidecar has no live native quest or settlement transaction to resume.
+    if (saved.state == QuestState::Accepted || saved.state == QuestState::Preparing ||
+        saved.state == QuestState::Running || saved.state == QuestState::Settling) {
+        saved.state = saved.unlocked ? QuestState::Available : QuestState::Registered;
+    }
+    if (const auto* desc = registry_.GetQuest(state.quest_id)) InitObjectives(*desc, saved);
 }
 
 void QuestLifecycle::Clear() {

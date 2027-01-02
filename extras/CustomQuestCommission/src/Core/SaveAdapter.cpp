@@ -41,6 +41,8 @@ public:
         return false;
     }
 
+    bool AtEnd() { SkipWs(); return pos_ == s_.size(); }
+
     char Peek() {
         SkipWs();
         return pos_ < s_.size() ? s_[pos_] : '\0';
@@ -77,7 +79,9 @@ public:
         if (pos_ >= s_.size() || !std::isdigit(static_cast<unsigned char>(s_[pos_]))) return false;
         uint64_t v = 0;
         while (pos_ < s_.size() && std::isdigit(static_cast<unsigned char>(s_[pos_]))) {
-            v = v * 10u + static_cast<uint64_t>(s_[pos_++] - '0');
+            const unsigned digit = static_cast<unsigned>(s_[pos_++] - '0');
+            if (v > (UINT64_MAX - digit) / 10u) return false;
+            v = v * 10u + digit;
         }
         out = v;
         return true;
@@ -245,6 +249,7 @@ std::string SaveAdapter::Serialize(const ProgressionState& p,
            << ",\"state\":" << static_cast<uint32_t>(cs.state)
            << ",\"completion_count\":" << cs.completion_count
            << ",\"accepted_count\":" << cs.accepted_count
+           << ",\"elapsed_seconds\":" << cs.elapsed_seconds
            << ",\"completed_linked_quest_ids\":[";
         for (size_t j = 0; j < cs.completed_linked_quest_ids.size(); ++j) {
             if (j > 0) os << ",";
@@ -301,7 +306,10 @@ ErrorCode SaveAdapter::Deserialize(const std::string& json_text,
                     } else if (key == "commission_completions") {
                         out_progression.commission_completions[mk] = static_cast<uint32_t>(mv);
                     } else {
-                        const uint32_t cat = static_cast<uint32_t>(std::stoul(mk));
+                        MiniJson key_reader(mk);
+                        uint64_t cat = 0;
+                        if (!key_reader.ParseUint(cat) || !key_reader.AtEnd() || cat > UINT32_MAX || mv > UINT8_MAX)
+                            return ErrorCode::ParseError;
                         out_progression.unlocked_star_tiers[cat] = static_cast<uint8_t>(mv);
                     }
                     if (j.Consume('}')) break;
@@ -334,6 +342,7 @@ ErrorCode SaveAdapter::Deserialize(const std::string& json_text,
                             } else if (qk == "state") {
                                 uint64_t v = 0;
                                 if (!j.ParseUint(v)) return ErrorCode::ParseError;
+                                if (v > static_cast<uint32_t>(QuestState::Cancelled)) return ErrorCode::ParseError;
                                 qs.state = static_cast<QuestState>(v);
                             } else if (qk == "unlocked") {
                                 if (!j.ParseBool(qs.unlocked)) return ErrorCode::ParseError;
@@ -380,11 +389,15 @@ ErrorCode SaveAdapter::Deserialize(const std::string& json_text,
                             } else if (ck == "state") {
                                 uint64_t v = 0;
                                 if (!j.ParseUint(v)) return ErrorCode::ParseError;
+                                if (v > static_cast<uint32_t>(CommissionState::Repeatable)) return ErrorCode::ParseError;
                                 cs.state = static_cast<CommissionState>(v);
                             } else if (ck == "completion_count") {
                                 uint64_t v = 0;
                                 if (!j.ParseUint(v)) return ErrorCode::ParseError;
                                 cs.completion_count = static_cast<uint32_t>(v);
+                            } else if (ck == "elapsed_seconds") {
+                                if (!j.ParseUint(cs.elapsed_seconds) || cs.elapsed_seconds > UINT32_MAX)
+                                    return ErrorCode::ParseError;
                             } else if (ck == "accepted_count") {
                                 uint64_t v = 0;
                                 if (!j.ParseUint(v)) return ErrorCode::ParseError;
@@ -453,7 +466,7 @@ ErrorCode SaveAdapter::Deserialize(const std::string& json_text,
         if (!j.Consume(',')) return ErrorCode::ParseError;
     }
 
-    return schema == kSchemaVersion ? ErrorCode::Ok : ErrorCode::ParseError;
+    return schema == kSchemaVersion && j.AtEnd() ? ErrorCode::Ok : ErrorCode::ParseError;
 }
 
 ErrorCode SaveAdapter::SaveToHost(IQuestHostBridge* bridge,
@@ -475,7 +488,7 @@ ErrorCode SaveAdapter::LoadFromHost(IQuestHostBridge* bridge,
                                     CommissionLifecycle& commissions) {
     if (!bridge) return ErrorCode::HostUnavailable;
     if (slot >= 3) return ErrorCode::InvalidArgument;
-    bridge->SaveRecover();
+    if (bridge->SaveRecover() != ErrorCode::Ok) return ErrorCode::SaveError;
     std::string raw;
     const ErrorCode rc = bridge->SaveRead(SidecarPathForSlot(slot), raw);
     if (rc != ErrorCode::Ok) return rc;
@@ -485,6 +498,8 @@ ErrorCode SaveAdapter::LoadFromHost(IQuestHostBridge* bridge,
     const ErrorCode pc = Deserialize(raw, out_progression, qstates, cstates);
     if (pc != ErrorCode::Ok) return pc;
 
+    quests.ResetForLoad();
+    commissions.ResetForLoad();
     for (const auto& qs : qstates) {
         quests.ImportState(qs);
     }
