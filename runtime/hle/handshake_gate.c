@@ -219,7 +219,7 @@ static void depart_begin(Cpu *c, const DepartContext *ctx, bool start) {
     if (start) depart_release(true);
     else depart_reset();
     if (handshake_gate_begin(RMHS_MODE_DEPART, &task, 0) != RMHS_ERR_OK) {
-        fnhook_call_original(c, fn);
+        fnhook_call_next(c, fn);
         return;
     }
 
@@ -244,7 +244,7 @@ static void depart_begin(Cpu *c, const DepartContext *ctx, bool start) {
             g_dep.approved_depart = true;
         }
     }
-    fnhook_call_original(c, fn);
+    fnhook_call_next(c, fn);
     if (start && c->r[0] != 1u) depart_reset();
 }
 
@@ -253,7 +253,7 @@ static void town_start_gate(Cpu *c) {
     DepartContext ctx = {0};
     if (!selector_hooked) {
         // No selector tick can resume a cancelled start. Leave the fallback in charge.
-        fnhook_call_original(c, FN_START);
+        fnhook_call_next(c, FN_START);
         return;
     }
     bool online = !in_quest() && depart_context(sel, &ctx);
@@ -266,7 +266,7 @@ static void town_start_gate(Cpu *c) {
         bool resuming = g_dep.approved_start;
         depart_abort();
         if (resuming) c->r[0] = 0;
-        else fnhook_call_original(c, FN_START);
+        else fnhook_call_next(c, FN_START);
         return;
     }
     if (g_dep.approved_start) {
@@ -277,7 +277,7 @@ static void town_start_gate(Cpu *c) {
             return;
         }
         g_dep.approved_depart = true;
-        fnhook_call_original(c, FN_START);
+        fnhook_call_next(c, FN_START);
         return;
     }
     if ((g_dep.pending || g_dep.resume_start) && depart_matches(&ctx)) {
@@ -308,7 +308,7 @@ static void town_selector_tick(Cpu *c) {
             depart_abort();
         }
     }
-    fnhook_call_original(c, FN_SEL_UPDATE);
+    fnhook_call_next(c, FN_SEL_UPDATE);
 }
 
 static void town_depart_gate(Cpu *c) {
@@ -326,7 +326,7 @@ static void town_depart_gate(Cpu *c) {
     }
     if (!online || (g_dep.approved_depart && depart_matches(&ctx))) {
         depart_reset();
-        fnhook_call_original(c, FN_TOWN_DEPART);
+        fnhook_call_next(c, FN_TOWN_DEPART);
         return;
     }
     if ((g_dep.pending || g_dep.resume_start) && depart_matches(&ctx)) {
@@ -402,14 +402,14 @@ static void board_join_gate(Cpu *c) {
     uint32_t req = c->r[1];
     if (!sane_ptr(req) || (int8_t)LD8(req + JOIN_REQ_STATE) != 0 || in_quest()) {
         if (in_quest() || (g_join.pending && g_join.ctx.req == req)) join_reset();
-        fnhook_call_original(c, FN_BOARD_JOIN);
+        fnhook_call_next(c, FN_BOARD_JOIN);
         return;
     }
 
     JoinContext ctx = {0};
     if (!join_context(c, req, &ctx)) {
         join_reset();
-        fnhook_call_original(c, FN_BOARD_JOIN);
+        fnhook_call_next(c, FN_BOARD_JOIN);
         return;
     }
 
@@ -426,14 +426,14 @@ static void board_join_gate(Cpu *c) {
             c->r[0] = 3u;
             return;
         }
-        fnhook_call_original(c, FN_BOARD_JOIN);
+        fnhook_call_next(c, FN_BOARD_JOIN);
         return;
     }
 
     join_reset();
     RmHsTaskInfo task = {.quest_id = ctx.quest_id};
     if (handshake_gate_begin(RMHS_MODE_JOIN, &task, ctx.target_ip) != RMHS_ERR_OK) {
-        fnhook_call_original(c, FN_BOARD_JOIN);
+        fnhook_call_next(c, FN_BOARD_JOIN);
         return;
     }
     RmHsGateResult gr;
@@ -449,7 +449,7 @@ static void board_join_gate(Cpu *c) {
         c->r[0] = 3u;
         return;
     }
-    fnhook_call_original(c, FN_BOARD_JOIN);
+    fnhook_call_next(c, FN_BOARD_JOIN);
 }
 
 void handshake_gate_tick(void) {
